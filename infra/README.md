@@ -83,6 +83,14 @@ The CDK table enables deletion protection and [DynamoDB point-in-time recovery](
 3. Wait for the new table to become active. Check its ARN and ID against the restore response. Compare all keys and attribute values, including binary photos, and investigate differences relative to the chosen restore time.
 4. For a drill, remove only the verified temporary table and confirm it is gone. Recheck the production table ID and both protections. For actual recovery, preserve all evidence and reconcile later writes before planning any cutover.
 
+### Automated verification
+
+Run `python -B -m unittest discover -s tests -p test_restore_drill.py` from the repository root with the test dependencies installed. CI runs these checks on every push. Moto simulates an on-demand backup and restore with synthetic data. Controlled clients test the point-in-time workflow, including refusals when protection, source data or target identity changes. These checks do not contact live AWS or measure the recovery time of the real table.
+
+[The drill tool](../ops/restore_drill.py) also supports a separate, manual live drill for an authorized maintenance window. Run `python ops/restore_drill.py --help` to inspect the flags. Live mode requires `--live-drill`, `--expected-account` and `--source-table-id`. Verify these independently against the personal account and stack. It uses the default profile in us-west-2, creates a billable temporary copy of private data and reads the original files. No scheduled AWS job is installed.
+
+Run on a trusted machine with a synchronized clock during a quiet period. The tool compares complete, consistent scans bracketing the restore point and aborts on drift. It checks the isolated table against the in-memory reference, including binary attributes, then streams each distinct S3 original and verifies its size and SHA-256 digest. It does not modify S3 or redirect traffic. On comparison failure it still removes the isolated copy after rechecking its identity. If interrupted or unable to confirm ownership, it can leave a temporary table. Record the printed target name privately and verify the table ID and restore source before manual cleanup. A drill is separate from disaster recovery, where the restored copy must be retained.
+
 The December 18, 2026 drill verified every item, including binary data, against the pre-update snapshot. The temporary table was removed.
 
 ## Adoption record
