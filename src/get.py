@@ -74,12 +74,14 @@ def handler(event: dict, context) -> dict:
         table = boto3.resource("dynamodb").Table(TABLE_NAME)
         if query["format"] == "history":
             # Older clients treat every non-Scooby option as a person.
-            roster = None
+            roster = details = None
             if viewer and (query.get("pets") == "1" or profiles.custom(name)):
-                roster = profiles.pets(table)
+                if query.get("details") == "1":
+                    details = {}
+                roster = profiles.pets(table, details, name)
             if profiles.custom(name) and name not in roster:
                 return reply(404, {"message": "Unknown tracker."})
-            return records.history(table, name, viewer, roster)
+            return records.history(table, name, viewer, roster, details)
         if not profiles.known(table, name):
             return reply(404, {"message": "Unknown tracker."})
         if query["format"] == "gallery":

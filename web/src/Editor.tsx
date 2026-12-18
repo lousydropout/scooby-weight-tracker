@@ -197,7 +197,9 @@ export function Editor({
             ).map(([key, text]) => (
               <button
                 type="button"
-                disabled={busy}
+                disabled={
+                  busy || (key !== "person" && !Object.keys(pets).length)
+                }
                 key={key}
                 aria-pressed={method === key}
                 onClick={() => choose(key)}

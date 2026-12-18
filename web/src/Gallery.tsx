@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import {
   CameraIcon,
+  SquaresFourIcon,
+  CalendarBlankIcon,
+  CheckCircleIcon,
+  SwapIcon,
   ImagesIcon,
   MagnifyingGlassIcon,
   PlusIcon,
@@ -25,6 +29,8 @@ import { Sheet } from "./Sheet";
 import FindPhotos from "./FindPhotos";
 import PhotoDate, { weighInLabel, type WeighIns } from "./PhotoDate";
 import ImportPhotos, { type Selection } from "./ImportPhotos";
+import { Viewer, ComparePhotos, ordered } from "./PhotoViewer";
+import PhotoBatch from "./PhotoBatch";
 import "./gallery.css";
 
 type Context = {
@@ -296,6 +302,7 @@ export default function Gallery({
   images,
   rows,
   initialDay,
+  birthday,
   updated,
   present,
   authFailed,
@@ -305,10 +312,20 @@ export default function Gallery({
   images: PhotoMeta[];
   rows: Reading[];
   initialDay: string;
+  birthday?: string;
   updated: (images: PhotoMeta[]) => void;
   present: () => void;
   authFailed: Context["authFailed"];
 }) {
+  const [grid, setGrid] = useState(false);
+  const [viewer, setViewer] = useState<PhotoMeta>();
+  const [comparison, setComparison] = useState<PhotoMeta[]>();
+  const [selection, setSelection] = useState<Set<string>>();
+  const [operation, setOperation] = useState<{
+    mode: "move" | "delete";
+    images: PhotoMeta[];
+  }>();
+  const [notice, setNotice] = useState("");
   const [trash, setTrash] = useState(false);
   const [filter, setFilter] = useState(initialDay);
   const [limit, setLimit] = useState(36);
@@ -337,9 +354,68 @@ export default function Gallery({
   const filtered = dates
     .filter((d) => d.startsWith(filter))
     .flatMap((day) => albums.get(day)!);
+  const selected = filtered.filter((i) => selection?.has(i.id));
+  function compare() {
+    const sorted = ordered(filtered);
+    setComparison(
+      selection ? selected : [sorted[0], sorted[sorted.length - 1]],
+    );
+  }
+  function selectPhotos() {
+    setNotice("");
+    setSelection(selection ? undefined : new Set());
+  }
+  function tile(image: PhotoMeta, i: number) {
+    const label = formatDay(dayDate(image.day));
+    const checked = selection?.has(image.id);
+    return (
+      <button
+        className="album-tile"
+        key={image.id}
+        aria-pressed={checked}
+        aria-label={
+          (selection ? "Select " : "Open ") +
+          label +
+          " photo " +
+          (i + 1) +
+          (image.favorite ? ", favorite" : "") +
+          (image.caption ? ", " + image.caption : "")
+        }
+        onClick={() => {
+          if (selection) {
+            const next = new Set(selection);
+            if (checked) next.delete(image.id);
+            else next.add(image.id);
+            setSelection(next);
+          } else if (trash) setDetail(image);
+          else setViewer(image);
+        }}
+      >
+        <Picture image={image} profile={profile} small />
+        {grid && !trash && (
+          <span className="tile-date">
+            {dayDate(image.day).toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+              year: "2-digit",
+            })}
+          </span>
+        )}
+        {selection && (
+          <CheckCircleIcon
+            className="tile-check"
+            size={26}
+            weight={checked ? "fill" : "regular"}
+          />
+        )}
+      </button>
+    );
+  }
   const visible = byDay(filtered.slice(0, limit), trash);
   const deleted = images.filter((i) => i.deleted).length;
   function reset() {
+    setSelection(undefined);
+    setNotice("");
     setFilter("");
     setLimit(36);
   }
@@ -364,41 +440,85 @@ export default function Gallery({
   }
   return (
     <div className="album">
-      <div className="row spread album-tools">
-        {trash ? (
-          <h2>Deleted photos</h2>
-        ) : filter.length === 10 ? (
-          <button className="link" onClick={reset}>
-            All dates
+      {selection ? (
+        <div className="row spread album-tools">
+          <b role="status">{selected.length} selected</b>
+          <button className="link" onClick={selectPhotos}>
+            Cancel
           </button>
-        ) : (
-          <select
-            aria-label="Filter photos by month"
-            value={filter}
-            onChange={(e) => {
-              setLimit(36);
-              setFilter(e.target.value);
-            }}
-          >
-            <option value="">All months</option>
-            {months.map((m) => (
-              <option key={m} value={m}>
-                {month(dayDate(m + "-01"))}
-              </option>
-            ))}
-          </select>
-        )}
-        {!trash && (dates.length > 0 || rows.length > 0) && (
-          <button className="link" onClick={present}>
-            <PlayIcon weight="fill" />
-            Present
-          </button>
-        )}
-      </div>
-      {!trash && history.dates.length > 0 && (
-        <button className="link" onClick={() => setFinding(true)}>
-          <MagnifyingGlassIcon size={20} /> Find matching photos
-        </button>
+        </div>
+      ) : (
+        <>
+          <div className="row spread album-tools">
+            {trash ? (
+              <h2>Deleted photos</h2>
+            ) : filter.length === 10 ? (
+              <button className="link" onClick={reset}>
+                All dates
+              </button>
+            ) : (
+              <select
+                aria-label="Filter photos by month"
+                value={filter}
+                onChange={(e) => {
+                  setNotice("");
+                  setLimit(36);
+                  setFilter(e.target.value);
+                }}
+              >
+                <option value="">All months</option>
+                {months.map((m) => (
+                  <option key={m} value={m}>
+                    {month(dayDate(m + "-01"))}
+                  </option>
+                ))}
+              </select>
+            )}
+            {!trash && (dates.length > 0 || rows.length > 0) && (
+              <button className="link" onClick={present}>
+                <PlayIcon weight="fill" />
+                Present
+              </button>
+            )}
+          </div>
+          {!trash && filtered.length > 0 && (
+            <div className="album-mode row">
+              <button
+                aria-label="Date groups"
+                aria-pressed={!grid}
+                onClick={() => setGrid(false)}
+              >
+                <CalendarBlankIcon />
+              </button>
+              <button
+                aria-label="Compact grid"
+                aria-pressed={grid}
+                onClick={() => setGrid(true)}
+              >
+                <SquaresFourIcon />
+              </button>
+              {filtered.length > 1 && (
+                <button className="link" onClick={compare}>
+                  <SwapIcon />
+                  Then &amp; Now
+                </button>
+              )}
+              <button className="link" onClick={selectPhotos}>
+                Select
+              </button>
+            </div>
+          )}
+          {!trash && history.dates.length > 0 && (
+            <button className="link" onClick={() => setFinding(true)}>
+              <MagnifyingGlassIcon size={20} /> Find matching photos
+            </button>
+          )}
+        </>
+      )}
+      {notice && (
+        <p role="status" className="notice">
+          {notice}
+        </p>
       )}
       {error && (
         <div role="alert" className="row spread notice">
@@ -425,53 +545,47 @@ export default function Gallery({
           </p>
         </div>
       )}
-      {[...visible].map(([day, group]) => {
-        const n = counts.get(day) ?? 0;
-        const label = formatDay(dayDate(day));
-        return (
-          <div key={day} className="photo-day">
-            <div className="row spread">
-              <div>
-                <h2>{label}</h2>
-                {!trash && <small>{weighInLabel(n)}</small>}
+      {grid && !trash ? (
+        <div className="photo-grid all-grid">
+          {[...visible.values()].flatMap((group) => group.map(tile))}
+        </div>
+      ) : (
+        [...visible].map(([day, group]) => {
+          const n = counts.get(day) ?? 0;
+          const label = formatDay(dayDate(day));
+          return (
+            <div
+              key={day}
+              className={
+                group.length === 1 ? "photo-day single-photo-day" : "photo-day"
+              }
+            >
+              <div className="row spread">
+                <div>
+                  <h2>{label}</h2>
+                  {!trash && <small>{weighInLabel(n)}</small>}
+                </div>
+                {!selection && !trash && (
+                  <button
+                    className="link"
+                    aria-label={"Add photos for " + label}
+                    onClick={() => choose(day)}
+                  >
+                    <PlusIcon size={22} />
+                  </button>
+                )}
               </div>
-              {!trash && (
-                <button
-                  className="link"
-                  aria-label={"Add photos for " + label}
-                  onClick={() => choose(day)}
-                >
-                  <PlusIcon size={22} />
-                </button>
-              )}
+              <div className="photo-grid">{group.map(tile)}</div>
             </div>
-            <div className="photo-grid">
-              {group.map((image, i) => (
-                <button
-                  key={image.id}
-                  aria-label={
-                    "Open " +
-                    label +
-                    " photo " +
-                    (i + 1) +
-                    (image.favorite ? ", favorite" : "") +
-                    (image.caption ? ", " + image.caption : "")
-                  }
-                  onClick={() => setDetail(image)}
-                >
-                  <Picture image={image} profile={profile} small />
-                </button>
-              ))}
-            </div>
-          </div>
-        );
-      })}
+          );
+        })
+      )}
       {filtered.length > limit && (
         <button className="link more" onClick={() => setLimit((v) => v + 36)}>
           Show more photos
         </button>
       )}
-      {!trash && deleted > 0 && (
+      {!selection && !trash && deleted > 0 && (
         <button
           className="more"
           onClick={() => {
@@ -510,7 +624,28 @@ export default function Gallery({
           </div>
         )}
         <div className="row">
-          {trash ? (
+          {selection ? (
+            <div className="batch-actions">
+              <button disabled={selected.length !== 2} onClick={compare}>
+                Then &amp; Now
+              </button>
+              <button
+                disabled={!selected.length}
+                onClick={() => setOperation({ mode: "move", images: selected })}
+              >
+                Change date
+              </button>
+              <button
+                className="danger"
+                disabled={!selected.length}
+                onClick={() =>
+                  setOperation({ mode: "delete", images: selected })
+                }
+              >
+                Delete
+              </button>
+            </div>
+          ) : trash ? (
             <button
               className="primary"
               onClick={() => {
@@ -545,6 +680,51 @@ export default function Gallery({
           )}
         </div>
       </footer>
+      {viewer && filtered.length > 0 && (
+        <Viewer
+          images={filtered}
+          rows={rows}
+          birthday={birthday}
+          initial={viewer}
+          profile={profile}
+          close={() => setViewer(undefined)}
+          edit={(image) => {
+            setViewer(undefined);
+            setDetail(image);
+          }}
+        />
+      )}
+      {comparison && (
+        <ComparePhotos
+          images={comparison}
+          rows={rows}
+          birthday={birthday}
+          profile={profile}
+          close={() => setComparison(undefined)}
+        />
+      )}
+      {operation && (
+        <PhotoBatch
+          {...operation}
+          profile={profile}
+          history={history}
+          authFailed={authFailed}
+          close={() => setOperation(undefined)}
+          done={async (failed) => {
+            await sync();
+            setOperation(undefined);
+            setSelection(failed.length ? new Set(failed) : undefined);
+            setNotice(
+              failed.length
+                ? failed.length +
+                    " unconfirmed. Review the remaining selection before retrying."
+                : operation.mode === "move"
+                  ? "Photo dates updated"
+                  : "Photos moved to Deleted photos",
+            );
+          }}
+        />
+      )}
       {finding && (
         <FindPhotos
           title={title}

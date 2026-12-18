@@ -227,6 +227,7 @@ test("keeps a daily favorite first in both presentations even without weight dat
   await expect(tiles(page)).toHaveCount(2);
   await expect(page.getByAltText("Sunset")).toBeVisible();
   await button(page, /^Open .*Sunset/).click();
+  await button(page, "Edit").click();
   await button(page, "Favorite").click();
   await expect(tiles(page).first()).toHaveAccessibleName(
     /photo 1, favorite, Sunset/,
@@ -299,6 +300,7 @@ test("saves a weigh-in photo, moves and restores it independently of the reading
   await button(page, "Photos").click();
   await expect(page.getByText("1 weigh-in", { exact: true })).toBeVisible();
   await tiles(page).click();
+  await button(page, "Edit").click();
   await button(page, /^Gallery date,/).click();
   await expect(button(page, "May 5, 2024, 1 weigh-in")).toHaveAttribute(
     "aria-pressed",
@@ -313,6 +315,7 @@ test("saves a weigh-in photo, moves and restores it independently of the reading
   await button(page, "Save changes").click();
   await expect(page.getByText("No weigh-in", { exact: true })).toBeVisible();
   await button(page, /^Open .*Park walk/).click();
+  await button(page, "Edit").click();
   await button(page, "Delete photo").click();
   await expect(heading(page, "Delete photo?")).toBeVisible();
   await button(page, "Delete photo").click();
@@ -474,6 +477,7 @@ test("matches a camera date with nearby weigh-ins and keeps its original timesta
   await expect(button(page, /^Gallery date 1,/)).toContainText("2 weigh-ins");
   await button(page, "Upload 1 photo").click();
   await tiles(page).click();
+  await button(page, "Edit").click();
   await expect(sheet(page)).toContainText("Taken Mar 1, 2024 · 00:15");
   await button(page, /^Gallery date,/).click();
   await expect(button(page, "Feb 29, 2024, 2 weigh-ins")).toHaveClass(
@@ -639,6 +643,7 @@ test("photo swipes and arrows follow edited gallery dates on history and the ful
   await button(page, "Upload 3 photos").click();
   await expect(tiles(page)).toHaveCount(3);
   await button(page, /^Open May 7, 2024 photo/).click();
+  await button(page, "Edit").click();
   await button(page, /^Gallery date,/).click();
   await button(page, /^May 2, 2024,/).click();
   await button(page, "Save changes").click();
@@ -876,4 +881,147 @@ test("compares real and estimated weights, opens the selected range and follows 
   await page.reload();
   await button(page, "Insights").click();
   await expect(button(page, "Compare with a target")).toBeVisible();
+});
+
+test("renames, archives and restores a pet with a private portrait and intact timeline", async ({
+  page,
+}) => {
+  await login(page);
+  await addPet(page, "Pippin");
+  await button(page, "Edit pet profile").click();
+  await page.getByLabel("Pet name").fill("Maple");
+  await page.getByLabel(/Breed/).fill("Terrier mix");
+  await page.getByLabel(/Birthday/).fill("2022-04-01");
+  await page.getByLabel(/Adoption date/).fill("2022-01-01");
+  await expect(button(page, "Save profile")).toBeDisabled();
+  await page.getByLabel(/Adoption date/).fill("2022-06-01");
+  await page.getByLabel("Pet picture").setInputFiles(library[0]);
+  await expect(page.getByAltText("Pet portrait")).toBeVisible();
+  await button(page, "Save profile").click();
+  await expect(heading(page, "Maple")).toBeVisible();
+  await expect(page.locator(".pet-portrait img")).toHaveAttribute(
+    "src",
+    /^data:image/,
+  );
+  await button(page, "Log weight").click();
+  await weight(page, "Maple").fill("24.5");
+  await page.getByLabel("Date and time").fill("2024-05-05T12:00");
+  await page.getByLabel(/Note/).fill("Spring walk");
+  await button(page, "Save weight").click();
+  await expect(button(page, /24.5 lb/)).toContainText("2 yr 1 mo");
+  await uploadPair(page);
+  await expect(tiles(page)).toHaveCount(2);
+  await button(page, "Edit pet profile").click();
+  await button(page, "Archive pet").click();
+  await button(page, "Archive pet").click();
+  await expect(heading(page, "Vincent")).toBeVisible();
+  await expect(page.getByLabel("Choose profile")).not.toContainText("Maple");
+  await page.reload();
+  await button(page, "Settings").click();
+  await button(page, "Restore Maple").click();
+  await expect(heading(page, "Maple")).toBeVisible();
+  await expect(page.locator(".profile-select")).toContainText("Terrier mix");
+  await expect(page.locator(".pet-portrait img")).toHaveAttribute(
+    "src",
+    /^data:image/,
+  );
+  await expect(button(page, /24.5 lb/)).toBeVisible();
+  await button(page, "Photos").click();
+  await expect(tiles(page)).toHaveCount(2);
+  await tiles(page).first().click();
+  await expect(sheet(page)).toContainText("Spring walk");
+  await expect(sheet(page)).toContainText("Age · 2 yr 1 mo");
+});
+
+test("browses the compact gallery, compares two dates, moves and soft-deletes a selection", async ({
+  page,
+}) => {
+  await seed(page, "vincent", "120", "2024-05-01T18:00:00Z");
+  await seed(page, "vincent", "130", "2024-05-11T18:00:00Z");
+  await login(page);
+  await button(page, "Photos").click();
+  await page
+    .getByLabel("Choose photos")
+    .setInputFiles([library[0], library[1], library[0]]);
+  for (const [i, d] of [6, 11, 1].entries()) {
+    await button(page, new RegExp("^Gallery date " + (i + 1) + ",")).click();
+    await button(page, new RegExp("^May " + d + ", 2024,")).click();
+    await page
+      .getByLabel("Caption " + (i + 1), { exact: true })
+      .fill("Memory " + d);
+  }
+  await button(page, "Upload 3 photos").click();
+  await expect(tiles(page)).toHaveCount(3);
+  await button(page, "Compact grid").click();
+  await expect(page.locator(".all-grid .album-tile")).toHaveCount(3);
+  await tiles(page).last().click();
+  const viewer = page.getByRole("dialog", { name: "Photo viewer" });
+  await expect(viewer).toContainText("120.0 lb");
+  await swipePhoto(viewer, "left");
+  await expect(viewer).toContainText("≈125.0 lb · Estimated");
+  const frame = viewer.locator(".zoom-frame");
+  await expect(frame.locator("img")).toBeVisible();
+  if (page.context().browser()?.browserType().name() === "chromium") {
+    const box = (await frame.boundingBox())!;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    const session = await page.context().newCDPSession(page);
+    try {
+      const fingers = (d: number) => [
+        { x: cx - d, y: cy, id: 1 },
+        { x: cx + d, y: cy, id: 2 },
+      ];
+      await session.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: fingers(28),
+      });
+      await session.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: fingers(56),
+      });
+      await session.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+      });
+      await expect(button(page, "Reset zoom")).toHaveText(
+        /^(19[89]|20[012])%$/,
+      );
+      await expect(viewer).toContainText("Memory 6");
+      await button(page, "Reset zoom").click();
+    } finally {
+      await session.detach();
+    }
+  }
+  await button(page, "Zoom in").click();
+  await expect(button(page, "Reset zoom")).toHaveText("200%");
+  await button(page, "Reset zoom").click();
+  await page.keyboard.press("ArrowRight");
+  await expect(viewer).toContainText("Memory 11");
+  await button(page, "Close photo").click();
+  await button(page, "Then & Now").click();
+  await expect(sheet(page)).toContainText("10 days apart");
+  await expect(sheet(page)).toContainText("+10.0 lb");
+  await button(page, "Close comparison").click();
+  await button(page, "Select").click();
+  await button(page, /^Select May 6,/).click();
+  await button(page, /^Select May 1,/).click();
+  await button(page, "Then & Now").click();
+  await expect(sheet(page)).toContainText("+5.0 lb (estimated)");
+  await button(page, "Close comparison").click();
+  await button(page, "Change date").click();
+  await button(page, /^New gallery date,/).click();
+  await button(page, /^May 3, 2024,/).click();
+  await button(page, "Move 2 photos").click();
+  await expect(button(page, /^Open May 3, 2024 photo/)).toHaveCount(2);
+  await button(page, "Select").click();
+  await button(page, /^Select .*Memory 6/).click();
+  await button(page, /^Select .*Memory 1$/).click();
+  await button(page, "Delete").click();
+  await button(page, "Delete 2 photos").click();
+  await expect(tiles(page)).toHaveCount(1);
+  await button(page, "Deleted photos (2)").click();
+  await expect(tiles(page)).toHaveCount(2);
+  await tiles(page).first().click();
+  await button(page, "Restore photo").click();
+  await expect(tiles(page)).toHaveCount(1);
 });

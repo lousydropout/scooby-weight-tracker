@@ -52,9 +52,11 @@ def handler(event: dict, context) -> dict:
         if not profiles.viewer(event):
             return reply(403, {"message": "Profile unavailable."})
         try:
-            body = parse_body(event)
+            body = parse_body(event, limit=36000)
         except (ValueError, TypeError):
             return reply(400, {"message": "Invalid request."})
+        if body.get("action") in ("editPet", "archivePet", "restorePet"):
+            return profiles.change_pet(SCOOBY_TABLE, body)
         return profiles.add_pet(SCOOBY_TABLE, body)
     if name and not profiles.known(SCOOBY_TABLE, name):
         return reply(404, {"message": "Unknown tracker."})

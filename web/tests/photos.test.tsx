@@ -10,6 +10,7 @@ import { beforeEach, it, expect, vi } from "vitest";
 import * as api from "../src/api";
 import { prepare } from "../src/prepare";
 import Gallery from "../src/Gallery";
+import { ordered } from "../src/PhotoViewer";
 import { SavedPhoto } from "../src/Photo";
 import { image, prepared, reading } from "./fixtures";
 import { button, click, input, dialog, photoFile } from "./ui";
@@ -84,7 +85,8 @@ it("loads full images on demand, retries and sends a versioned favorite change",
   click(/Open Mar/);
   fireEvent.click(await btn("Retry photo"));
   await within(dialog()).findByAltText("Sunrise");
-  expect(preview).toHaveBeenLastCalledWith("pet-1", "sun", false);
+  expect(preview).toHaveBeenLastCalledWith("pet-1", "sun");
+  click("Edit");
   click("Favorite");
   await closed();
   expect(change).toHaveBeenCalledWith(
@@ -102,6 +104,7 @@ it("moves a photo without replacing its capture metadata and refreshes on confli
   change.mockRejectedValueOnce(new api.ApiError("Already changed", 409));
   const { updated } = open();
   click(/Open Mar/);
+  click("Edit");
   click(/^Gallery date,/);
   click("Next month");
   click("Apr 12, 2025, No weigh-in");
@@ -122,6 +125,7 @@ it("moves a photo without replacing its capture metadata and refreshes on confli
 it("previews, undoes and saves a replacement only after confirmation", async () => {
   open();
   click(/Open Mar/);
+  click("Edit");
   const replace = () => upload(1, "Replacement photo");
   vi.mocked(prepare).mockRejectedValueOnce(new Error());
   replace();
@@ -141,6 +145,7 @@ it("previews, undoes and saves a replacement only after confirmation", async () 
 it("supports cancelling deletion and restoring from the deleted list", async () => {
   open([image(), { ...image("gone"), deleted: true }]);
   click(/Open Mar/);
+  click("Edit");
   click("Delete photo");
   click("Cancel");
   expect(change).not.toHaveBeenCalled();
@@ -283,7 +288,7 @@ it("shows a placeholder for a broken thumbnail but still lets the user view the 
   await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull());
   click(/Open Mar/);
   await within(dialog()).findByAltText("Sunrise");
-  expect(preview).toHaveBeenLastCalledWith("pet-1", "sun", false);
+  expect(preview).toHaveBeenLastCalledWith("pet-1", "sun");
 });
 it("stops importing on an expired session without attempting the next upload", async () => {
   const { authFailed } = open([]);
@@ -359,6 +364,7 @@ it("opens an undated upload at the latest weigh-in without assigning it until ch
 it("updates suggestions for replacements and restores them on undo", async () => {
   open();
   click(/Open Mar/);
+  click("Edit");
   vi.mocked(prepare).mockResolvedValueOnce({
     ...prepared,
     captured: "2025-02-27T19:54:30Z",
@@ -373,4 +379,140 @@ it("updates suggestions for replacements and restores them on undo", async () =>
   expect(screen.queryByText(/days later/)).toBeNull();
   expect(screen.getByText("Taken Mar 1, 2025 · 10:00")).toBeVisible();
   expect(change).not.toHaveBeenCalled();
+});
+
+it("compares chosen dates in chronological order even when uploaded in reverse", async () => {
+  const a = { ...image("first", "2025-02-01"), caption: "First" };
+  const b = { ...image("second", "2025-03-01"), caption: "Second" };
+  open([b, a, { ...image("deleted", "2024-01-01"), deleted: true }]);
+  click("Compact grid");
+  click("Then & Now");
+  expect(dialog()).toHaveTextContent("28 days apart");
+  expect(screen.getByRole("group", { name: "Then" })).toHaveTextContent(
+    "First",
+  );
+  expect(screen.getByRole("group", { name: "Now" })).toHaveTextContent(
+    "Second",
+  );
+  expect(dialog()).toHaveTextContent("No weigh-in");
+  click("Close comparison");
+  click("Select");
+  click(/Select Mar 1/);
+  expect(button("Then & Now")).toBeDisabled();
+  click(/Select Feb 1/);
+  click("Then & Now");
+  expect(dialog()).toHaveTextContent("28 days apart");
+  click("Close comparison");
+  click("Cancel");
+  click("Date groups");
+  expect(button("Date groups")).toHaveAttribute("aria-pressed", "true");
+});
+it("orders by assigned date, then capture time or upload time regardless of favorite", () => {
+  const photos = [
+    { ...image("evening"), captured: "2025-03-01T19:00:00Z", favorite: true },
+    { ...image("no-camera-date"), captured: "" },
+    { ...image("deleted"), deleted: true },
+    {
+      ...image("morning"),
+      captured: "2025-03-01T06:00:00Z",
+      created: "2025-07-01T09:00:00Z",
+    },
+    { ...image("reassigned", "2025-02-22"), captured: "2025-06-01T16:00:00Z" },
+  ];
+  expect(ordered(photos).map((p) => p.id)).toEqual([
+    "reassigned",
+    "morning",
+    "no-camera-date",
+    "evening",
+  ]);
+});
+it("zooms and pans without changing photos, resets on navigation and wraps", async () => {
+  open([image("first", "2025-02-01"), image("second", "2025-03-01")]);
+  click(/Open Feb/);
+  const modal = dialog();
+  const frame = modal.querySelector(".zoom-frame") as HTMLElement;
+  const img = await within(modal).findByRole("img");
+  frame.setPointerCapture = vi.fn();
+  vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 300, 300),
+  );
+  const touch = (type: string, pointerId: number, x: number) =>
+    fireEvent(
+      frame,
+      new PointerEvent(type, {
+        pointerId,
+        clientX: x,
+        clientY: 150,
+        bubbles: true,
+        button: 0,
+      }),
+    );
+  Object.defineProperties(img, {
+    naturalWidth: { value: 300 },
+    naturalHeight: { value: 1200 },
+  });
+  touch("pointerdown", 1, 100);
+  touch("pointercancel", 1, 20);
+  expect(modal).toHaveTextContent("1 / 2");
+  touch("pointerdown", 1, 100);
+  touch("pointerdown", 2, 200);
+  touch("pointermove", 2, 300);
+  expect(button("Reset zoom")).toHaveTextContent("200%");
+  touch("pointerup", 2, 300);
+  touch("pointermove", 1, 30);
+  touch("pointerup", 1, 30);
+  expect(img.style.transform).toBe("translate(0px,0px) scale(2)");
+  expect(modal).toHaveTextContent("1 / 2");
+  click("Zoom out");
+  fireEvent.doubleClick(frame);
+  expect(button("Reset zoom")).toHaveTextContent("200%");
+  click("Reset zoom");
+  click("Zoom in");
+  click("Previous photo");
+  expect(modal).toHaveTextContent("2 / 2");
+  await within(modal).findByRole("img");
+  expect(button("Reset zoom")).toHaveTextContent("100%");
+  fireEvent.keyDown(modal, { key: "ArrowRight" });
+  expect(modal).toHaveTextContent("1 / 2");
+  click("Next photo");
+  expect(modal).toHaveTextContent("2 / 2");
+  click("Close photo");
+  await closed();
+});
+it("moves only photos whose dates change without rewriting the image", async () => {
+  open([image("first", "2025-02-01"), image("second", "2025-03-01")]);
+  click("Select");
+  click(/Select Mar 1/);
+  click(/Select Feb 1/);
+  click("Change date");
+  click(/New gallery date/);
+  click(/Mar 1, 2025, 1 weigh-in/);
+  click("Move 1 photo");
+  await screen.findByText("Photo dates updated");
+  expect(change).toHaveBeenCalledOnce();
+  expect(change.mock.calls[0][1]).toMatchObject({
+    action: "editPhoto",
+    id: "first",
+    caption: "Sunrise",
+    day: "2025-03-01",
+    version: 1,
+  });
+  expect(change.mock.calls[0][1]).not.toHaveProperty("jpeg");
+});
+it("keeps the failed and unattempted photos selected after an interrupted deletion", async () => {
+  open([image("one"), image("two"), image("three")]);
+  click("Select");
+  for (const item of screen.getAllByRole("button", { name: /^Select Mar/ }))
+    fireEvent.click(item);
+  click("Delete");
+  click("Cancel", dialog());
+  expect(change).not.toHaveBeenCalled();
+  change
+    .mockResolvedValueOnce(image())
+    .mockRejectedValueOnce(new api.ApiError("Offline", 0));
+  click("Delete");
+  click("Delete 3 photos");
+  await screen.findByText(/2 unconfirmed/);
+  expect(change).toHaveBeenCalledTimes(2);
+  expect(screen.getByText("2 selected")).toBeVisible();
 });

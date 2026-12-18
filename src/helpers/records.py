@@ -28,7 +28,7 @@ def present(row):
     }
 
 
-def history(table, profile=DOG, viewer=None, pets=None):
+def history(table, profile=DOG, viewer=None, pets=None, details=None):
     kwargs = {
         "KeyConditionExpression": Key("name").eq(partition(profile)),
         "ConsistentRead": True,
@@ -49,6 +49,7 @@ def history(table, profile=DOG, viewer=None, pets=None):
             "images": album.listing(table, profile),
             "viewer": viewer,
             "profiles": [*pets, *PEOPLE] if pets else TRACKERS if viewer else [DOG],
+            **({"petDetails": details} if details is not None else {}),
             **({"pets": pets} if pets else {}),
         },
     )

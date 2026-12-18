@@ -529,6 +529,107 @@ class PrivateTests(unittest.TestCase):
     def page(self, profile="me"):
         return self.gallery_request(profile=profile, fmt="history", pets="1")
 
+    def test_shared_pet_details_and_avatar_only_for_requested_profile(self):
+        pet = self.new_pet()["id"]
+        body = {
+            "action": "editPet",
+            "id": pet,
+            "requestId": str(uuid4()),
+            "version": 0,
+            "name": "Poppy",
+            "breed": "Mixed",
+            "birthday": "2020-02-29",
+            "adopted": "2021-06-01",
+            "avatar": self.picture()["thumb"],
+        }
+        saved = self.gallery_request(body, "pets")["pet"]
+        self.assertEqual(saved["version"], 1)
+        self.assertEqual(self.gallery_request(body, "pets")["pet"], saved)
+        self.assertEqual(
+            self.gallery_request(profile=pet, fmt="history", pets="1", details="1")[
+                "petDetails"
+            ][pet],
+            saved,
+        )
+        self.assertNotIn(
+            "avatar",
+            self.gallery_request(profile="me", fmt="history", pets="1", details="1")[
+                "petDetails"
+            ][pet],
+        )
+        self.assertNotIn("petDetails", self.page(pet))
+        self.assertEqual(self.page(pet)["pets"][pet], "Poppy")
+        self.new_pet("Mochi")
+        self.new_pet("POPPY", status=409)
+        self.gallery_request(dict(body, requestId=str(uuid4())), "pets", 409)
+        self.gallery_request(
+            dict(body, version=1, name="mochi", requestId=str(uuid4())), "pets", 409
+        )
+        self.assertEqual(self.page(pet)["pets"][pet], "Poppy")
+
+    def test_archive_restore_and_rename_original_pet_keeps_measurements(self):
+        self.gallery_request(sample())
+        self.gallery_request(self.picture())
+        before = self.page("scooby")
+        for i, (action, display) in enumerate(
+            [
+                ("editPet", "Buddy"),
+                ("archivePet", "Buddy"),
+                ("restorePet", "Buddy"),
+                ("editPet", "Scooby"),
+            ]
+        ):
+            body = {
+                "action": action,
+                "id": "scooby",
+                "version": i,
+                "requestId": str(uuid4()),
+                "name": display,
+            }
+            self.gallery_request(body, "pets")
+            history = self.gallery_request(
+                profile="scooby", fmt="history", pets="1", details="1"
+            )
+            self.assertEqual(history["pets"]["scooby"], "Scooby")
+            info = history["petDetails"]["scooby"]
+            self.assertEqual(info["archived"], action == "archivePet")
+            self.assertEqual(info["name"], display)
+            for key in ("records", "images"):
+                self.assertEqual(before[key], history[key])
+            if i == 1:
+                self.new_pet("Buddy", status=409)
+                self.gallery_request(
+                    dict(body, version=2, requestId=str(uuid4())), "pets", 409
+                )
+        self.new_pet("Buddy")
+
+    def test_reject_invalid_pet_details(self):
+        pet = self.new_pet()["id"]
+        body = {
+            "action": "editPet",
+            "id": pet,
+            "version": 0,
+            "requestId": str(uuid4()),
+            "name": "Mochi",
+        }
+        for bad in [
+            {"version": False},
+            {"id": "vincent"},
+            {"name": "Scooby"},
+            {"name": "Jackie"},
+            {"birthday": "2023-02-29"},
+            {"adopted": "2099-01-01"},
+            {"birthday": "2024-01-01", "adopted": "2023-01-01"},
+            {"avatar": "nope"},
+            {"breed": "a" * 81},
+            {"breed": []},
+            {"requestId": "bad"},
+        ]:
+            self.gallery_request(dict(body, **bad), "pets", 400)
+        self.gallery_request(dict(body, id="pet-" + str(uuid4())), "pets", 404)
+        self.gallery_request(dict(body, action="restorePet"), "pets", 409)
+        self.assertEqual(self.page(pet)["pets"][pet], "Mochi")
+
     def test_multi_pet_creation_is_idempotent_and_shared(self):
         token = str(uuid4())
         one = self.new_pet("  Mochi   Moon ", token)

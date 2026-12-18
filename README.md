@@ -82,6 +82,14 @@ Tap a weigh-in to edit its weight, local date, time or note, or to delete it. Un
 
 The app opens on the signed-in person’s profile. Tap the name at the top to switch between pets and people. Select **＋ Add pet** in that menu or choose **Settings → Add pet**. Enter a unique pet name of up to 32 characters. Creating the profile opens its empty history. All three approved members can log and manage readings and photos for every pet and person. Adding a pet does not change sign-in permissions.
 
+### Pet profiles
+
+Tap a pet’s portrait or choose **Settings → Edit pet profile**. Add an optional breed, birthday, adoption date and picture. The app saves a small portrait separately from the photo gallery. Your pet’s age appears beside weigh-ins and photos dated on or after its birthday. Renaming keeps the same history.
+
+**Archive pet** hides the profile from the PWA’s profile picker and new weigh-in forms for the family. Choose **Settings → Restore** beside the pet’s name to bring everything back. Archived names remain reserved. Archiving organizes the PWA and leaves data and access permissions intact. Older clients, including the Expo prototype, can still list archived pets.
+
+### Logging a weight
+
 Open **Log weight** from any profile and choose the method. The app starts on **Pet only** when viewing a pet and **Person only** when viewing a person. You can switch methods, people and pets without closing the form.
 
 - **Pet only** saves the selected pet’s scale reading. No human measurement is recorded.
@@ -115,7 +123,17 @@ Review the selection before uploading. Keep Scooby open until the upload finishe
 
 Closing a changed weigh-in or photo editor asks whether to keep editing or discard changes. Drafts stay in memory until you save, discard, or leave the app.
 
-Open a thumbnail to change the date, caption, or image, or to pick a single favorite per day. Moving or deleting the favorite clears that selection. **Deleted photos** restores removed images. Saving a replacement overwrites the previous image. Keep originals in your own photo library.
+### Browsing and comparing photos
+
+Use **Date groups** for weigh-in counts or **Compact grid** for a continuous view. Tap a thumbnail for full screen. Swipe left for a later photo or right for an earlier one. Navigation follows the assigned gallery date within the current filter. Within a day, capture time takes priority, with upload time as the fallback. Pinch or use + and − to zoom. Drag to pan, then tap the percentage to reset before swiping.
+
+The viewer shows the caption, that day’s weigh-in notes and the pet’s age when available. The headline uses the day’s latest reading. Photos between readings show an estimate. Dates outside recorded history have no weight.
+
+**Then & Now** compares the oldest and newest photos in the current view. For a specific pair, tap **Select**, choose two thumbnails and tap **Then & Now**. Zoom each side separately. The comparison shows elapsed days and the weight difference when both dates have weights.
+
+To move or delete several photos, tap **Select**, pick the photos and choose **Change date** or **Delete**. Review and confirm the action. The app saves each item separately. If the connection fails, check the remaining selection before retrying. Deleted photos can be restored individually.
+
+Tap **Edit** in the full-screen viewer to change the date, caption, or image, or to pick a single favorite per day. Moving or deleting the favorite clears that selection. **Deleted photos** restores removed images. Saving a replacement overwrites the previous image. Keep originals in your own photo library.
 
 Image processing happens on the device. The browser must be able to decode each source file, up to 32 MiB. The app uploads a resized JPEG up to 1,440 pixels and 240 KiB, a thumbnail up to 16 KiB, the original capture time when available, and the chosen date and caption. The new JPEGs omit EXIF metadata, including GPS. Photos share the same three-member access as weights.
 
@@ -139,7 +157,9 @@ Tap **Add to Home Screen** on the sign-in page or dashboard for the [iOS install
 - `GET /me?format=history` resolves the default profile from the verified Cognito subject and returns the allowed profiles. `GET /{profile}?format=history` returns readings and photo metadata. The server pages through both DynamoDB partitions. `GET /{profile}?format=photo&id={id}` fetches an older weigh-in attachment on demand. `POST /{profile}` accepts JSON actions `add`, `edit`, `delete` and `restore`. Each change carries a request UUID for retries. A stale version or duplicate primary key returns 409.
 - The original UTC `datetime` is the stable key. Edits set `measuredAt`. Existing items start at version zero. A deletion adds `removedAt`. No data migration is required.
 
-The current PWA requests `?format=history&pets=1` for the full roster, including a map from pet ID to display name. Earlier builds keep their original profile choices. The existing authenticated `POST /{name}` route accepts `POST /pets` with `action=addPet`, a pet name and a request UUID. A transaction reserves the ID and normalized name in the `registry#pets` partition. Retrying the same request returns the same profile. Only a registered pet ID can be used as a tracker. A paired entry specifies both `pair.person` and `pair.pet`. Older clients can still log for Scooby without the pet field.
+The current PWA requests `?format=history&pets=1&details=1` for the full roster and versioned `petDetails`. Only the selected pet’s details include its portrait. The legacy `pets.scooby` field stays “Scooby” for compatibility. The PWA uses the updated display name from `petDetails`. Earlier builds keep their original profile choices. The existing authenticated `POST /{name}` route accepts `POST /pets` with `action=addPet`, a pet name and a request UUID. A transaction reserves the ID and normalized name in the `registry#pets` partition. Retrying the same request returns the same profile. Only a registered pet ID can be used as a tracker. A paired entry specifies both `pair.person` and `pair.pet`. Older clients can still log for Scooby without the pet field.
+
+For this upgrade deploy both API handlers before the PWA. The authenticated `POST /pets` route also supports `editPet`, `archivePet` and `restorePet` with the immutable ID, expected version and request UUID. Name reservation and release share a transaction with the profile update. Existing pets start at version zero. No data migration is required.
 
 Scooby keeps the original DynamoDB partition. New pets use the `pet#` prefix with an immutable UUID. Human readings use a dedicated `person#` prefix. Legacy attachments use `photo#` followed by the profile partition. Gallery metadata and daily favorites use `album#`, and image bytes use `image#`. Include all partition types in backups. Paired entries and photo changes use DynamoDB transactions. No public image URLs or additional AWS storage services are required.
 

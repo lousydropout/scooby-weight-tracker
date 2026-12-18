@@ -29,7 +29,9 @@ import * as api from "./api";
 import { ThemePicker, useAppearance } from "./ThemePicker";
 import { Sheet } from "./Sheet";
 import { chartWeight, photoPoint, samples, type Picture } from "./playback";
-import { byDay, dayDate, dayOf } from "./gallery";
+import PetEditor from "./PetEditor";
+import { ageAt, type PetChange, type PetDetails } from "./pets";
+import { byDay, dayDate, dayOf, jpegUrl } from "./gallery";
 import { Editor, AddPet } from "./Editor";
 import type { Target } from "./insightData";
 import { people } from "./weigh";
@@ -183,6 +185,19 @@ type Panel =
   | { mode: "new"; day?: string }
   | { mode: "settings" | "addPet" }
   | { mode: "edit" | "delete"; row: Reading };
+function makeRoster(page: HistoryPage) {
+  const details = page.petDetails ?? {};
+  const pets = Object.fromEntries(
+    Object.entries(page.pets)
+      .filter(([key]) => !details[key]?.archived)
+      .map(([key, name]) => [key, details[key]?.name ?? name]),
+  );
+  return {
+    pets,
+    details,
+    profiles: page.profiles.filter((id) => !details[id]?.archived),
+  };
+}
 type TrackerPage = HistoryPage & { confirmation?: string; insights?: boolean };
 function Tracker({
   page,
@@ -204,11 +219,14 @@ function Tracker({
   onInstall?: () => void;
 }) {
   const { records: initial, viewer, profile } = page;
-  const [roster, setRoster] = useState(() => ({
-    pets: page.pets,
-    profiles: page.profiles,
-  }));
-  const { pets } = roster;
+  const [roster, setRoster] = useState(() => makeRoster(page));
+  const { pets, details } = roster;
+  const pet = details[profile];
+  const archived = Object.entries(details).filter(([, p]) => p.archived);
+  const [editingPet, setEditingPet] = useState<{
+    title: string;
+    pet?: PetDetails;
+  }>();
   const title = nameOf(profile, pets);
   const isPet = Object.hasOwn(pets, profile);
 
@@ -317,6 +335,10 @@ function Tracker({
     rev.current++;
     try {
       const updated = await api.history(next);
+      if (updated.petDetails?.[next]?.archived) {
+        setSync("This pet was archived. Refresh to update the list.");
+        return;
+      }
       switchTo({ ...updated, insights: view === "insights" });
       window.scrollTo(0, 0);
     } catch (e) {
@@ -333,7 +355,12 @@ function Tracker({
     try {
       const fresh = await api.history(profile);
       if (request === rev.current && alive.current) {
-        setRoster({ pets: fresh.pets, profiles: fresh.profiles });
+        if (fresh.petDetails?.[profile]?.archived) {
+          const fallback = await api.history(viewer);
+          if (request === rev.current && alive.current) switchTo(fallback);
+          return;
+        }
+        setRoster(makeRoster(fresh));
         setRows(fresh.records.sort(newest));
         setPreview(undefined);
         setImages(fresh.images ?? []);
@@ -471,6 +498,45 @@ function Tracker({
       lock.current = false;
     }
   }
+  function openPet() {
+    show(null);
+    setEditingPet({ title, pet });
+  }
+  async function savePet(body: PetChange) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    rev.current++;
+    setError("");
+    try {
+      const result = await api.changePet(body);
+      if (body.action === "editPet") {
+        setRoster((old) => ({
+          ...old,
+          pets: { ...old.pets, [profile]: result.name },
+          details: { ...old.details, [profile]: result },
+        }));
+        setEditingPet(undefined);
+        setToast({ text: "Profile saved" });
+      } else {
+        const destination = result.archived ? viewer : body.id;
+        const fresh = await api.history(destination);
+        switchTo({
+          ...fresh,
+          confirmation:
+            result.name + (result.archived ? " archived" : " restored"),
+        });
+        setEditingPet(undefined);
+        setPanel(null);
+        window.scrollTo(0, 0);
+      }
+    } catch (e) {
+      if (!authFailed(e)) setError((e as Error).message);
+    } finally {
+      setBusy(false);
+      lock.current = false;
+    }
+  }
   async function signOut() {
     setBusy(true);
     lock.current = true;
@@ -524,12 +590,26 @@ function Tracker({
   return (
     <main className="tracker">
       <header className="row">
-        {profile === "scooby" ? (
-          <Avatar />
-        ) : isPet ? (
-          <div className="person-icon pet-icon" aria-hidden="true">
-            <PawPrintIcon weight="fill" />
-          </div>
+        {isPet ? (
+          <button
+            className="pet-portrait"
+            aria-label="Edit pet profile"
+            onClick={openPet}
+            disabled={busy}
+          >
+            {pet?.avatar ? (
+              <span className="avatar">
+                <img src={jpegUrl(pet.avatar)} alt="" />
+              </span>
+            ) : profile === "scooby" ? (
+              <Avatar />
+            ) : (
+              <span className="person-icon pet-icon" aria-hidden="true">
+                <PawPrintIcon weight="fill" />
+              </span>
+            )}
+            <PencilSimpleIcon className="portrait-edit" />
+          </button>
         ) : (
           <div className="person-icon" aria-hidden="true">
             {title[0]}
@@ -541,7 +621,9 @@ function Tracker({
           </h1>
           <small>
             {isPet
-              ? "Pet history"
+              ? [pet?.breed, ageAt(pet?.birthday, dayOf(new Date()))]
+                  .filter(Boolean)
+                  .join(" · ") || "Pet history"
               : profile === viewer
                 ? "Your history"
                 : "Shared history"}
@@ -630,6 +712,7 @@ function Tracker({
             title={title}
             key={galleryDate}
             initialDay={galleryDate}
+            birthday={pet?.birthday}
             profile={profile}
             images={images}
             rows={visible}
@@ -763,13 +846,13 @@ function Tracker({
                 <p>
                   Log {title}’s first weight or weigh together to start a trend.
                 </p>
-                {!isPet && (
+                {!isPet && pets.scooby && (
                   <button
                     disabled={busy}
                     onClick={() => changeProfile("scooby")}
                   >
                     <Avatar />
-                    View Scooby’s history
+                    View {pets.scooby}’s history
                     <CaretRightIcon />
                   </button>
                 )}
@@ -813,6 +896,11 @@ function Tracker({
                               className="photo-flag"
                               aria-label="Photo attached"
                             />
+                          )}
+                          {ageAt(pet?.birthday, dayOf(date)) && (
+                            <small className="entry-age">
+                              Age · {ageAt(pet?.birthday, dayOf(date))}
+                            </small>
                           )}
                         </b>
                         <time dateTime={row.at}>{formatTime(date)}</time>
@@ -947,6 +1035,19 @@ function Tracker({
           />
         </Suspense>
       )}
+      {editingPet && (
+        <PetEditor
+          {...editingPet}
+          id={profile}
+          busy={busy}
+          error={error}
+          save={savePet}
+          close={() => {
+            setEditingPet(undefined);
+            setError("");
+          }}
+        />
+      )}
       {panel && (
         <Sheet
           key={panel.mode}
@@ -968,6 +1069,28 @@ function Tracker({
             <>
               {appearance}
               <div className="options">
+                {isPet && (
+                  <button disabled={busy} onClick={openPet}>
+                    <PencilSimpleIcon />
+                    Edit pet profile
+                  </button>
+                )}
+                {archived.map(([id, p]) => (
+                  <button
+                    key={id}
+                    disabled={busy}
+                    onClick={() =>
+                      savePet({
+                        id,
+                        action: "restorePet",
+                        requestId: crypto.randomUUID(),
+                        version: p.version,
+                      })
+                    }
+                  >
+                    <ClockCounterClockwiseIcon /> Restore {p.name}
+                  </button>
+                ))}
                 <button
                   disabled={busy}
                   onClick={() => show({ mode: "addPet" })}

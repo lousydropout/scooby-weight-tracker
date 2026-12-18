@@ -84,7 +84,7 @@ async function authenticated(path: string, body?: object) {
 }
 export async function history(profile = "me"): Promise<HistoryPage> {
   const data = await authenticated(
-    "/" + encodeURIComponent(profile) + "?format=history&pets=1",
+    "/" + encodeURIComponent(profile) + "?format=history&pets=1&details=1",
   );
   if (
     !Array.isArray(data.records) ||
@@ -168,4 +168,13 @@ export async function addPet(name: string, requestId: string): Promise<string> {
   if (result.pet?.id !== "pet-" + requestId)
     throw new ApiError("Couldn’t confirm that pet. Retry to check.", 502);
   return result.pet.id;
+}
+
+export async function changePet(
+  body: import("./pets").PetChange,
+): Promise<import("./pets").PetDetails> {
+  const result = await authenticated("/pets", body);
+  if (!result.pet?.name || typeof result.pet.version !== "number")
+    throw new ApiError("Refresh to check the pet profile.", 502);
+  return result.pet;
 }

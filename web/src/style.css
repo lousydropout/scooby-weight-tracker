@@ -1199,3 +1199,73 @@ dialog:has(.photo-form) {
     display: none;
   }
 }
+.pet-portrait {
+  position: relative;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+.portrait-edit {
+  position: absolute;
+  bottom: 0;
+  right: -2px;
+  border: 2px solid var(--bg);
+  color: var(--mint);
+  background: var(--surface);
+  width: 24px;
+  height: 24px;
+  padding: 3px;
+  border-radius: 50%;
+}
+.pet-portrait .avatar img,
+.pet-form .avatar img {
+  object-fit: cover;
+  height: 100%;
+}
+.pet-form .avatar {
+  align-items: center;
+  justify-content: center;
+  color: var(--on-accent);
+}
+.pet-form input[hidden] {
+  display: none;
+}
+.pet-form {
+  gap: 14px;
+}
+.pet-form .row {
+  flex-wrap: wrap;
+}
+.pet-form button.danger {
+  justify-self: start;
+}
+.pet-form [role="alert"] {
+  color: var(--error);
+}
+.profile-select small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.entry-age {
+  display: block;
+  margin: 4px 0 8px;
+  color: var(--muted);
+}
+dialog:has(.pet-form) .sheet-heading {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--sheet);
+}
+dialog:has(.pet-form) {
+  scroll-padding-block: 64px 100px;
+}
+.readingLine .entry-age {
+  font-size: 12px;
+  font-weight: 500;
+  margin: 1px 0 0;
+}
+.readingLine:has(.entry-age) {
+  min-height: 55px;
+}

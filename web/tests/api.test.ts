@@ -40,7 +40,7 @@ it("uses cookies only with the session endpoint and sends bearer tokens without 
     headers: { Authorization: "Bearer valid" },
     method: "GET",
   });
-  expect(request(2).url).toMatch(/\/scooby\?format=history&pets=1$/);
+  expect(request(2).url).toMatch(/\/scooby\?format=history&pets=1&details=1$/);
 });
 it("coalesces concurrent token refreshes and refreshes 30 seconds before expiry", async () => {
   vi.useFakeTimers();
@@ -168,4 +168,27 @@ it.each([
   tokens();
   reply({ pet: { id: "other" } });
   await expect(operation()).rejects.toMatchObject({ status });
+});
+
+it("sends pet profile changes to the shared authenticated registry and rejects incomplete acknowledgements", async () => {
+  tokens();
+  const change = {
+    action: "archivePet" as const,
+    id: "scooby",
+    version: 3,
+    requestId: "abc",
+  };
+  reply({ pet: { name: "Scooby", archived: true, version: 4 } });
+  expect(await api.changePet(change)).toMatchObject({
+    version: 4,
+    archived: true,
+  });
+  expect(request(1)).toMatchObject({
+    method: "POST",
+    body: change,
+    url: expect.stringMatching(/\/pets$/),
+    headers: { Authorization: "Bearer valid" },
+  });
+  reply({ pet: { name: "Scooby" } });
+  await expect(api.changePet(change)).rejects.toMatchObject({ status: 502 });
 });

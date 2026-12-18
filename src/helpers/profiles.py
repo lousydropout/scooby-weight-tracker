@@ -4,6 +4,7 @@ import json
 import os
 import re
 import unicodedata
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from boto3.dynamodb.conditions import Key
@@ -51,17 +52,23 @@ def known(table, profile):
     )
 
 
-def pets(table):
+def pets(table, details=None, current=None):
     result = {DOG: "Scooby"}
     args = {
-        "KeyConditionExpression": Key("name").eq(REGISTRY)
-        & Key("datetime").begins_with("pet-"),
+        "KeyConditionExpression": Key("name").eq(REGISTRY),
         "ConsistentRead": True,
     }
     while True:
         page = table.query(**args)
         for row in page["Items"]:
-            result[row["datetime"]] = row["displayName"]
+            id_ = row["datetime"]
+            if id_ != DOG and not custom(id_):
+                continue
+            # The original clients require pets.scooby to be the literal "Scooby".
+            if id_ != DOG:
+                result[id_] = row["displayName"]
+            if details is not None:
+                details[id_] = public_pet(row, id_ == current)
         if "LastEvaluatedKey" not in page:
             return result
         args["ExclusiveStartKey"] = page["LastEvaluatedKey"]
@@ -130,3 +137,124 @@ def add_pet(table, body):
                 return conflict
             return reply(503, {"message": "Couldn’t add that pet. Please retry."})
     return reply(200, {"pet": {"id": id_, "name": name}})
+
+
+def public_pet(row, include_avatar):
+    info = {
+        "name": row["displayName"],
+        "version": int(row.get("version", 0)),
+        "archived": row.get("archived", False),
+        "breed": row.get("breed", ""),
+        "birthday": row.get("birthday", ""),
+        "adopted": row.get("adopted", ""),
+    }
+    if include_avatar:
+        info["avatar"] = row.get("avatar", "")
+    return info
+
+
+def edited_fields(body, id_):
+    from helpers import album
+
+    name = pet_name(body["name"])
+    if name.casefold() in (*PEOPLE, "me", "add pet") or (
+        name.casefold() == DOG and id_ != DOG
+    ):
+        raise ValueError
+    breed = body.get("breed", "")
+    if (
+        not isinstance(breed, str)
+        or len(breed) > 80
+        or any(unicodedata.category(c) in ("Cc", "Cf", "Cs") for c in breed)
+    ):
+        raise ValueError
+    fields = {"displayName": name, "breed": breed.strip()}
+    # Allow the current local day in time zones ahead of UTC.
+    tomorrow = (datetime.now(UTC) + timedelta(hours=14)).date().isoformat()
+    for field in ("birthday", "adopted"):
+        value = body.get(field, "")
+        if value != "" and album.day(value) > tomorrow:
+            raise ValueError
+        fields[field] = value
+    if fields["adopted"] and fields["adopted"] < fields["birthday"]:
+        raise ValueError
+    if "avatar" in body:
+        if body["avatar"] != "":
+            album.jpeg(body["avatar"], 16 * 1024)
+        fields["avatar"] = body["avatar"]
+    return fields
+
+
+def change_pet(table, body):
+    conflict = reply(
+        409,
+        {"message": "This profile changed or the name is taken. Refresh and retry."},
+    )
+    try:
+        id_, version = body["id"], body["version"]
+        token = str(UUID(body["requestId"]))
+        if (id_ != DOG and not custom(id_)) or type(version) is not int or version < 0:
+            raise ValueError
+        action = body["action"]
+        patch = (
+            edited_fields(body, id_)
+            if action == "editPet"
+            else {"archived": action == "archivePet"}
+        )
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return reply(400, {"message": "Check the pet name, breed, dates and picture."})
+
+    old = table.get_item(Key=key(id_), ConsistentRead=True).get("Item")
+    if not old and id_ != DOG:
+        return reply(404, {"message": "Unknown pet."})
+    old = old or {**key(DOG), "displayName": "Scooby"}
+    if old.get("mutationId") == token:
+        return reply(200, {"pet": public_pet(old, True)})
+    if old.get("version", 0) != version or bool(old.get("archived")) != (
+        action == "restorePet"
+    ):
+        return conflict
+    row = {**old, **patch, "version": version + 1, "mutationId": token}
+    put = {
+        "TableName": table.name,
+        "Item": row,
+        "ExpressionAttributeNames": {"#v": "version"},
+    }
+    if version:
+        put.update(
+            ConditionExpression="#v = :v", ExpressionAttributeValues={":v": version}
+        )
+    else:
+        put["ConditionExpression"] = "attribute_not_exists(#v)"
+    writes = [{"Put": put}]
+    before, after = old["displayName"].casefold(), row["displayName"].casefold()
+    # Never release the built-in Scooby alias. Archived names remain reserved.
+    if before != after:
+        if after != DOG:
+            writes.append(
+                {
+                    "Put": {
+                        "TableName": table.name,
+                        "Item": {**key("name#" + after), "petId": id_},
+                        "ConditionExpression": "attribute_not_exists(petId)",
+                    }
+                }
+            )
+        if before != DOG:
+            writes.append(
+                {
+                    "Delete": {
+                        "TableName": table.name,
+                        "Key": key("name#" + before),
+                        "ConditionExpression": "petId = :pet",
+                        "ExpressionAttributeValues": {":pet": id_},
+                    }
+                }
+            )
+    try:
+        table.meta.client.transact_write_items(TransactItems=writes)
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "TransactionCanceledException":
+            raise
+        return conflict
+    return reply(200, {"pet": public_pet(row, True)})

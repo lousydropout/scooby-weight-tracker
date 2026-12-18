@@ -20,7 +20,11 @@ export function startingSelection(
   const pet = Object.hasOwn(roster.pets, profile);
   return {
     method: pet ? "pet" : "person",
-    pet: pet ? profile : "scooby",
+    pet: pet
+      ? profile
+      : roster.pets.scooby
+        ? "scooby"
+        : (Object.keys(roster.pets)[0] ?? ""),
     person: pet ? viewer : profile,
     profile,
   };

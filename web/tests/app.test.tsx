@@ -11,6 +11,7 @@ vi.mock("../src/api", async (importOriginal) => ({
   history: vi.fn(),
   save: vi.fn(),
   addPet: vi.fn(),
+  changePet: vi.fn(),
   gallery: vi.fn(),
   galleryPhoto: vi.fn(),
   signIn: vi.fn(),
@@ -460,4 +461,122 @@ it("keeps targets separate by profile, supports clearing them and forgets them o
   await heading("Scooby");
   click("Insights");
   expect(button("Compare with a target")).toBeVisible();
+});
+
+it("manages names and archived pets across people and the shared weigh-in form", async () => {
+  const info = {
+    name: "Biscuit",
+    breed: "Retriever",
+    birthday: "2022-03-01",
+    adopted: "2022-05-01",
+    archived: false,
+    version: 1,
+    avatar: "aW1hZ2U=",
+  };
+  const dog = page("scooby", [reading()]);
+  dog.petDetails = { scooby: info };
+  await ready(dog);
+  await heading("Biscuit");
+  expect(button(/12.5 lb/)).toHaveTextContent("Age · 3 yr");
+  click("Settings");
+  click("Edit pet profile", dialog());
+  input("Pet name", "Scout");
+  vi.mocked(api.changePet).mockResolvedValueOnce({
+    ...info,
+    name: "Scout",
+    version: 2,
+  });
+  click("Save profile");
+  await heading("Scout");
+  click("Edit pet profile");
+  click("Archive pet");
+  const archived = { ...info, name: "Scout", version: 3, archived: true };
+  const person = page("vincent");
+  person.petDetails = { scooby: archived };
+  vi.mocked(api.changePet).mockResolvedValueOnce(archived);
+  history.mockResolvedValueOnce(person);
+  click("Archive pet");
+  await heading("Vincent");
+  expect(screen.getByLabelText("Choose profile")).not.toHaveTextContent(
+    "Scout",
+  );
+  click("Log weight");
+  click("Person + pet");
+  expect(screen.getByLabelText("Pet")).toHaveValue("pet-1");
+  click("Close");
+  click("Settings");
+  vi.mocked(api.changePet).mockResolvedValueOnce({
+    ...archived,
+    version: 4,
+    archived: false,
+  });
+  history.mockResolvedValueOnce({
+    ...dog,
+    petDetails: { scooby: { ...archived, version: 4, archived: false } },
+  });
+  click("Restore Scout");
+  await heading("Scout");
+  expect(button(/12.5 lb/)).toBeVisible();
+});
+it("does not offer a paired weigh-in when all pets are archived", async () => {
+  const person = page("vincent");
+  const pet = {
+    name: "A",
+    version: 1,
+    archived: true,
+    breed: "",
+    birthday: "",
+    adopted: "",
+  };
+  person.petDetails = { scooby: pet, "pet-1": { ...pet, name: "B" } };
+  await ready(person);
+  click("Log weight");
+  expect(button("Person + pet")).toBeDisabled();
+  expect(button("Pet only")).toBeDisabled();
+  expect(button("Person only")).toBeEnabled();
+});
+it("handles another member archiving the selected pet on refresh or during a switch", async () => {
+  const archived = {
+    ...page("scooby"),
+    petDetails: {
+      scooby: {
+        name: "Scooby",
+        version: 1,
+        archived: true,
+        breed: "",
+        birthday: "",
+        adopted: "",
+      },
+    },
+  };
+  await ready(page("vincent"));
+  history.mockResolvedValueOnce(archived);
+  input("Choose profile", "scooby");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /pet was archived/,
+  );
+  await heading("Vincent");
+  history.mockResolvedValueOnce(page("scooby"));
+  input("Choose profile", "scooby");
+  await heading("Scooby");
+  history.mockResolvedValueOnce(archived).mockResolvedValueOnce({
+    ...page("vincent"),
+    petDetails: archived.petDetails,
+  });
+  fireEvent(window, new Event("online"));
+  await heading("Vincent");
+  expect(screen.getByLabelText("Choose profile")).not.toHaveTextContent(
+    "Scooby",
+  );
+});
+it("keeps a rejected rename visible for correction", async () => {
+  await ready(page("pet-1"));
+  vi.mocked(api.changePet).mockRejectedValueOnce(
+    new api.ApiError("Name taken", 409),
+  );
+  click("Edit pet profile");
+  input("Pet name", "Scout");
+  click("Save profile");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Name taken");
+  expect(screen.getByLabelText("Pet name")).toHaveValue("Scout");
 });

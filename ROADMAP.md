@@ -7,11 +7,16 @@ The immediate goal is to make the family’s weight history useful at a glance w
 - **PWA Insights.** Compare weight over 7, 30 or 90 days or the full history. Distinguish estimated starting weights from recorded ones. Show a three-reading moving average and link milestones to History.
 - **Target comparison.** Try a weight or range separately for each profile in the current tab. Decide whether targets should persist and who can see or change them before adding cloud storage.
 
+## Gallery and pet profiles
+
+- **Photo browsing.** The PWA now includes compact date groups, a continuous grid, a full-screen swipe and zoom viewer, and Then & Now comparisons. Select multiple photos to move or delete them after confirmation.
+- **Pet details.** The PWA supports portraits, breed, birthday, adoption date, age on historical entries, renaming and reversible archiving. The Expo prototype still uses the earlier roster.
+
 ## Next PWA work
 
 1. **Test on a physical iPhone.** In Safari and the installed app, check one-handed logging, camera access, the keyboard in landscape, large text, VoiceOver, photo swiping and Home Screen upgrades. Confirm names, values and dates stay visible when space is tight.
 2. **Make date ranges easier to follow.** Label the list month and chart range separately. Offer “Use chart dates” when starting a presentation, keeping one year as the default. Give the graph more room before the first photo appears.
-3. **Make browsing photos faster.** Keep the header and tabs in place across desktop views. Try compact date groups, a full-screen swipe viewer and batch date changes with an explicit review step. Test with many single-photo days.
+3. **Test larger galleries.** Measure thumbnail loading and scrolling across hundreds of photo dates. Check the header and tabs across desktop views, plus pinch zoom and recovery from interrupted batch edits on iOS.
 4. **Refine playback.** Offer a start-at-first-photo option and caption visibility. Keep shuffle within each date, preserve favorite priority and respect reduced motion.
 
 See the [December usability audit](docs/pwa-ux-audit-2026-12-18.md) for the 45 original observations and checks for the fixes already released.
