@@ -30,7 +30,7 @@ dialog.graph-view {
   gap: 4px;
 }
 .graph-presets {
-  background: #19293c;
+  background: var(--surface);
   border-radius: 15px;
   padding: 3px;
 }
@@ -40,7 +40,7 @@ dialog.graph-view {
 }
 .graph-presets button[aria-pressed="true"] {
   background: var(--mint);
-  color: #0d2632;
+  color: var(--on-accent);
 }
 .graph-reading {
   justify-content: flex-start;
@@ -51,7 +51,7 @@ dialog.graph-view {
 }
 .graph-reading b {
   font-size: clamp(20px, 6vw, 28px);
-  color: #fff;
+  color: var(--text);
   white-space: nowrap;
   letter-spacing: -0.04em;
 }
@@ -93,7 +93,7 @@ dialog.graph-view {
 }
 .graph-focus {
   width: 1px;
-  background: #75dfd49e;
+  background: var(--cursor);
 }
 .graph-dot {
   position: absolute;
@@ -124,7 +124,7 @@ dialog.graph-view {
   font-size: 14px;
 }
 .graph-controls button {
-  border: 1px solid #52667d;
+  border: 1px solid var(--border);
   border-radius: 12px;
   font-size: 21px;
 }
@@ -146,7 +146,7 @@ dialog.graph-view {
   min-width: 0;
   border-radius: 12px;
   padding: 7px;
-  color: white;
+  color: var(--text);
 }
 .graph-body small {
   text-align: center;
@@ -255,7 +255,7 @@ dialog.graph-view {
   margin-left: auto;
 }
 .edit-point {
-  border: 1px solid #3e5d70;
+  border: 1px solid var(--border);
   padding: 0 12px;
   border-radius: 12px;
 }

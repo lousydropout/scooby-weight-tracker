@@ -1,3 +1,4 @@
+import { pine, mint } from "./palette";
 import { useState } from "react";
 import { Alert, TextInput, Image, View } from "react-native";
 import { Camera, Images, Trash2, X } from "lucide-react-native";
@@ -19,21 +20,8 @@ import {
 import { makeWrite } from "./model";
 import { choose } from "./device";
 import { describe, type Household } from "./useHousehold";
-import {
-  Action,
-  Round,
-  Tap,
-  T,
-  Segments,
-  Sheet,
-  When,
-  s,
-  mint,
-  white,
-  pine,
-  muted,
-  red,
-} from "./ui";
+import { Action, Round, Tap, T, Segments, Sheet, When } from "./ui";
+import { useTheme } from "./theme";
 
 const methods: Record<string, Method> = {
   Person: "person",
@@ -49,6 +37,7 @@ function Pounds({
   value: string;
   update: (v: string) => void;
 }) {
+  const { s, accent, muted } = useTheme();
   return (
     <View style={{ gap: 7, flex: 1 }}>
       <T size={14} face="bold">
@@ -56,9 +45,9 @@ function Pounds({
       </T>
       <View style={[s.input, s.row, { minHeight: 66 }]}>
         <TextInput
-          style={{ flex: 1, fontSize: 28, fontFamily: "bold", color: pine }}
+          style={{ flex: 1, fontSize: 28, fontFamily: "bold", color: accent }}
           placeholder="0.0"
-          placeholderTextColor="#A5B7AF"
+          placeholderTextColor={muted}
           keyboardType="decimal-pad"
           accessibilityLabel={label}
           value={value}
@@ -83,6 +72,7 @@ export function Editor({
   original?: Reading;
   close: () => void;
 }) {
+  const { s, surface, accent, muted, red, ink } = useTheme();
   const [choice, setChoice] = useState(() =>
     startingSelection(page, page.profile, page.viewer),
   );
@@ -189,12 +179,12 @@ export function Editor({
               on={() => setChoice({ ...choice, [type]: id })}
               style={{
                 minHeight: 42,
-                backgroundColor: choice[type] === id ? mint : white,
+                backgroundColor: choice[type] === id ? mint : surface,
                 paddingHorizontal: 16,
                 borderRadius: 21,
               }}
             >
-              <T size={15} face="bold">
+              <T color={choice[type] === id ? pine : ink} size={15} face="bold">
                 {label(id)}
               </T>
             </Tap>
@@ -286,16 +276,16 @@ export function Editor({
               on={() => take(camera)}
               style={{
                 ...s.row,
-                backgroundColor: white,
+                backgroundColor: surface,
                 flex: 1,
                 borderRadius: 16,
                 minHeight: 51,
               }}
             >
               {camera ? (
-                <Camera color={pine} size={19} />
+                <Camera color={accent} size={19} />
               ) : (
-                <Images size={19} color={pine} />
+                <Images size={19} color={accent} />
               )}
               <T size={15} face="bold">
                 {camera ? "Camera" : "Library"}

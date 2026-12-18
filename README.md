@@ -1,8 +1,80 @@
 # Scooby
 
-The [React Native and Expo prototype](mobile/README.md) includes local testing instructions and the iOS release checklist. The web tracker and AWS deployment remain independent.
+Scooby tracks family and pet weights, notes and photos. Use the [web app](https://scooby.doingcloudstuff.com/) or try the [React Native and Expo prototype](mobile/README.md).
 
-[Open the tracker](https://scooby.doingcloudstuff.com/). Sign in with an approved email address and the one-time code. A cached installation may need a reload after the upgrade from the PIN screen.
+[Run locally](#run-locally) · [Run tests](#local-verification) · [Prepare for TestFlight](mobile/README.md#release-configuration) · [Deploy to AWS](#deployment-and-recovery)
+
+## Appearance
+
+Open **Settings → Appearance** in either app. **System** is the default and follows the device as it switches between light and dark mode. Choose **Light** or **Dark** to keep that theme. Each browser and mobile installation remembers its own choice across sign-outs. Other family members’ devices are unaffected.
+
+## Run locally
+
+Choose the [web app](#web-app) for a browser or the [Expo app](#expo-app) for a simulator or emulator. Both use the real Python handlers with simulated AWS services. Each server has its own temporary database. No AWS credentials, live account, email delivery or Apple signing are needed.
+
+**Local sign-in** works with `qa@example.org` and code `123456`. Both apps open on Vincent’s profile. The web app starts empty. The Expo app includes sample readings for Vincent and Scooby.
+
+### Set up once
+
+Use Bun 1.4.5, Node 24 and Python 3.13. Start each terminal in the repository root, for example `cd ~/src/scooby`. The commands below use a macOS or Linux shell.
+
+```sh
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -r tests/requirements.txt
+```
+
+If you use `uv`, you can run these two commands instead, even if `python3.13` is missing from your path.
+
+```sh
+uv venv --python 3.13 .venv
+uv pip install --python .venv/bin/python -r tests/requirements.txt
+```
+
+### Web app
+
+Run the following in one terminal after [setup](#set-up-once).
+
+```sh
+cd web
+bun install --frozen-lockfile --ignore-scripts
+bun run build:e2e && ../.venv/bin/python -B e2e/server.py
+```
+
+Open [http://127.0.0.1:4281](http://127.0.0.1:4281) and use the local sign-in above. Use this exact address because the server checks the browser origin. The build points at `/mock` and the same server handles both the app and API. Plain `bun run dev` defaults to the production API, which rejects local sign-in.
+
+After editing the web app, rerun `bun run build:e2e` from `web/` in a second terminal and reload the page. This keeps your sample data. Stop the server with Ctrl+C to reset it. Stop it before running Playwright, which also uses port 4281.
+
+### Expo app
+
+Use an Android emulator with `adb` or an iOS Simulator on macOS with Xcode. Start the emulator or simulator first. Use Expo Go compatible with SDK 58. The local API listens on the development computer’s loopback address, so scanning the QR code on a physical phone won’t reach it.
+
+**Terminal 1** starts the mobile API on port 4282. Leave it running.
+
+```sh
+cd mobile
+bun install --frozen-lockfile
+../.venv/bin/python -B tests/server.py
+```
+
+**Terminal 2** starts Expo. Run the two `adb` commands only for Android, with one emulator connected.
+
+```sh
+cd mobile
+# Android only
+adb reverse tcp:4282 tcp:4282
+adb reverse tcp:8087 tcp:8087
+
+# Android or iOS
+EXPO_PUBLIC_SCOOBY_MOCK=1 bunx expo start --go --localhost --port 8087 --clear
+```
+
+Press **a** for Android or **i** for iOS. Look for **Local test account** before entering `qa@example.org` and `123456`. If the label is missing, stop Expo and restart with the mock flag. Without it, the app targets the live family service.
+
+Expo reloads your edits while the API keeps running. To start over, sync or discard pending test writes, sign out and press Ctrl+C in both terminals. Restarting the API resets its database. The app keeps a separate local cache until sign-out.
+
+## Using the web app
+
+On the [live tracker](https://scooby.doingcloudstuff.com/), sign in with an approved email address and the one-time code sent to your inbox.
 
 Tap a weigh-in to edit its weight, local date, time or note, or to delete it. Undo is available for ten seconds. After that, use **Settings → Deleted weigh-ins** to restore it. Deleted items stay in DynamoDB and are excluded from the chart and current weight. All approved accounts share the same history and editing rights.
 
@@ -56,23 +128,22 @@ Scooby keeps the original DynamoDB partition. New pets use the `pet#` prefix wit
 
 ## Local verification
 
-GitHub Actions runs four checks on pushes and pull requests. Use Python 3.13, Bun 1.4.5 and Node 24 to run the same checks locally. They need no AWS credentials, live user accounts or Terraform workspace access.
+GitHub Actions runs five jobs on pushes and pull requests. Complete [local setup](#set-up-once) first. The checks need no AWS credentials, live user accounts or Terraform workspace access.
 
 - Lambda tests use Moto and a simulated Cognito client. Both line and branch coverage must reach 90% across `src/`.
-- Vitest checks the AWS CDK v2 stack, including the staged Python files, API authorization, table keys, regional domain, certificate reference and retention policies. CI also synthesizes the stack and fails on high or critical dependency advisories in either project.
+- Vitest checks the AWS CDK v2 stack, including the staged Python files, API authorization, table keys, regional domain, certificate reference and retention policies. CI also synthesizes the stack and checks all three Bun projects for high or critical dependency advisories.
 - Vitest and React Testing Library cover the PWA and service worker. Line, statement, branch and function coverage must each reach 80% overall.
 - Playwright exercises the production build configuration with a local API in desktop Chromium and mobile WebKit. The server on `127.0.0.1:4281` uses the Python handlers with a fresh in-memory DynamoDB table per test. Login uses a fake code. Tests never send email or write to the live tracker.
+- The [mobile checks](mobile/README.md#local-development) run Bun unit tests and a Lambda integration test. CI also exports the iOS bundle with a placeholder client ID and checks that local test settings are absent.
 
 The [Scooby tests workflow](https://github.com/lousydropout/scooby-weight-tracker/actions/workflows/tests.yml) has read-only access to repository contents. Scooby's Actions settings allow external actions only at the pinned commits for `actions/checkout`, `actions/setup-node` and `actions/setup-python`. When upgrading one, add the reviewed commit SHA to **Settings → Actions → General** before updating `.github/workflows/tests.yml`. Remove the old entry after the new run passes.
 
-Bun manages the root project and `web/` separately. Commit each `bun.lock` with its corresponding package changes. Use `bun run test` to run Vitest with the project settings. The shorter `bun test` invokes Bun's own runner. Keep Node 24 installed for the CDK CLI and other Node-based tools. When upgrading Bun, update both `packageManager` fields and the version and SHA-256 in `.github/actions/setup-js/action.yml`.
+Bun manages the root project, `web/` and `mobile/` separately. Commit each `bun.lock` with its corresponding package changes. Use `bun run test` in each directory to invoke its configured runner. The root and web projects use Vitest. Mobile uses Bun’s test runner. When upgrading Bun, update all three `packageManager` fields, `mobile/eas.json` and the version and SHA-256 in `.github/actions/setup-js/action.yml`.
 
 From the repository root, run the Lambda tests and the infrastructure checks.
 
 ```sh
-python3.13 -m venv .venv
 . .venv/bin/activate
-python -m pip install -r tests/requirements.txt
 AWS_ACCESS_KEY_ID=testing AWS_SECRET_ACCESS_KEY=testing AWS_DEFAULT_REGION=us-west-2 \
   AWS_EC2_METADATA_DISABLED=true PYTHONPATH=src python -B -m coverage run -m unittest discover -s tests -v
 python tests/check_coverage.py
@@ -97,8 +168,6 @@ bun run test:e2e
 ```
 
 Backend coverage is in `coverage/python.json`. Open `web/coverage/index.html` for frontend coverage. Playwright keeps failed traces in `web/test-results/`. The browser test build goes to `web/.e2e-dist/` so it stays separate from the release in `web/dist/`.
-
-For local UI work point `VITE_API_URL` at a mock API. The production API permits only the two Scooby HTTPS origins. Keep mock settings out of the release.
 
 ## Deployment and recovery
 

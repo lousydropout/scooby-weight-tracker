@@ -38,7 +38,7 @@
   max-width: 162px;
   min-width: 0;
   border-radius: 11px;
-  color: white;
+  color: var(--text);
 }
 .show-dates button {
   white-space: nowrap;
@@ -87,7 +87,7 @@
   position: relative;
   min-height: 0;
   margin: 0;
-  background: #0a121c;
+  background: var(--media);
   color: var(--muted);
   border-radius: 18px;
   overflow: hidden;
@@ -110,9 +110,9 @@
   padding: 5px 9px;
   border-radius: 9px;
   font-weight: 550;
-  background: #0b1626d9;
+  background: var(--overlay);
   font-size: 13px;
-  color: white;
+  color: var(--text);
 }
 .show-picture svg {
   color: var(--mint);
@@ -158,8 +158,8 @@
 }
 .transport-buttons button:not(.primary),
 .transport-buttons select {
-  background: #1b2c3f;
-  border: 1px solid #39506a;
+  background: var(--surface);
+  border: 1px solid var(--line);
 }
 .transport-buttons select {
   font-size: 16px;
@@ -369,12 +369,12 @@
 .show-mode {
   min-height: 42px;
   max-width: 48%;
-  background: #1b2c3f;
+  background: var(--surface);
   color: var(--mint);
   font-size: 16px;
   font-weight: 600;
   padding: 5px 8px;
-  border: 1px solid #39506a;
+  border: 1px solid var(--line);
   border-radius: 12px;
 }
 .show-content.photos-only {

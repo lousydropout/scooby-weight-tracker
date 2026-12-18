@@ -1,3 +1,4 @@
+import { pine, mint, gold, white } from "./palette";
 import { useState } from "react";
 import { View } from "react-native";
 import {
@@ -21,13 +22,15 @@ import {
   type Reading,
 } from "../../web/src/data.ts";
 import { plot } from "./model";
-import { s, T, Segments, pine, mint, gold, white } from "./ui";
+import { T, Segments } from "./ui";
+import { useTheme } from "./theme";
 
 const ranges = { "1M": 1, "3M": 3, "1Y": 12, All: 0 };
 const soft = "#B7D4C8";
 const short = (at: string) =>
   new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 export function Chart({ rows }: { rows: Reading[] }) {
+  const { s } = useTheme();
   const [span, setSpan] = useState("3M");
   const [width, setWidth] = useState(0);
   const [focus, setFocus] = useState("");

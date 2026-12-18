@@ -1,3 +1,4 @@
+import { pine, gold } from "./palette";
 import { useState, useEffect } from "react";
 import {
   View,
@@ -41,20 +42,8 @@ import { type Household } from "./useHousehold";
 import { Chart } from "./Chart";
 import { Editor } from "./Editor";
 import { Settings, Pending } from "./Settings";
-import {
-  Action,
-  Avatar,
-  Round,
-  Tap,
-  T,
-  Sheet,
-  s,
-  gold,
-  pine,
-  line,
-  muted,
-  white,
-} from "./ui";
+import { Action, Avatar, Round, Tap, T, Sheet } from "./ui";
+import { useTheme } from "./theme";
 
 function Photo({
   profile,
@@ -65,6 +54,7 @@ function Photo({
   id: string;
   large?: boolean;
 }) {
+  const { s, line, muted, accent } = useTheme();
   const [uri, setUri] = useState("");
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -103,7 +93,7 @@ function Photo({
       ) : failed ? (
         <CloudOff color={muted} size={20} />
       ) : (
-        <ActivityIndicator color={pine} />
+        <ActivityIndicator color={accent} />
       )}
     </View>
   );
@@ -117,6 +107,7 @@ function Profiles({
   page: HistoryPage;
   close: () => void;
 }) {
+  const { s, surface, accent, muted } = useTheme();
   const [newPet, setNewPet] = useState(false);
   const [name, setName] = useState("");
   const [request, setRequest] = useState(() => randomUUID());
@@ -132,7 +123,7 @@ function Profiles({
       style={{
         ...s.row,
         padding: 11,
-        backgroundColor: white,
+        backgroundColor: surface,
         borderRadius: 20,
       }}
     >
@@ -141,7 +132,7 @@ function Profiles({
         {nameOf(id, page.pets)}
         {id === page.viewer ? " (you)" : ""}
       </T>
-      {id === page.profile && <Check size={20} color={pine} />}
+      {id === page.profile && <Check size={20} color={accent} />}
     </Tap>
   );
   return (
@@ -159,6 +150,7 @@ function Profiles({
         <View style={{ gap: 10 }}>
           <TextInput
             placeholder="Pet name"
+            placeholderTextColor={muted}
             accessibilityLabel="Pet name"
             style={s.input}
             maxLength={32}
@@ -202,6 +194,7 @@ function Profiles({
 }
 type Screen = "profiles" | "edit" | "settings" | "image";
 export function Home({ h, page }: { h: Household; page: HistoryPage }) {
+  const { s, surface, tint, warning, accent, muted, line } = useTheme();
   const [screen, setScreen] = useState<Screen>();
   const [original, setOriginal] = useState<Reading>();
   const [photo, setPhoto] = useState<PhotoMeta>();
@@ -234,7 +227,7 @@ export function Home({ h, page }: { h: Household; page: HistoryPage }) {
         style={{
           ...s.row,
           gap: 12,
-          backgroundColor: white,
+          backgroundColor: surface,
           padding: 15,
           borderRadius: 19,
           marginBottom: 9,
@@ -247,14 +240,14 @@ export function Home({ h, page }: { h: Household; page: HistoryPage }) {
               height: 45,
               width: 45,
               borderRadius: 15,
-              backgroundColor: "#E7F5EA",
+              backgroundColor: tint,
             },
           ]}
         >
           {thumb ? (
             <Photo key={thumb.id} id={thumb.id} profile={id} />
           ) : (
-            <Weight size={21} color={pine} />
+            <Weight size={21} color={accent} />
           )}
         </View>
         <View style={{ flex: 1, gap: 3 }}>
@@ -303,12 +296,12 @@ export function Home({ h, page }: { h: Household; page: HistoryPage }) {
           on={h.refresh}
           style={{
             ...s.row,
-            backgroundColor: "#FFE7BD",
+            backgroundColor: warning,
             padding: 14,
             borderRadius: 16,
           }}
         >
-          <CloudOff size={18} color={pine} />
+          <CloudOff size={18} color={accent} />
           <T style={{ flex: 1 }} size={14}>
             {h.issue} Tap to retry.
           </T>
@@ -361,7 +354,7 @@ export function Home({ h, page }: { h: Household; page: HistoryPage }) {
               <T lines={1} face="heavy" size={25} style={{ flexShrink: 1 }}>
                 {name}
               </T>
-              <ChevronDown color={pine} size={19} />
+              <ChevronDown color={accent} size={19} />
             </View>
           </View>
         </Tap>
@@ -380,7 +373,7 @@ export function Home({ h, page }: { h: Household; page: HistoryPage }) {
           <RefreshControl
             refreshing={h.busy && !screen}
             onRefresh={h.refresh}
-            tintColor={pine}
+            tintColor={accent}
           />
         }
         keyExtractor={(item) => (typeof item === "string" ? item : item.id)}
@@ -399,7 +392,7 @@ export function Home({ h, page }: { h: Household; page: HistoryPage }) {
             paddingVertical: 10,
             borderTopWidth: 1,
             borderColor: line,
-            backgroundColor: white,
+            backgroundColor: surface,
           },
         ]}
       >
@@ -408,9 +401,9 @@ export function Home({ h, page }: { h: Household; page: HistoryPage }) {
           style={{ flex: 1, gap: 4 }}
           on={() => setGallery(false)}
         >
-          <ChartSpline color={!gallery ? pine : muted} size={24} />
+          <ChartSpline color={!gallery ? accent : muted} size={24} />
           <T
-            color={!gallery ? pine : muted}
+            color={!gallery ? accent : muted}
             face={!gallery ? "heavy" : "medium"}
             size={13}
           >
@@ -434,9 +427,9 @@ export function Home({ h, page }: { h: Household; page: HistoryPage }) {
           style={{ flex: 1, gap: 4 }}
           on={() => setGallery(true)}
         >
-          <Images color={gallery ? pine : muted} size={23} />
+          <Images color={gallery ? accent : muted} size={23} />
           <T
-            color={gallery ? pine : muted}
+            color={gallery ? accent : muted}
             face={gallery ? "heavy" : "medium"}
             size={13}
           >

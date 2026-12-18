@@ -61,8 +61,8 @@ export function Trace({
           >
             <defs>
               <linearGradient id={fill} x2="0%" y2="100%">
-                <stop stopColor="#54f4dc" stopOpacity=".24" />
-                <stop offset="100%" stopColor="#54f4dc" stopOpacity=".01" />
+                <stop stopColor="var(--mint)" stopOpacity=".24" />
+                <stop offset="100%" stopColor="var(--mint)" stopOpacity=".01" />
               </linearGradient>
             </defs>
             <polygon

@@ -18,6 +18,7 @@
 /web/*
 !/web/src
 /web/src/*
+!/web/src/appearance.ts
 !/web/src/data.ts
 !/web/src/dates.ts
 !/web/src/gallery.ts

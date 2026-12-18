@@ -17,7 +17,7 @@
   line-height: 1.5;
 }
 .album-empty h2 {
-  color: white;
+  color: var(--text);
   margin: 14px auto 8px;
 }
 .album-empty svg {
@@ -48,7 +48,7 @@
 }
 .photo-tile,
 .photo-detail {
-  background: #071321;
+  background: var(--media);
   display: grid;
   place-items: center;
   width: 100%;
@@ -102,7 +102,7 @@
   min-width: 0;
 }
 .fallback {
-  background: #233a50;
+  background: var(--surface);
   padding: 12px;
   border-radius: 14px;
   font-size: 14px;
@@ -137,9 +137,9 @@
 .import-bar {
   position: sticky;
   bottom: 0;
-  background: #172839;
+  background: var(--sheet);
   padding: 12px 0 env(safe-area-inset-bottom);
-  box-shadow: 0 -8px 12px #172839;
+  box-shadow: 0 -8px 12px var(--sheet);
 }
 .import-bar small {
   display: block;

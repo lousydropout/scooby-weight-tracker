@@ -1,7 +1,12 @@
+import {
+  appearanceOptions,
+  parseAppearance,
+} from "../../web/src/appearance.ts";
 import { useEffect, useState } from "react";
 import { Alert, Switch, View } from "react-native";
 import {
   Bell,
+  SunMoon,
   LogOut,
   RotateCcw,
   ScanFace,
@@ -18,15 +23,17 @@ import {
 } from "../../web/src/data.ts";
 import { reminder, schedule } from "./device";
 import { type Household, describe } from "./useHousehold";
-import { Action, Tap, T, Sheet, When, s, muted, pine, red } from "./ui";
+import { Action, Tap, T, Sheet, When, Segments } from "./ui";
+import { useTheme } from "./theme";
 
 export function Pending({ h }: { h: Household }) {
+  const { s, accent, red, muted } = useTheme();
   const pending = h.state?.pending ?? [];
   if (!pending.length) return null;
   return (
     <View style={s.panel}>
       <View style={s.row}>
-        <CloudUpload color={pine} size={20} />
+        <CloudUpload color={accent} size={20} />
         <T face="bold">Waiting to sync ({pending.length})</T>
       </View>
       {pending.map((w) => {
@@ -83,6 +90,7 @@ export function Settings({
   page: HistoryPage;
   close: () => void;
 }) {
+  const { s, accent, red, muted, choice, select, unsaved } = useTheme();
   const [time, setTime] = useState<Date | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
@@ -115,8 +123,24 @@ export function Settings({
     <Sheet title="Settings" close={close} masked={h.covered} hidden={h.locked}>
       <T color={muted}>Signed in as {nameOf(page.viewer)} · Family access</T>
       <View style={s.panel}>
+        <View style={s.row}>
+          <SunMoon color={accent} size={22} />
+          <T face="bold">Appearance</T>
+        </View>
+        <Segments
+          items={appearanceOptions}
+          value={choice}
+          on={(v) => select(parseAppearance(v))}
+        />
+        {unsaved && (
+          <T size={14} color={red}>
+            Couldn’t save this preference. It will apply until you close the
+            app.
+          </T>
+        )}
+        <View style={s.divider} />
         <View style={s.spread}>
-          <ScanFace color={pine} size={22} />
+          <ScanFace color={accent} size={22} />
           <T style={{ flex: 1 }} face="bold">
             App lock
           </T>
@@ -132,7 +156,7 @@ export function Settings({
         </T>
         <View style={s.divider} />
         <View style={s.spread}>
-          <Bell size={21} color={pine} />
+          <Bell size={21} color={accent} />
           <T style={{ flex: 1 }} face="bold">
             Daily reminder
           </T>
@@ -155,7 +179,7 @@ export function Settings({
           on={() => setTrash(!trash)}
           style={{ ...s.row, justifyContent: "flex-start", minHeight: 42 }}
         >
-          <Trash2 size={20} color={pine} />
+          <Trash2 size={20} color={accent} />
           <T face="bold">
             Trash · {nameOf(page.profile, page.pets)} ({removed.length})
           </T>
@@ -184,7 +208,7 @@ export function Settings({
                   )
                 }
               >
-                <RotateCcw color={pine} size={17} />
+                <RotateCcw color={accent} size={17} />
                 <T size={14} face="bold">
                   Restore
                 </T>

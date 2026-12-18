@@ -24,39 +24,9 @@ import {
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { formatDay, formatTime } from "../../web/src/data.ts";
 
-export const pine = "#103F36",
-  mint = "#9EF2C8",
-  gold = "#FFC46A",
-  paper = "#F7F7F0",
-  ink = "#163C35",
-  muted = "#58736A",
-  line = "#E2E9E1",
-  red = "#A63436",
-  white = "#FFFFFF";
-export const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: paper },
-  row: { flexDirection: "row", alignItems: "center", gap: 10 },
-  spread: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-  },
-  center: { alignItems: "center", justifyContent: "center" },
-  input: {
-    backgroundColor: white,
-    borderRadius: 17,
-    borderWidth: 1,
-    borderColor: line,
-    paddingHorizontal: 16,
-    minHeight: 55,
-    color: ink,
-    fontSize: 17,
-    fontFamily: "medium",
-  },
-  panel: { backgroundColor: white, borderRadius: 22, padding: 18, gap: 12 },
-  divider: { height: 1, backgroundColor: line },
-});
+import { useTheme } from "./theme";
+import { pine, mint, gold } from "./palette";
+
 type LabelProps = {
   children: ReactNode;
   size?: number;
@@ -68,17 +38,18 @@ type LabelProps = {
 export function T({
   children,
   size = 16,
-  color = ink,
+  color,
   face = "medium",
   style,
   lines,
 }: LabelProps) {
+  const { ink } = useTheme();
   return (
     <Text
       numberOfLines={lines}
       style={[
         {
-          color,
+          color: color ?? ink,
           fontSize: size,
           fontFamily: face,
           letterSpacing: size > 21 ? -size * 0.04 : 0,
@@ -106,6 +77,7 @@ export function Tap({
   style,
   selected,
 }: TapProps) {
+  const { s } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
@@ -138,7 +110,8 @@ export function Action({
   busy?: boolean;
   secondary?: boolean;
 }) {
-  const color = secondary ? pine : white;
+  const { s, accent, onAccent, control } = useTheme();
+  const color = secondary ? accent : onAccent;
   return (
     <Tap
       on={on}
@@ -148,7 +121,7 @@ export function Action({
         minHeight: 55,
         paddingHorizontal: 16,
         borderRadius: 18,
-        backgroundColor: secondary ? "#E6EEE6" : pine,
+        backgroundColor: secondary ? control : accent,
       }}
     >
       {busy ? (
@@ -166,20 +139,26 @@ export function Round({
   icon: Icon,
   label,
   on,
-  bg = white,
+  bg,
 }: {
   icon: LucideIcon;
   label: string;
   on: () => void;
   bg?: string;
 }) {
+  const { surface, accent } = useTheme();
   return (
     <Tap
       label={label}
       on={on}
-      style={{ height: 44, width: 44, borderRadius: 22, backgroundColor: bg }}
+      style={{
+        height: 44,
+        width: 44,
+        borderRadius: 22,
+        backgroundColor: bg ?? surface,
+      }}
     >
-      <Icon size={21} color={pine} />
+      <Icon size={21} color={accent} />
     </Tap>
   );
 }
@@ -192,6 +171,7 @@ export function Avatar({
   pet: boolean;
   size?: number;
 }) {
+  const { s } = useTheme();
   return (
     <View
       style={[
@@ -219,7 +199,7 @@ export function Avatar({
           <PawPrint size={size * 0.56} color={pine} />
         )
       ) : (
-        <T size={size * 0.52} face="heavy">
+        <T color={pine} size={size * 0.52} face="heavy">
           {name.slice(0, 1).toUpperCase()}
         </T>
       )}
@@ -232,11 +212,12 @@ export function Segments({
   on,
   dark = false,
 }: {
-  items: string[];
+  items: readonly string[];
   value: string;
   on: (v: string) => void;
   dark?: boolean;
 }) {
+  const { s, control, selected, selectedText, muted } = useTheme();
   return (
     <View
       style={[
@@ -245,7 +226,7 @@ export function Segments({
           gap: 2,
           padding: 4,
           borderRadius: 16,
-          backgroundColor: dark ? "#0B332D" : "#E5ECE4",
+          backgroundColor: dark ? "#0B332D" : control,
         },
       ]}
     >
@@ -257,15 +238,23 @@ export function Segments({
           style={{
             flex: 1,
             borderRadius: 13,
-            minHeight: 36,
+            minHeight: dark ? 36 : 44,
             paddingHorizontal: 3,
             backgroundColor:
-              v === value ? (dark ? mint : white) : "transparent",
+              v === value ? (dark ? mint : selected) : "transparent",
           }}
         >
           <T
             face="bold"
-            color={v === value ? pine : dark ? "#BCDBCE" : muted}
+            color={
+              v === value
+                ? dark
+                  ? pine
+                  : selectedText
+                : dark
+                  ? "#BCDBCE"
+                  : muted
+            }
             size={14}
           >
             {v}
@@ -288,6 +277,7 @@ export function Sheet({
   masked?: boolean;
   hidden?: boolean;
 }) {
+  const { s, scrim, paper } = useTheme();
   const safe = useSafeAreaInsets();
   return (
     <Modal
@@ -302,7 +292,7 @@ export function Sheet({
         style={{
           flex: 1,
           justifyContent: "flex-end",
-          backgroundColor: "#041F1B77",
+          backgroundColor: scrim,
           paddingTop: safe.top + 10,
         }}
       >
@@ -353,6 +343,7 @@ export function When({
   on: (v: Date) => void;
   timeOnly?: boolean;
 }) {
+  const { s, surface, muted, scheme } = useTheme();
   const [mode, setMode] = useState<"date" | "time">();
   const [draft, setDraft] = useState(value);
   return (
@@ -371,7 +362,7 @@ export function When({
                 ...s.row,
                 flex: v === "date" ? 1.35 : 1,
                 paddingVertical: 15,
-                backgroundColor: white,
+                backgroundColor: surface,
                 borderRadius: 16,
                 gap: 6,
               }}
@@ -394,7 +385,7 @@ export function When({
           mode={mode}
           maximumDate={mode === "date" ? new Date() : undefined}
           display={Platform.OS === "ios" ? "spinner" : "default"}
-          themeVariant="light"
+          themeVariant={scheme}
           onDismiss={() => setMode(undefined)}
           onValueChange={(_, d) => {
             if (Platform.OS === "android") {

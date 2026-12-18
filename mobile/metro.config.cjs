@@ -1,6 +1,6 @@
 const { getDefaultConfig } = require("expo/metro-config");
 const path = require("node:path");
 const config = getDefaultConfig(__dirname);
-// Only the PWA's dependency-free weight, gallery and calendar helpers are imported.
+// Metro also needs the shared appearance, measurement and calendar helpers.
 config.watchFolders.push(path.resolve(__dirname, "../web/src"));
 module.exports = config;

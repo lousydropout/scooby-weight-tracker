@@ -1,3 +1,4 @@
+import { gold } from "./palette";
 import { useState } from "react";
 import {
   Image,
@@ -11,9 +12,11 @@ import { ArrowRight, ScanFace, PawPrint, Sparkles } from "lucide-react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { client, testing } from "./device";
 import { type Household, describe } from "./useHousehold";
-import { Action, Tap, T, pine, gold, red, muted, s } from "./ui";
+import { Action, Tap, T } from "./ui";
+import { useTheme } from "./theme";
 
 export function Welcome({ home: h }: { home: Household }) {
+  const { s, accent, red, muted } = useTheme();
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [session, setSession] = useState("");
@@ -57,7 +60,7 @@ export function Welcome({ home: h }: { home: Household }) {
             <View
               style={[s.row, { alignSelf: "center", gap: 8, marginBottom: 16 }]}
             >
-              <PawPrint color={pine} fill={pine} size={26} />
+              <PawPrint color={accent} fill={accent} size={26} />
               <T face="heavy" size={28}>
                 Scooby
               </T>
@@ -75,7 +78,7 @@ export function Welcome({ home: h }: { home: Household }) {
                 style={{ width: 162, height: 162, borderRadius: 81 }}
               />
               <Sparkles
-                color={pine}
+                color={accent}
                 fill={gold}
                 size={36}
                 style={{ position: "absolute", right: -14, top: 1 }}
@@ -122,6 +125,7 @@ export function Welcome({ home: h }: { home: Household }) {
                   keyboardType="number-pad"
                   maxLength={8}
                   placeholder="Code"
+                  placeholderTextColor={muted}
                   accessibilityLabel="Email code"
                   value={code}
                   onChangeText={setCode}

@@ -304,6 +304,8 @@ test("saves a weigh-in photo, moves and restores it independently of the reading
   await button(page, "Deleted photos (1)").click();
   await tiles(page).click();
   await button(page, "Restore photo").click();
+  await expect(heading(page, "No deleted photos")).toBeVisible();
+  await button(page, "Return to photos").click();
   await expect(button(page, /^Open .*Park walk/)).toBeVisible();
   await page.reload();
   await expect(button(page, /151\.0 lb/)).toBeVisible();
@@ -365,4 +367,45 @@ test("rejects a stale edit from another tab without overwriting the saved weight
   await other.reload();
   await expect(button(other, /133\.6 lb/)).toBeVisible();
   await expect(button(other, /133\.7 lb/)).toHaveCount(0);
+});
+
+test("appearance follows the system, persists overrides and updates browser colors", async ({
+  page,
+}) => {
+  const html = page.locator("html");
+  const scheme = async (value: "light" | "dark") => {
+    await expect(html).toHaveCSS("color-scheme", value);
+    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute(
+      "content",
+      value === "light" ? "#f4f8fb" : "#101a27",
+    );
+  };
+  const option = (name: string) => page.getByRole("radio", { name });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await login(page);
+  await scheme("dark");
+  await button(page, "Settings").click();
+  await expect(option("System")).toBeChecked();
+  await page.emulateMedia({ colorScheme: "light" });
+  await scheme("light");
+  await option("Dark").check();
+  await scheme("dark");
+  await expect(sheet(page)).toBeVisible();
+  await page.reload();
+  await scheme("dark");
+  await button(page, "Settings").click();
+  await expect(option("Dark")).toBeChecked();
+  await option("Light").check();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await scheme("light");
+  await button(page, "Sign out").click();
+  await page.getByLabel("Email address").waitFor();
+  await page.reload();
+  await scheme("light");
+  await login(page);
+  await button(page, "Settings").click();
+  await option("System").check();
+  await scheme("dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await scheme("light");
 });

@@ -77,23 +77,23 @@ export default function Trend({
                   interval={0}
                   tickCount={4}
                   tickLine={false}
-                  axisLine={{ stroke: "#435471" }}
-                  tick={{ fill: "#bdcbe6", fontSize: 13 }}
+                  axisLine={{ stroke: "var(--line)" }}
+                  tick={{ fill: "var(--muted)", fontSize: 13 }}
                   allowDecimals={false}
                 />
                 <Area
                   type="linear"
                   dataKey="y"
-                  stroke="#51efda"
+                  stroke="var(--mint)"
                   strokeWidth={2}
-                  fill="#40e2d0"
+                  fill="var(--mint)"
                   fillOpacity={0.025}
                   dot={
                     data.length < 34
-                      ? { r: 2.8, fill: "#94faea", strokeWidth: 0 }
+                      ? { r: 2.8, fill: "var(--mint)", strokeWidth: 0 }
                       : false
                   }
-                  activeDot={{ r: 5, fill: "#56efd9", stroke: "#102130" }}
+                  activeDot={{ r: 5, fill: "var(--mint)", stroke: "var(--bg)" }}
                   isAnimationActive={false}
                 />
               </AreaChart>

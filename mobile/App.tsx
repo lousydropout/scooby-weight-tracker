@@ -5,9 +5,19 @@ import { useFonts } from "expo-font";
 import { Home } from "./src/Home";
 import { Welcome } from "./src/Welcome";
 import { useHousehold } from "./src/useHousehold";
-import { Action, T, s, mint, pine } from "./src/ui";
+import { Action, T } from "./src/ui";
+import { mint, pine } from "./src/palette";
+import { ThemeProvider, useTheme } from "./src/theme";
 
 export default function App() {
+  return (
+    <ThemeProvider>
+      <Tracker />
+    </ThemeProvider>
+  );
+}
+function Tracker() {
+  const { s, scheme, accent } = useTheme();
   const [ready, error] = useFonts({
     regular: require("@expo-google-fonts/dm-sans/400Regular/DMSans_400Regular.ttf"),
     medium: require("@expo-google-fonts/dm-sans/500Medium/DMSans_500Medium.ttf"),
@@ -17,10 +27,10 @@ export default function App() {
   const h = useHousehold();
   return (
     <SafeAreaProvider style={s.screen}>
-      <StatusBar style="dark" />
+      <StatusBar style={scheme === "dark" || h.covered ? "light" : "dark"} />
       {h.boot || (!ready && !error) ? (
         <View style={[s.screen, s.center]}>
-          <ActivityIndicator color={pine} />
+          <ActivityIndicator color={accent} />
         </View>
       ) : h.page ? (
         <View

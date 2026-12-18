@@ -4,9 +4,13 @@ The [Expo project](https://expo.dev/accounts/lousydropout/projects/scooby) uses 
 
 The chart shows a range and its change in pounds. Tap a point to inspect it. Open an entry to edit it or move it to trash. Restore it in Settings for that profile. Gallery photos belong to the date independently of individual weigh-ins. Bulk photo imports, gallery management, full-screen chart controls and presentations remain in the PWA. This version has no Apple Health integration.
 
+Choose **Settings → Appearance** to use **System** (the default), **Light** or **Dark**. This preference stays on the device and applies to all profiles, the sign-in screen and the lock screen.
+
 ## Local development
 
-Use Bun 1.4.5 and Node 24 from the mobile directory. Native projects, Expo state, signing files, generated bundles and local environment files are ignored. Run the automated checks from a clean checkout with the following commands.
+To launch the app, follow [the shared setup](../README.md#set-up-once) and [the Expo startup instructions](../README.md#expo-app). They cover Android port forwarding, the iOS Simulator and local sign-in. Check for **Local test account** before using the sample email and code.
+
+To run the mobile checks after setup, start in the repository root. The integration test starts its own API, so you can leave Expo and the manual test server stopped.
 
 ~~~sh
 cd mobile
@@ -14,28 +18,10 @@ bun install --frozen-lockfile
 bun run typecheck
 bun run test
 bun audit
-python3 -m venv ../.venv
-../.venv/bin/python -m pip install -r ../tests/requirements.txt
 PYTHON=../.venv/bin/python bun run test:api
 ~~~
 
 The integration test spawns a loopback server on a random port, uses Moto and the real Lambda handlers, then shuts down. The phone and web app use the same pure TypeScript source in web/src for measurement validation, paired calculations and calendar days. The Expo app has a separate Bun lockfile. The two dependency overrides address advisories in minimatch through Expo fingerprinting and css-what through react-native-svg. Recheck both when upgrading Expo.
-
-For a manual local session, start the mock API in one terminal from mobile. Start Expo in another. These commands assume a simulator or one Android emulator with adb port forwarding.
-
-~~~sh
-../.venv/bin/python tests/server.py
-~~~
-
-~~~sh
-# Android emulator only
-adb reverse tcp:4282 tcp:4282
-adb reverse tcp:8087 tcp:8087
-
-EXPO_PUBLIC_SCOOBY_MOCK=1 bunx expo start --localhost --port 8087 --clear
-~~~
-
-Check for **Local test account** under the sign-in form. Use any synthetic email such as qa@example.org and code 123456. The fixture uses isolated credentials, a temporary database and an independent device storage namespace. It requires a development bundle. Restart the server to reset the fixture. Clear only the test app’s local data or sign out before resetting a fixture with unsynced writes.
 
 ## Account and device storage
 
@@ -59,7 +45,7 @@ APP_CLIENT=$(aws lambda get-function-configuration --region us-west-2 \
 unset APP_CLIENT
 ~~~
 
-A regular development run without the test flag uses the live family service. For the release archive run the checks below with that flag unset. The preparation script creates a dedicated one-line .env.production.local file from the public identifier. The repository-level .easignore limits the archive to the mobile app, that generated file and four shared modules. The pre-install hook checks for that file. Keep it on the machine running EAS CLI. A remote Git checkout alone does not have this file.
+A regular development run without the test flag uses the live family service. For the release archive run the checks below with that flag unset. The preparation script creates a dedicated one-line .env.production.local file from the public identifier. The repository-level .easignore limits the archive to the mobile app, that generated file and five shared modules. The pre-install hook checks for that file. Keep it on the machine running EAS CLI. A remote Git checkout alone does not have this file.
 
 ~~~sh
 unset EXPO_PUBLIC_SCOOBY_MOCK

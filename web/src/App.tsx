@@ -25,6 +25,7 @@ import {
 } from "@phosphor-icons/react";
 import "@fontsource-variable/dm-sans";
 import * as api from "./api";
+import { ThemePicker, useAppearance } from "./ThemePicker";
 import { Sheet } from "./Sheet";
 import { byDay, dayOf } from "./gallery";
 import { Editor, AddPet } from "./Editor";
@@ -182,7 +183,9 @@ function Tracker({
   exit,
   banner,
   onInstall,
+  appearance,
 }: {
+  appearance: ReactNode;
   page: HistoryPage;
   switchTo: (data: HistoryPage) => void;
   exit: () => void;
@@ -840,6 +843,7 @@ function Tracker({
             <AddPet busy={busy} error={error} create={createPet} />
           ) : panel.mode === "settings" ? (
             <>
+              {appearance}
               <div className="options">
                 <button
                   disabled={busy}
@@ -922,6 +926,7 @@ function Tracker({
 }
 
 export function App() {
+  const appearance = useAppearance();
   const install = useInstallGuide();
   const [state, setState] = useState<"loading" | "login" | "ready" | "failed">(
     "loading",
@@ -959,6 +964,7 @@ export function App() {
             exit={exit}
             banner={install.banner}
             onInstall={install.show}
+            appearance={<ThemePicker {...appearance} />}
           />
         )}
         {install.open && (
