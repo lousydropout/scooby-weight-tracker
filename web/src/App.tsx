@@ -27,6 +27,7 @@ import "@fontsource-variable/dm-sans";
 import * as api from "./api";
 import { ThemePicker, useAppearance } from "./ThemePicker";
 import { Sheet } from "./Sheet";
+import { readingForPhoto, type Picture } from "./playback";
 import { byDay, dayOf } from "./gallery";
 import { Editor, AddPet } from "./Editor";
 import { people } from "./weigh";
@@ -206,6 +207,7 @@ function Tracker({
   const [images, setImages] = useState(page.images ?? []);
   const groups = useMemo(() => byDay(images), [images]);
   const [rows, setRows] = useState(() => initial.slice().sort(newest));
+  const [preview, setPreview] = useState<Picture>();
   const [chosen, setChosen] = useState<string | null>(
     initial.find((r) => !r.deleted)?.id ?? null,
   );
@@ -231,6 +233,15 @@ function Tracker({
     ? subset.filter((r) => keyMonth(dateOf(r)) === filter)
     : subset;
   const latest = visible[0];
+  const summary =
+    (preview && visible.find((row) => row.id === chosen)) || latest;
+  function browsePhoto(photo?: Picture) {
+    setPreview(photo);
+    if (!photo) return;
+    const reading = readingForPhoto(visible, photo, chosen);
+    setChosen(reading?.id ?? null);
+    if (reading) revealReading(reading);
+  }
   function show(next: Panel | null) {
     setError("");
     setSync("");
@@ -306,6 +317,7 @@ function Tracker({
       if (request === rev.current && alive.current) {
         setRoster({ pets: fresh.pets, profiles: fresh.profiles });
         setRows(fresh.records.sort(newest));
+        setPreview(undefined);
         setImages(fresh.images ?? []);
         setSync("");
       }
@@ -377,6 +389,7 @@ function Tracker({
         [saved, ...prev.filter((r) => r.id !== saved.id)].sort(newest),
       );
       setPanel(null);
+      setPreview(undefined);
       setChosen(saved.deleted ? null : saved.id);
       if (change.action === "add") {
         setFilter("");
@@ -442,6 +455,7 @@ function Tracker({
   }
   function switchBin(v: boolean) {
     setGalleryOpen(false);
+    setPreview(undefined);
     setBin(v);
     setFilter("");
     setLimit(40);
@@ -449,10 +463,14 @@ function Tracker({
     show(null);
     window.scrollTo(0, 0);
   }
-  function choose(r: Reading) {
-    setBin(false);
+  function revealReading(r: Reading) {
     setFilter("");
     setLimit(Math.max(40, visible.findIndex((x) => x.id === r.id) + 1));
+  }
+  function choose(r: Reading) {
+    setPreview(undefined);
+    setBin(false);
+    revealReading(r);
     setChosen(r.id);
     requestAnimationFrame(() =>
       document
@@ -543,6 +561,7 @@ function Tracker({
             aria-pressed={galleryOpen}
             onClick={() => {
               setGalleryDate("");
+              setPreview(undefined);
               setGalleryOpen(true);
             }}
           >
@@ -574,9 +593,16 @@ function Tracker({
             <div className="summary">
               <div className="current">
                 <div className="now">
-                  {weightText(Number(latest.weight))} <span>lb</span>
+                  {weightText(Number(summary.weight))} <span>lb</span>
                 </div>
-                <div>{formatDay(dateOf(latest))}</div>
+                {preview && (
+                  <small className="reading-date-label">
+                    {dayOf(dateOf(summary)) === preview.day
+                      ? "Weigh-in"
+                      : "Nearest weigh-in"}
+                  </small>
+                )}
+                <div>{formatDay(dateOf(summary))}</div>
                 <button
                   className="present-button"
                   onClick={present}
@@ -591,6 +617,9 @@ function Tracker({
                   photos={{ profile, images }}
                   title={title}
                   rows={visible}
+                  preview={preview}
+                  highlight={preview ? summary : undefined}
+                  onBrowse={browsePhoto}
                   choose={choose}
                   edit={edit}
                   present={present}
@@ -622,6 +651,7 @@ function Tracker({
                     onChange={(e) => {
                       setFilter(e.target.value);
                       setLimit(40);
+                      setPreview(undefined);
                       setChosen(null);
                     }}
                   >
@@ -687,7 +717,10 @@ function Tracker({
                         type="button"
                         className="readingLine"
                         aria-expanded={selected}
-                        onClick={() => setChosen(selected ? null : row.id)}
+                        onClick={() => {
+                          setPreview(undefined);
+                          setChosen(selected ? null : row.id);
+                        }}
                       >
                         <b>
                           {formatDay(date)}
@@ -730,6 +763,7 @@ function Tracker({
                               className="link day-photos"
                               onClick={() => {
                                 setGalleryDate(dayOf(date));
+                                setPreview(undefined);
                                 setGalleryOpen(true);
                                 window.scrollTo(0, 0);
                               }}

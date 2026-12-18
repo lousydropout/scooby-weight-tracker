@@ -20,6 +20,7 @@ import {
 } from "./data";
 import {
   days,
+  dayNumber,
   dayInput,
   parseDay,
   preset,
@@ -29,7 +30,12 @@ import {
 } from "./dates";
 import "./graph.css";
 
-import { samples, type Sample } from "./playback";
+import {
+  type Picture,
+  readingForPhoto,
+  samples,
+  type Sample,
+} from "./playback";
 import { Trace, horizontal } from "./Trace";
 const intervals = [
   [1, "1M"],
@@ -42,6 +48,8 @@ export function Graph({
   rows,
   photos,
   months,
+  initialPhoto,
+  initialReading,
   choose,
   edit,
   present,
@@ -51,6 +59,8 @@ export function Graph({
   rows: Reading[];
   photos: ProfilePhotos;
   months: number;
+  initialPhoto?: Picture;
+  initialReading?: string;
   choose: (r: Reading) => void;
   edit: (r: Reading) => void;
   present: () => void;
@@ -64,40 +74,79 @@ export function Graph({
     return () => d.close();
   }, []);
   const points = useMemo(() => samples(rows), [rows]);
-  const last = points[points.length - 1].day;
-  const bounds = { start: points[0].day, end: last };
-  const [w, setW] = useState(() => preset(bounds, months));
-  const [selected, select] = useState<string>();
+  const first = points[0].day,
+    last = points[points.length - 1].day;
+  const initialDay = initialPhoto && parseDay(initialPhoto.day);
+  const bounds = {
+    start: Math.min(first, initialDay ?? first),
+    end: Math.max(last, initialDay ?? last),
+  };
+  const [w, setW] = useState(() => {
+    const view = preset(bounds, months);
+    return { ...view, start: Math.min(view.start, initialDay ?? view.start) };
+  });
+  const [selected, select] = useState<string | undefined>(initialReading);
+  const [photo, setPhoto] = useState<Picture | undefined>(initialPhoto);
+  const [displayed, setDisplayed] = useState<Picture>();
+  function browsePhoto(next?: Picture) {
+    const row = next && readingForPhoto(rows, next, selected);
+    setPhoto(next);
+    select(row?.id);
+    // A photo near a zoom boundary can be closer to a reading just outside it.
+    if (row) {
+      const day = dayNumber(dateOf(row));
+      setW((previous) => ({
+        start: Math.min(previous.start, day),
+        end: Math.max(previous.end, day),
+      }));
+    }
+  }
+  function inspect(id?: string) {
+    setPhoto(undefined);
+    select(id);
+  }
   // A date correction can move the inspected reading beyond the visible range.
   useEffect(() => {
     const day = points.find((p) => p.row.id === selected)?.day;
     setW((previous) => {
-      const bounded = viewport(
-        { start: points[0].day, end: points[points.length - 1].day },
-        previous.start,
-        days(previous),
-      );
+      const bounded = viewport(bounds, previous.start, days(previous));
       if (day === undefined || (day >= bounded.start && day <= bounded.end))
         return bounded;
       return viewport(
-        { start: points[0].day, end: points[points.length - 1].day },
+        bounds,
         day - Math.floor(days(bounded) / 2),
         days(bounded),
       );
     });
-  }, [points, selected]);
+  }, [points, selected, bounds.start, bounds.end]);
   const data = points.filter((p) => p.day >= w.start && p.day <= w.end);
+  // An explicit tap takes priority. During playback follow the displayed
+  // photo without changing the user's zoom window.
+  const following = photo ?? (!selected ? displayed : undefined);
+  const activeId =
+    selected ??
+    (following &&
+      readingForPhoto(
+        data.map((p) => p.row),
+        following,
+      )?.id);
   const active =
-    data.find((p) => p.row.id === selected) ?? data[data.length - 1];
+    data.find((p) => p.row.id === activeId) ?? data[data.length - 1];
   const x = (p: Sample) => horizontal(p, w);
   const width = days(w);
   function move(next: WindowDays) {
     setW(next);
-    select(undefined);
+    inspect();
   }
   function zoomBy(factor: number) {
     const pivot = active ? x(active) / 100 : 0.5;
-    setW(zoom(bounds, w, factor, pivot));
+    const next = zoom(bounds, w, factor, pivot);
+    if (
+      photo &&
+      (photo.day < dayInput(next.start) || photo.day > dayInput(next.end))
+    )
+      setPhoto(undefined);
+    setW(next);
   }
   function pan(sign: number) {
     move(
@@ -167,7 +216,7 @@ export function Graph({
       data.length
     ) {
       const pos = coord(e) * 100;
-      select(
+      inspect(
         data.reduce((best, p) =>
           Math.abs(x(p) - pos) < Math.abs(x(best) - pos) ? p : best,
         ).row.id,
@@ -235,6 +284,11 @@ export function Graph({
             >
               <b>{weightText(active.y)} lb</b>
               <span>
+                <span className="reading-date-label">
+                  {following && following.day !== dayInput(active.day)
+                    ? "Nearest weigh-in"
+                    : "Weigh-in"}
+                </span>
                 {formatDay(dateOf(active.row))} ·{" "}
                 {formatTime(dateOf(active.row))}
               </span>
@@ -243,7 +297,7 @@ export function Graph({
             <button
               className="edit-point"
               onClick={() => {
-                select(active.row.id);
+                inspect(active.row.id);
                 edit(active.row);
               }}
               aria-haspopup="dialog"
@@ -331,7 +385,12 @@ export function Graph({
           rows={rows}
           photos={photos}
           range={w}
-          selected={selected && active ? dayInput(active.day) : undefined}
+          selected={
+            photo ??
+            (selected && active ? { day: dayInput(active.day) } : undefined)
+          }
+          onBrowse={browsePhoto}
+          onDisplay={setDisplayed}
         />
         <small>Tap a point to inspect it. Pinch to zoom or drag to move.</small>
       </div>

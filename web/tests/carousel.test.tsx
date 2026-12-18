@@ -2,6 +2,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { it, expect, vi } from "vitest";
 import { PhotoCarousel } from "../src/PhotoCarousel";
+import { readingForPhoto } from "../src/playback";
 import { parseDay } from "../src/dates";
 import * as api from "../src/api";
 import { image, reading } from "./fixtures";
@@ -35,20 +36,21 @@ it("does not fetch photos in portrait or for an empty range", () => {
   );
   expect(getWide).not.toHaveBeenCalled();
 });
-it("places favorites first, respects reduced motion and restricts an inspected day to its photos", async () => {
+it("places favorites first, respects reduced motion and wraps across all dates", async () => {
   const get = landscape(true);
-  const { rerender } = render(
-    <PhotoCarousel photos={photos} rows={[]} selected="2025-01-05" />,
-  );
+  const { rerender } = render(<PhotoCarousel photos={photos} rows={[]} />);
   await screen.findByAltText("Beach");
   expect(button("Start photo rotation")).toBeVisible();
-  click("Previous photo");
+  click("Next photo");
   await screen.findByAltText("Park");
+  click("Next photo");
+  await screen.findByAltText("Snow");
   click("Next photo");
   await screen.findByAltText("Beach");
   expect(get.mock.calls.map((c) => c[1])).toEqual([
     "favorite",
     "new",
+    "old",
     "favorite",
   ]);
   const day = parseDay("2025-01-01");
@@ -126,4 +128,63 @@ it("includes old weigh-in attachments and ignores deleted readings", async () =>
   await screen.findByAltText(/Photo from Mar/);
   expect(get).toHaveBeenCalledWith("pet-1", "old");
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("uses the gallery day, retains a matching selection and otherwise picks the last live weigh-in", () => {
+  const first = reading("first");
+  const last = { ...reading("last"), at: "2025-03-01T13:00:00Z" };
+  const rows = [
+    last,
+    first,
+    { ...reading("gone"), at: "2025-03-01T14:00:00Z", deleted: true },
+  ];
+  const photo = { ...image(), captured: "2025-03-02T01:00:00+10:00" };
+  expect(readingForPhoto(rows, photo)).toBe(last);
+  expect(readingForPhoto(rows, photo, "gone")).toBe(last);
+  expect(readingForPhoto(rows, photo, "first")).toBe(first);
+  expect(
+    readingForPhoto(rows, { ...photo, legacy: true, id: "first" }, "last"),
+  ).toBe(first);
+  expect(readingForPhoto(rows, image("none", "2025-03-02"), "first")).toBe(
+    first,
+  );
+  expect(readingForPhoto([], photo)).toBeUndefined();
+});
+it("keeps the selected photo while resuming rotation and clears the manual selection", async () => {
+  landscape();
+  const onBrowse = vi.fn();
+  const { rerender } = render(
+    <PhotoCarousel
+      selected={{ day: "2025-01-01" }}
+      photos={photos}
+      rows={[]}
+      onBrowse={onBrowse}
+    />,
+  );
+  await screen.findByAltText("Snow");
+  click("Previous photo");
+  expect(onBrowse).toHaveBeenCalledWith(photos.images[1]);
+  rerender(
+    <PhotoCarousel
+      selected={photos.images[1]}
+      photos={photos}
+      rows={[]}
+      onBrowse={onBrowse}
+    />,
+  );
+  await screen.findByAltText("Park");
+  click("Start photo rotation");
+  expect(onBrowse).toHaveBeenLastCalledWith();
+  rerender(<PhotoCarousel photos={photos} rows={[]} onBrowse={onBrowse} />);
+  expect(screen.getByAltText("Park")).toBeVisible();
+  expect(button("Pause photo rotation")).toBeVisible();
+});
+it("chooses the earlier day for ties even if the later day was selected, skipping deleted readings", () => {
+  const a = reading("a", "11", "2025-03-08"),
+    b = reading("b", "12", "2025-03-10");
+  const photo = image("between", "2025-03-09");
+  const removed = { ...reading("c", "13", "2025-03-09"), deleted: true };
+  expect(readingForPhoto([a, b, removed], photo, b.id)).toBe(a);
+  expect(readingForPhoto([b, removed, a], photo, b.id)).toBe(a);
+  expect(readingForPhoto([a, b], image("outside", "2025-03-30"))).toBe(b);
 });

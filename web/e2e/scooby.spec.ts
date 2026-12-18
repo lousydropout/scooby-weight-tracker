@@ -581,3 +581,64 @@ test("checks a chosen folder including subfolders without uploading", async ({
   await button(page, "Close").click();
   await expect(tiles(page)).toHaveCount(0);
 });
+
+test("photo arrows select the matching weigh-in on history and the full-screen graph", async ({
+  page,
+}) => {
+  await seed(page, "vincent", "140", "2024-05-01T15:00:00Z");
+  await seed(page, "vincent", "141", "2024-05-02T01:00:00Z");
+  await seed(page, "vincent", "143", "2024-05-05T18:00:00Z");
+  await login(page);
+  await button(page, "Photos").click();
+  await page
+    .getByLabel("Choose photos")
+    .setInputFiles([library[0], library[1], library[0]]);
+  for (const [i, d] of [1, 2, 5].entries()) {
+    await button(page, new RegExp("^Gallery date " + (i + 1) + ",")).click();
+    await button(page, new RegExp("^May " + d + ", 2024,")).click();
+  }
+  await button(page, "Upload 3 photos").click();
+  await expect(tiles(page)).toHaveCount(3);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await button(page, "History").click();
+  await button(page, "Previous photo").click();
+  const summary = page.locator(".summary .current");
+  await expect(summary).toContainText("141.0 lb");
+  await expect(summary).toContainText("May 1, 2024");
+  await expect(page.locator(".readingLine[aria-expanded=true]")).toContainText(
+    "141.0",
+  );
+  await expect(page.locator(".photo-point")).toBeVisible();
+  await expect(button(page, "Previous photo")).toBeInViewport();
+  await button(page, "Open full screen graph").click();
+  const chart = sheet(page);
+  await expect(chart.locator(".graph-reading")).toContainText("141.0 lb");
+  await expect(chart.getByRole("complementary")).toContainText("May 1, 2024");
+  await chart.getByRole("button", { name: "Next photo" }).click();
+  await expect(chart.locator(".graph-reading")).toContainText("143.0 lb");
+  await chart.getByRole("button", { name: "Next photo" }).click();
+  await expect(chart.getByRole("complementary")).toContainText(
+    "Photo · May 2, 2024",
+  );
+  await expect(chart.locator(".graph-reading")).toContainText("141.0 lb");
+  await expect(chart.locator(".graph-reading")).toContainText(
+    "Nearest weigh-in",
+  );
+  await expect(chart.locator(".graph-reading")).toContainText("May 1, 2024");
+  await expect(chart.locator(".graph-focus")).toBeVisible();
+  await chart.getByRole("button", { name: "Previous photo" }).click();
+  await expect(chart.locator(".graph-reading")).toContainText("143.0 lb");
+  await expect(chart.locator(".graph-focus")).toBeVisible();
+  await button(page, "Close full screen").click();
+  await button(page, "Previous photo").click();
+  await expect(summary).toContainText("Nearest weigh-in");
+  await expect(summary).toContainText("May 1, 2024");
+  await expect(
+    page.getByRole("complementary", { name: "Weight photos" }),
+  ).toContainText("Photo · May 2, 2024");
+  await expect(page.locator(".photo-point")).toBeVisible();
+  await button(page, "Next photo").click();
+  await expect(summary).toContainText("141.0 lb");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(summary).toContainText("143.0 lb");
+});

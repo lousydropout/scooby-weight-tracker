@@ -224,6 +224,12 @@ dialog.graph-view {
   font-size: 20px;
   padding: 2px;
 }
+.reading-date-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--pale);
+}
 .graph-inspect .graph-reading {
   min-width: 0;
   flex: 1;

@@ -1,5 +1,13 @@
 import { PhotoCarousel, type ProfilePhotos } from "./PhotoCarousel";
-import { Area, AreaChart, XAxis, YAxis, ResponsiveContainer } from "recharts";
+import type { Picture } from "./playback";
+import {
+  Area,
+  ReferenceDot,
+  AreaChart,
+  XAxis,
+  YAxis,
+  ResponsiveContainer,
+} from "recharts";
 import { useMemo, useState } from "react";
 import { Graph } from "./Graph";
 import { CaretDownIcon, ArrowsOutSimpleIcon } from "@phosphor-icons/react";
@@ -14,6 +22,9 @@ const windows = [
 export default function Trend({
   rows,
   photos,
+  preview,
+  highlight,
+  onBrowse,
   choose,
   edit,
   present,
@@ -21,21 +32,30 @@ export default function Trend({
 }: {
   rows: Reading[];
   photos: ProfilePhotos;
+  preview?: Picture;
+  highlight?: Reading;
+  onBrowse: (photo?: Picture) => void;
   title: string;
   choose: (r: Reading) => void;
   edit: (r: Reading) => void;
   present: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [range, setRange] = useState(6);
+  const [requestedRange, setRange] = useState(6);
+  // Temporarily show an older photo's reading without losing the chosen range.
+  const recent = useMemo(
+    () => trendData(rows, requestedRange),
+    [rows, requestedRange],
+  );
+  const range = highlight && !recent.includes(highlight) ? 0 : requestedRange;
   const data = useMemo(
     () =>
-      trendData(rows, range).map((row) => ({
+      (range === requestedRange ? recent : trendData(rows, 0)).map((row) => ({
         x: Date.parse(row.at),
         y: Number(row.weight),
         row,
       })),
-    [rows, range],
+    [rows, range, recent, requestedRange],
   );
   const vals = data.map((p) => p.y);
   const min = Math.floor(Math.min(...vals)),
@@ -51,7 +71,10 @@ export default function Trend({
           <select
             aria-label="Trend range"
             value={range}
-            onChange={(e) => setRange(Number(e.target.value))}
+            onChange={(e) => {
+              onBrowse();
+              setRange(Number(e.target.value));
+            }}
           >
             {windows.map(([v, t]) => (
               <option key={v} value={v}>
@@ -104,6 +127,17 @@ export default function Trend({
                     }}
                     isAnimationActive={false}
                   />
+                  {highlight && (
+                    <ReferenceDot
+                      className="photo-point"
+                      x={Date.parse(highlight.at)}
+                      y={Number(highlight.weight)}
+                      r={6}
+                      fill="var(--mint)"
+                      stroke="var(--bg)"
+                      strokeWidth={2}
+                    />
+                  )}
                 </AreaChart>
               </ResponsiveContainer>
             </div>
@@ -123,6 +157,8 @@ export default function Trend({
           <Graph
             rows={rows}
             months={range}
+            initialPhoto={preview}
+            initialReading={highlight?.id}
             photos={photos}
             choose={choose}
             edit={edit}
@@ -132,7 +168,12 @@ export default function Trend({
           />
         )}
       </section>
-      <PhotoCarousel rows={rows} photos={photos} />
+      <PhotoCarousel
+        rows={rows}
+        photos={photos}
+        selected={preview}
+        onBrowse={onBrowse}
+      />
     </>
   );
 }

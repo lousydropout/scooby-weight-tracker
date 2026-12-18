@@ -16,6 +16,7 @@ const rows = [
 function props() {
   return {
     title: "Mochi",
+    onBrowse: vi.fn(),
     photos: { profile: "pet-1", images: [] },
     rows,
     edit: vi.fn(),
@@ -204,4 +205,105 @@ it("fetches legacy attachments through the old photo route", async () => {
   await screen.findByRole("img", { name: /Mochi on/ });
   expect(photo).toHaveBeenCalledWith("pet-1", "first");
   expect(screen.getByText(/Only one moment/)).toBeVisible();
+});
+
+it("can browse beyond a tapped point, zoom, and edit the photo's matching reading", async () => {
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  vi.spyOn(api, "galleryPhoto").mockResolvedValue("YWJj");
+  const callbacks = props();
+  const images = rows.map((r) => ({
+    ...image(r.id, r.at.slice(0, 10)),
+    caption: r.id,
+  }));
+  const { container } = render(
+    <Graph {...callbacks} photos={{ profile: "pet-1", images }} months={0} />,
+  );
+  const area = container.querySelector(".graph-area") as HTMLElement;
+  area.setPointerCapture = vi.fn();
+  vi.spyOn(area, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 365, 130),
+  );
+  const tap = { pointerId: 1, clientX: 89, button: 0 };
+  fireEvent.pointerDown(area, tap);
+  fireEvent.pointerUp(area, tap);
+  await screen.findByAltText("mid");
+  click("Next photo");
+  await screen.findByAltText("first");
+  expect(button(/12.2 lb/)).toBeVisible();
+  click("Zoom in");
+  await screen.findByAltText("first");
+  click("Edit");
+  expect(callbacks.edit).toHaveBeenCalledWith(rows[0]);
+});
+
+it("moves from Oct 14 to Dec 3 for a Nov 20 photo and keeps the correct Edit target even across a zoom boundary", async () => {
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  vi.spyOn(api, "galleryPhoto").mockResolvedValue("YWJj");
+  const callbacks = props();
+  const october = reading("oct", "36", "2026-10-14"),
+    december = reading("dec", "36.2", "2026-12-03");
+  const images = [image("oct", "2026-10-14"), image("nov", "2026-11-20")];
+  const { container } = render(
+    <Graph
+      {...callbacks}
+      rows={[october, december]}
+      months={0}
+      photos={{ profile: "pet-1", images }}
+    />,
+  );
+  input("Through", "2026-11-21");
+  const caption = () => screen.getByRole("complementary");
+  await screen.findByRole("complementary");
+  click("Next photo");
+  expect(caption()).toHaveTextContent("Photo · Oct 14, 2026");
+  expect(button(/36.0 lb/)).toHaveTextContent("Oct 14, 2026");
+  const cursor = () =>
+    container.querySelector<HTMLElement>(".graph-focus")!.style.left;
+  const old = parseFloat(cursor());
+  click("Previous photo");
+  expect(caption()).toHaveTextContent("Photo · Nov 20, 2026");
+  expect(button(/36.2 lb/)).toHaveTextContent("Nearest weigh-in");
+  expect(button(/36.2 lb/)).toHaveTextContent("Dec 3, 2026");
+  expect(screen.getByLabelText("Through")).toHaveValue("2026-12-03");
+  expect(parseFloat(cursor())).toBeGreaterThan(old);
+  click("Edit");
+  expect(callbacks.edit).toHaveBeenCalledWith(december);
+  await screen.findByAltText("Sunrise");
+});
+
+it("keeps the nearest date in sync when full-screen photo rotation resumes", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("orientation"),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  vi.spyOn(api, "galleryPhoto").mockResolvedValue("YWJj");
+  vi.useFakeTimers();
+  const photos = {
+    profile: "pet-1",
+    images: [image("mid", "2025-04-02"), image("first", "2025-01-01")],
+  };
+  await act(async () => {
+    render(<Graph {...props()} photos={photos} months={0} />);
+  });
+  const panel = screen.getByRole("complementary");
+  vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 200, 150),
+  );
+  expect(button(/12.7 lb/)).toHaveTextContent("Nearest weigh-in");
+  click("Pause photo rotation");
+  click("Start photo rotation");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(8000);
+  });
+  expect(panel).toHaveTextContent("Photo · Jan 1, 2025");
+  expect(button(/12.2 lb/)).toHaveTextContent("Jan 1, 2025");
 });

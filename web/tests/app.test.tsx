@@ -319,3 +319,34 @@ it("keeps the last successful history after a failed refresh and recovers on ret
   await screen.findByRole("button", { name: /13.7 lb/ });
   expect(screen.queryByText(/Refresh failed/)).toBeNull();
 });
+it("reveals an older photo's reading without scrolling away and restores the trend range on play", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("orientation") || query.includes("reduced-motion"),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  vi.mocked(api.galleryPhoto).mockResolvedValue("YWJj");
+  const data = page("scooby", [
+    ...Array.from({ length: 41 }, (_, i) =>
+      reading(String(i), "15", "2020-03-02"),
+    ),
+    reading("older", "12", "2020-02-01"),
+  ]);
+  data.images = [
+    { ...image("one", "2020-03-02"), caption: "Newer" },
+    { ...image("two", "2020-02-01"), caption: "Older" },
+  ];
+  await ready(data);
+  await screen.findByAltText("Newer");
+  input("Filter history by month", "2020-03");
+  expect(screen.queryByRole("button", { name: /12.0 lb/ })).toBeNull();
+  expect(screen.getByLabelText("Trend range")).toHaveValue("6");
+  click("Next photo");
+  await screen.findByAltText("Older");
+  expect(button(/12.0 lb/)).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByLabelText("Filter history by month")).toHaveValue("");
+  expect(screen.getByLabelText("Trend range")).toHaveValue("0");
+  expect(HTMLElement.prototype.scrollIntoView).not.toHaveBeenCalled();
+  click("Start photo rotation");
+  expect(screen.getByLabelText("Trend range")).toHaveValue("6");
+});

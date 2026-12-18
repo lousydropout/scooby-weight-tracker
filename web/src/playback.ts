@@ -47,6 +47,38 @@ function shuffle(list: Picture[], seed: number) {
     [list[i], list[j]] = [list[j], list[i]];
   }
 }
+// Gallery days are local calendar dates. A legacy attachment belongs to one
+// specific reading, while a gallery photo can share its date with several.
+export function readingForPhoto(
+  rows: Reading[],
+  photo: Picture,
+  preferred?: string | null,
+) {
+  const target = parseDay(photo.day);
+  const preferredId = photo.legacy ? photo.id : preferred;
+  let best: Reading | undefined;
+  let bestDay = Infinity;
+  let distance = Infinity;
+  for (const row of rows) {
+    if (row.deleted) continue;
+    const day = dayNumber(new Date(row.at));
+    const gap = Math.abs(day - target);
+    if (gap > distance || (gap === distance && day > bestDay)) continue;
+    // Equal distances favor the earlier day. Within that day keep the
+    // selected reading when possible, otherwise use the latest measurement.
+    if (
+      day === bestDay &&
+      best &&
+      (best.id === preferredId || (row.id !== preferredId && row.at <= best.at))
+    )
+      continue;
+    best = row;
+    bestDay = day;
+    distance = gap;
+  }
+  return best;
+}
+
 export function pictureDays(rows: Reading[], images: PhotoMeta[]) {
   const photos: Picture[] = [...images];
   for (const row of rows) {
