@@ -13,6 +13,10 @@ The immediate goal is to make the family’s weight history useful at a glance w
 - **Memories.** Save milestones independently of readings. Browse anniversaries, photos from previous years, automatic comparisons and monthly picks. Chart flags and optional Year in Review titles link events to their dates.
 - **Pet details.** The PWA supports portraits, breed, birthday, adoption date, age on historical entries, renaming and reversible archiving. The Expo prototype still uses the earlier roster.
 
+## Pet health and activity
+
+The PWA now has an exercise timer, foreground GPS estimates, a health journal, shared reminders, opt-in daily push notifications and private vet reports. The next field check is a physical iPhone walk with a known distance, a screen lock, a low-power interruption and a return to the app. Verify Home Screen push delivery and the notification link on that phone.
+
 ## Next PWA work
 
 1. **Test on a physical iPhone.** In Safari and the installed app, check one-handed logging, camera access, the keyboard in landscape, large text, VoiceOver, photo swiping and Home Screen upgrades. Confirm names, values and dates stay visible when space is tight.

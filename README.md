@@ -147,6 +147,24 @@ Tap **Edit** in the full-screen viewer to change the date, caption, or image, or
 
 Image processing happens on the device. The browser must be able to decode each source file, up to 32 MiB. The app uploads a resized JPEG up to 1,440 pixels and 240 KiB, a thumbnail up to 16 KiB, the original capture time when available, and the chosen date and caption. The new JPEGs omit EXIF metadata, including GPS. Photos share the same three-member access as weights.
 
+## Exercise and pet health
+
+Select a pet, tap **Exercise**, choose Walk, Run or Play and tap **Start exercise**. GPS is optional. Grant location access only if you want a distance estimate. Keep the app visible and the screen on. Scooby requests a screen wake lock where supported. The browser can suspend GPS while locked or in another app, and reloading or closing the page can lose a session.
+
+The timer uses elapsed time. GPS ignores inaccurate fixes, small movements and implausible jumps. When tracking resumes after a gap, the next fix starts a new segment. No route is stored or sent. Tap **Stop exercise** to check minutes, seconds and miles, correct the distance or clear it to keep time only. Tap **Save exercise** to record it on the selected pet. GPS estimates may be low on short or winding paths. Use **Health → Add entry → Exercise** to enter a past activity manually.
+
+All approved family members can manage each pet’s **Health** journal. Track medication names, dosage and schedule, symptoms, vaccinations, appointments, vet visits, grooming and other events. Edit, delete or restore an entry from the journal. Photos for the same date are linked through the existing gallery. Health records are separate from Memories and videos.
+
+### Reminders
+
+Set a reminder date on any journal entry and optionally repeat every N days. The Health tab flags due items and lists reminders in date order. **Done** clears a one-off reminder or advances a repeat to the next scheduled date after today. This shared action does not create a treatment or dose log.
+
+**Daily notifications** is off by default. It covers all active pets for the browser or installed app where you enable it. On iPhone, install Scooby on the Home Screen and open it there before opting in. Turn it off on that device to unsubscribe. The check runs at 9 AM Pacific, including daylight saving time. If any reminder is due or overdue, the device gets one generic alert linking to a pet with a due item. Check the in-app list even when push is enabled. Device permissions, connectivity and browser support affect delivery.
+
+### Vet report
+
+Choose **Health → Vet report** to prepare a private PDF on the device. It defaults to six months, with a graph and recorded weights, journal entries, vet milestones and all medications marked current. Titles and dosage are included. Notes and up to six chosen photos are optional and start off. Check the file before sharing it. Downloaded copies are outside Scooby’s access controls.
+
 ## Memories and milestones
 
 Open **Memories** for the selected pet or person. Choose **Add milestone** to save a title, date, category and optional note. All three family members can manage these events. Tap **Edit** to change or delete a saved event. Restore it from **Deleted milestones**.
@@ -192,7 +210,7 @@ For this upgrade deploy both API handlers before the PWA. The authenticated `POS
 
 The stack enables DynamoDB deletion protection and a 35-day point-in-time recovery window. See the [recovery procedure](infra/README.md#recovery-checks) before restoring.
 
-Scooby keeps the original DynamoDB partition. New pets use the `pet#` prefix with an immutable UUID. Human readings use a dedicated `person#` prefix. Legacy attachments use `photo#` followed by the profile partition. Gallery metadata and daily favorites use `album#`, and image bytes use `image#`. Include all partition types in backups. Paired entries and photo changes use DynamoDB transactions. No public image URLs or additional AWS storage services are required.
+Scooby keeps the original DynamoDB partition. New pets use the `pet#` prefix with an immutable UUID. Human readings use a dedicated `person#` prefix. Legacy attachments use `photo#` followed by the profile partition. Gallery metadata and daily favorites use `album#`, and image bytes use `image#`. Pet care uses the `care#` prefix followed by the profile partition. The `push#devices` partition holds sensitive web push subscriptions and delivery dates. Include all partition types in backups. Review subscription changes since a backup before enabling notifications on a restored table. Paired entries and photo changes use DynamoDB transactions. No public image URLs or additional AWS storage services are required.
 
 `GET /{profile}?format=gallery` lists gallery metadata. `GET /{profile}?format=gallery-photo&id={uuid}` returns a JPEG as base64. Add `&small=1` for a thumbnail. The authenticated POST route supports `addPhoto`, `editPhoto`, `deletePhoto`, `restorePhoto`, and `favoritePhoto`. A weight add or edit can contain a `galleryPhoto` object to save both together.
 

@@ -495,6 +495,121 @@ class PrivateTests(unittest.TestCase):
                 query.call_args.kwargs["ExclusiveStartKey"], {"datetime": "a"}
             )
 
+    def test_care_is_separate_versioned_and_pet_only(self):
+        add = {
+            "action": "addCare",
+            "kind": "exercise",
+            "day": "2026-12-18",
+            "seconds": 1888,
+            "meters": 2044,
+            "distanceSource": "partial",
+            "requestId": str(uuid4()),
+            "title": "Walk",
+            "latitude": 18,
+            "route": [12, 13],
+        }
+        self.gallery_request(add, "vincent", status=400)
+        e = self.gallery_request(add)["care"]
+        self.assertEqual(self.gallery_request(add)["care"], e)
+        self.assertNotIn("route", e)
+        self.assertNotIn("latitude", e)
+        result = self.gallery_request(fmt="history", pets="1", details="1")
+        self.assertEqual(result["care"], [e])
+        self.assertEqual(result["records"] + result["milestones"], [])
+        self.assertNotIn("care", self.gallery_request(fmt="history"))
+        self.assertNotIn(
+            "care",
+            self.gallery_request(
+                profile="vincent", fmt="history", pets="1", details="1"
+            ),
+        )
+        change = self.modify(
+            e,
+            "editCare",
+            kind="medication",
+            title="Example",
+            day=e["day"],
+            active=True,
+            dosage="Test",
+            due=e["day"],
+            repeatDays=7,
+        )
+        updated = self.gallery_request(change)["care"]
+        self.assertNotIn("meters", updated)
+        self.assertTrue(updated["active"])
+        self.assertEqual(updated["repeatDays"], 7)
+        self.gallery_request(self.modify(e, "deleteCare"), status=409)
+        self.gallery_request(self.modify(updated, "deleteMilestone"), status=409)
+        removed = self.gallery_request(self.modify(updated, "deleteCare"))["care"]
+        self.assertTrue(removed["deleted"])
+        self.assertFalse(
+            self.gallery_request(self.modify(removed, "restoreCare"))["care"]["deleted"]
+        )
+        with patch.dict(os.environ, SCOOBY_PROFILES="{}"):
+            self.gallery_request(add, status=403)
+            self.gallery_request({"action": "pushStatus"}, status=403)
+
+    def test_care_validation(self):
+        body = {
+            "action": "addCare",
+            "kind": "exercise",
+            "day": "2026-12-18",
+            "seconds": 123,
+            "meters": None,
+            "distanceSource": "none",
+            "requestId": str(uuid4()),
+            "title": "Walk",
+        }
+        for changes in [
+            {"title": " "},
+            {"kind": "weight"},
+            {"day": "bad"},
+            {"seconds": False},
+            {"meters": 1},
+            {"seconds": 0},
+            {"meters": -1, "distanceSource": "gps"},
+            {"repeatDays": 1},
+            {"due": "yesterday"},
+            {"kind": "medication", "active": 1},
+            {"kind": "medication", "active": False, "dosage": "a" * 121},
+        ]:
+            self.gallery_request({**body, **changes}, status=400)
+        self.assertIsNone(self.gallery_request(body)["care"]["meters"])
+
+    def test_device_notifications_are_private_and_revocable(self):
+        from base64 import urlsafe_b64encode
+
+        endpoint = "https://web.push.apple.com/example"
+        keys = {
+            "p256dh": urlsafe_b64encode(b"\x04" + b"a" * 64).decode().rstrip("="),
+            "auth": urlsafe_b64encode(b"b" * 16).decode().rstrip("="),
+        }
+        record = {"action": "enablePush", "endpoint": endpoint, "keys": keys}
+        for invalid in (
+            "https://other.invalid/x",
+            "https://web.push.apple.com.bad.test/p",
+            "http://web.push.apple.com/a",
+            None,
+        ):
+            self.gallery_request({**record, "endpoint": invalid}, status=400)
+        for bad in (
+            {},
+            {"auth": "x", "p256dh": "z" * 22},
+            {"auth": "!", "p256dh": keys["p256dh"]},
+        ):
+            self.gallery_request({**record, "keys": bad}, status=400)
+        status = {"action": "pushStatus", "endpoint": endpoint}
+        self.assertFalse(self.gallery_request(status)["enabled"])
+        self.assertTrue(self.gallery_request(record)["enabled"])
+        self.assertTrue(self.gallery_request(status)["enabled"])
+        self.assertNotIn(
+            endpoint, str(self.gallery_request(fmt="history", pets="1", details="1"))
+        )
+        self.assertFalse(
+            self.gallery_request({**record, "action": "disablePush"})["enabled"]
+        )
+        self.assertFalse(self.gallery_request(status)["enabled"])
+
     def test_milestone_validation(self):
         add = {
             "action": "addMilestone",

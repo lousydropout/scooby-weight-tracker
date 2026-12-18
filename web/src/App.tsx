@@ -179,6 +179,7 @@ function SignIn({ done, banner }: { done: () => void; banner: ReactNode }) {
   );
 }
 
+const Health = lazy(() => import("./Health"));
 const Memories = lazy(() => import("./Memories"));
 const Insights = lazy(() => import("./Insights"));
 const ExportProfile = lazy(() => import("./ExportProfile"));
@@ -208,7 +209,11 @@ function makeRoster(page: HistoryPage) {
     profiles: page.profiles.filter((id) => !details[id]?.archived),
   };
 }
-type TrackerPage = HistoryPage & { confirmation?: string; insights?: boolean };
+type TrackerPage = HistoryPage & {
+  health?: boolean;
+  confirmation?: string;
+  insights?: boolean;
+};
 function Tracker({
   page,
   switchTo,
@@ -243,9 +248,11 @@ function Tracker({
   const [gallery, setGallery] = useState<{ day: string; editId?: string }>({
     day: "",
   });
+  const [care, setCare] = useState(page.care ?? []);
+  const [exercise, startExercise] = useState(false);
   const [view, setView] = useState<
-    "history" | "photos" | "insights" | "memories"
-  >(page.insights ? "insights" : "history");
+    "history" | "photos" | "insights" | "memories" | "health"
+  >(page.health && isPet ? "health" : page.insights ? "insights" : "history");
   const [images, setImages] = useState(page.images ?? []);
   const [saved, setSaved] = useState(page.milestones ?? []);
   const today = dayOf(new Date());
@@ -388,6 +395,7 @@ function Tracker({
         setPreview(undefined);
         setImages(fresh.images ?? []);
         setSaved(fresh.milestones ?? []);
+        setCare(fresh.care ?? []);
         setSync("");
       }
     } catch (e) {
@@ -738,9 +746,50 @@ function Tracker({
           >
             Memories
           </button>
+          {isPet && (
+            <button
+              disabled={busy}
+              aria-pressed={view === "health"}
+              onClick={() => {
+                setPreview(undefined);
+                setView("health");
+              }}
+            >
+              Health
+              {care.some((e) => !e.deleted && e.due && e.due <= today) && (
+                <span className="due-dot" aria-hidden="true" />
+              )}
+            </button>
+          )}
         </div>
       )}
-      {view === "memories" ? (
+      {isPet && view === "health" ? (
+        <Suspense fallback={<p role="status">Opening health journal…</p>}>
+          <Health
+            {...{
+              title,
+              profile,
+              today,
+              images,
+              pet,
+              exercise,
+              startExercise,
+              authFailed,
+            }}
+            entries={care}
+            rows={visible}
+            visits={saved.filter((e) => !e.deleted && e.kind === "vet")}
+            gallery={(day) => {
+              setGallery({ day });
+              setView("photos");
+            }}
+            updated={(item) => {
+              rev.current++;
+              setCare((old) => [item, ...old.filter((e) => e.id !== item.id)]);
+            }}
+          />
+        </Suspense>
+      ) : view === "memories" ? (
         <Suspense fallback={<p role="status">Opening memories…</p>}>
           <Memories
             {...{
@@ -1057,7 +1106,7 @@ function Tracker({
           )}
         </>
       )}
-      {view !== "photos" && view !== "memories" && (
+      {view !== "photos" && view !== "memories" && view !== "health" && (
         <footer>
           {toast && !presenting && (
             <div className="toast row" role="status">
@@ -1078,13 +1127,27 @@ function Tracker({
               Return to history
             </button>
           ) : (
-            <button
-              className="primary"
-              disabled={busy}
-              onClick={() => show({ mode: "new" })}
-            >
-              <PlusIcon weight="bold" /> Log weight
-            </button>
+            <div className={isPet ? "pet-actions" : undefined}>
+              {isPet && (
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    setPreview(undefined);
+                    startExercise(true);
+                    setView("health");
+                  }}
+                >
+                  Exercise
+                </button>
+              )}
+              <button
+                className="primary"
+                disabled={busy}
+                onClick={() => show({ mode: "new" })}
+              >
+                <PlusIcon weight="bold" /> Log weight
+              </button>
+            </div>
           )}
         </footer>
       )}
@@ -1280,7 +1343,18 @@ export function App() {
   async function open() {
     setState("loading");
     try {
-      setData(await api.history());
+      const target = location.hash.match(
+        /^#care=(scooby|pet-[0-9a-f-]{36})$/,
+      )?.[1];
+      if (target) {
+        const page = await api.history(target).catch(() => api.history());
+        window.history.replaceState(
+          null,
+          "",
+          location.pathname + location.search,
+        );
+        setData({ ...page, health: page.profile === target });
+      } else setData(await api.history());
       setState("ready");
     } catch (e) {
       if (e instanceof api.ApiError && [401, 403].includes(e.status)) {

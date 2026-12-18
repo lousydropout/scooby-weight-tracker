@@ -1,0 +1,129 @@
+import { it, expect } from "vitest";
+import {
+  meter,
+  exerciseSummary,
+  complete,
+  reminders,
+  type Entry,
+} from "../src/care";
+import { vetPdf } from "../src/vetPdf";
+import { PDFDocument } from "pdf-lib";
+import { reading } from "./fixtures";
+const walk: Entry = {
+  id: "a",
+  version: 1,
+  deleted: false,
+  title: "Walk",
+  kind: "exercise",
+  day: "2025-01-04",
+  seconds: 3671,
+  meters: 1609,
+  distanceSource: "gps",
+  note: "Confidential",
+  due: "2025-01-06",
+  repeatDays: 7,
+};
+const fix = (timestamp: number, latitude: number, accuracy = 5) =>
+  ({
+    coords: { latitude, longitude: 0, accuracy },
+    timestamp,
+  }) as GeolocationPosition;
+
+it("ignores stale locations, noise, poor accuracy and impossible speeds", () => {
+  const m = meter(1000);
+  expect(m.add(fix(900, 0), 1000)).toBe(false);
+  expect(m.add(fix(1000, 0), 1000)).toBe(true);
+  expect(m.add(fix(1500, 0.001, 70), 1500)).toBe(false);
+  expect(m.add(fix(2000, 0.00001), 2000)).toBe(true);
+  expect(m.summary(2000).meters).toBeNull();
+  expect(m.add(fix(3000, 0.0001), 3000)).toBe(true);
+  expect(m.add(fix(4000, 35), 4000)).toBe(false);
+  expect(m.summary(5000)).toMatchObject({
+    meters: 11,
+    distanceSource: "partial",
+    seconds: 4,
+  });
+});
+it("keeps elapsed time but never bridges background or signal gaps", () => {
+  const m = meter(1000);
+  m.add(fix(1000, 0), 1000);
+  m.add(fix(11000, 0.0001), 11000);
+  m.interrupt();
+  m.add(fix(12000, 1), 12000);
+  m.add(fix(22000, 1.0001), 22000);
+  m.add(fix(260000, 2), 260000);
+  expect(m.summary(261000)).toMatchObject({
+    meters: 22,
+    distanceSource: "partial",
+    seconds: 260,
+  });
+  expect(JSON.stringify(m.summary(261000))).not.toMatch(
+    /latitude|longitude|coords/,
+  );
+});
+it("distinguishes measured, manual, partial and absent distances", () => {
+  expect(exerciseSummary(walk)).toBe("01:01:11 · 1.00 mi · GPS estimate");
+  expect(exerciseSummary({ ...walk, meters: null })).toMatch(/Time only/);
+  expect(exerciseSummary({ ...walk, distanceSource: "manual" })).toMatch(
+    /Manual/,
+  );
+  expect(exerciseSummary({ ...walk, distanceSource: "partial" })).toMatch(
+    /Partial/,
+  );
+});
+it("orders reminders, skips deleted entries, clears one-offs and advances repeats past today", () => {
+  const once = { ...walk, repeatDays: 0, due: "2025-01-01" };
+  expect(
+    reminders([walk, once, { ...walk, due: "" }, { ...once, deleted: true }]),
+  ).toEqual([once, walk]);
+  expect(complete(once, "2025-01-01").due).toBe("");
+  expect(complete(walk, "2025-01-20").due).toBe("2025-01-27");
+  expect(complete(walk, "2025-01-05").due).toBe("2025-01-13");
+  expect(
+    complete({ ...walk, repeatDays: 1, due: "2024-02-28" }, "2024-02-28").due,
+  ).toBe("2024-02-29");
+});
+it("creates a paginated PDF with recorded weights, health events, current medications and optional notes", async () => {
+  const input = {
+    title: "Poppy",
+    from: "2025-01-01",
+    to: "2025-03-31",
+    details: "Retriever",
+    care: [
+      walk,
+      {
+        ...walk,
+        kind: "medication" as const,
+        active: true,
+        dosage: "Example",
+        title: "Sample",
+      },
+    ],
+    visits: [walk],
+    notes: true,
+    photos: [],
+    rows: Array.from({ length: 90 }, (_, i) => ({
+      ...reading("r" + i, "10", "2025-01-02"),
+      note: "test note ".repeat(20),
+    })),
+  };
+  const blob = await vetPdf(input);
+  expect(blob.type).toBe("application/pdf");
+  const pdf = await PDFDocument.load(await blob.arrayBuffer());
+  expect(pdf.getPageCount()).toBeGreaterThan(3);
+  expect(
+    (
+      await PDFDocument.load(
+        await (
+          await vetPdf({
+            ...input,
+            rows: [],
+            care: [],
+            visits: [],
+            notes: false,
+          })
+        ).arrayBuffer(),
+      )
+    ).getPageCount(),
+  ).toBe(1);
+});

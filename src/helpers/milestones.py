@@ -3,7 +3,7 @@
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
-from helpers import album
+from helpers import album, care
 from helpers.access import reply
 from helpers.profiles import partition
 
@@ -18,15 +18,19 @@ def present(row):
     }
 
 
-def listing(table, profile):
+def listing(table, profile, *, health=False):
     query = {
-        "KeyConditionExpression": Key("name").eq("milestone#" + partition(profile)),
+        "KeyConditionExpression": Key("name").eq(
+            ("care#" if health else "milestone#") + partition(profile)
+        ),
         "ConsistentRead": True,
     }
     events = []
     while True:
         page = table.query(**query)
-        events.extend(present(row) for row in page["Items"])
+        events.extend(
+            (care.present if health else present)(row) for row in page["Items"]
+        )
         if "LastEvaluatedKey" not in page:
             return sorted(events, key=lambda event: event["day"], reverse=True)
         query["ExclusiveStartKey"] = page["LastEvaluatedKey"]
@@ -34,18 +38,28 @@ def listing(table, profile):
 
 def change(table, profile, body):
     action = body["action"]
-    new = action == "addMilestone"
-    conflict = {"message": "This milestone changed. Refresh and try again."}
+    health = action in care.ACTIONS
+    render = care.present if health else present
+    new = action in ("addMilestone", "addCare")
+    conflict = {
+        "message": "This entry changed. Refresh and try again."
+        if health
+        else "This milestone changed. Refresh and try again."
+    }
     try:
         token = album.identifier(body["requestId"])
         key = album.key(
-            profile, token if new else album.identifier(body["id"]), "milestone"
+            profile,
+            token if new else album.identifier(body["id"]),
+            "care" if health else "milestone",
         )
         version = 0 if new else body["version"]
         if type(version) is not int or (not new and version < 1):
             raise ValueError
         fields = {}
-        if new or action == "editMilestone":
+        if health and action in ("addCare", "editCare"):
+            fields = care.fields(body)
+        elif new or action == "editMilestone":
             title = album.caption(body["title"])
             kind = body["kind"]
             if (
@@ -61,11 +75,13 @@ def change(table, profile, body):
                 "note": album.caption(body.get("note", "")),
             }
     except (KeyError, ValueError, TypeError, AttributeError):
+        if health:
+            return reply(400, {"message": "Check the health entry and reminder dates."})
         return reply(400, {"message": "Check the milestone date, title and details."})
 
     previous = table.get_item(Key=key, ConsistentRead=True).get("Item")
     if previous and previous["mutationId"] == token:
-        return reply(200, {"milestone": present(previous)})
+        return reply(200, {"care" if health else "milestone": render(previous)})
     if new:
         if previous:
             return reply(409, conflict)
@@ -77,7 +93,7 @@ def change(table, profile, body):
         if (
             not previous
             or previous["version"] != version
-            or previous["deleted"] != (action == "restoreMilestone")
+            or previous["deleted"] != (action in ("restoreMilestone", "restoreCare"))
         ):
             return reply(409, conflict)
         guard = {
@@ -86,11 +102,11 @@ def change(table, profile, body):
             "ExpressionAttributeValues": {":v": version},
         }
     row = {
-        **(previous or key),
+        **(key if fields else previous),
         **fields,
         "mutationId": token,
         "version": version + 1,
-        "deleted": action == "deleteMilestone",
+        "deleted": action in ("deleteMilestone", "deleteCare"),
     }
     try:
         table.put_item(Item=row, **guard)
@@ -98,4 +114,4 @@ def change(table, profile, body):
         if error.response["Error"]["Code"] != "ConditionalCheckFailedException":
             raise
         return reply(409, conflict)
-    return reply(200, {"milestone": present(row)})
+    return reply(200, {"care" if health else "milestone": render(row)})

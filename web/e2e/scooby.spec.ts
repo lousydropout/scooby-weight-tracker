@@ -1306,3 +1306,96 @@ test("marks an event between readings without creating a weight", async ({
     page.getByRole("slider", { name: "Inspect weigh-ins" }),
   ).toHaveAttribute("aria-valuemax", "2");
 });
+
+test("records a simulated walk on just the selected pet and releases location on stop", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const geo = {
+      watchPosition(fn: PositionCallback) {
+        const send = (latitude: number) =>
+          fn({
+            timestamp: Date.now(),
+            coords: { accuracy: 3, latitude, longitude: -122.1 },
+          } as GeolocationPosition);
+        send(47);
+        const timer = setTimeout(() => send(47.0001), 1300);
+        return timer;
+      },
+      clearWatch(id: number) {
+        clearTimeout(id);
+        document.body.dataset.stopped = "yes";
+      },
+    };
+    Object.defineProperty(navigator, "geolocation", { value: geo });
+  });
+  await login(page);
+  await expect(button(page, "Exercise")).toHaveCount(0);
+  await addPet(page, "Mango");
+  await button(page, "Exercise").click();
+  await button(page, "Start exercise").click();
+  await expect(page.getByText("0.01 mi", { exact: true })).toBeVisible();
+  await button(page, "Stop exercise").click();
+  await expect(page.locator("body")).toHaveAttribute("data-stopped", "yes");
+  const saved = page.waitForRequest(
+    (r) => r.method() === "POST" && r.postDataJSON()?.action === "addCare",
+  );
+  await button(page, "Save exercise").click();
+  const body = (await saved).postDataJSON();
+  expect(body.meters).toBe(11);
+  expect(body.seconds).toBeGreaterThan(0);
+  expect(JSON.stringify(body)).not.toMatch(
+    /latitude|longitude|coords|47\.0001|-122\.1/,
+  );
+  await expect(page.getByText(/0.01 mi · GPS estimate/)).toBeVisible();
+  await switchTo(page, "Scooby");
+  await button(page, "Health").click();
+  await expect(page.getByText(/No entries for Scooby/)).toBeVisible();
+  await switchTo(page, "Mango");
+  await button(page, "Health").click();
+  await button(page, "Edit Walk").click();
+  await sheet(page).getByLabel("Distance (mi)").fill("1.25");
+  await button(page, "Save exercise").click();
+  await expect(page.getByText(/1.25 mi · Manual/)).toBeVisible();
+  await button(page, "Edit Walk").click();
+  await button(page, "Delete entry").click();
+  await button(page, "Delete").click();
+  await page.getByText("Deleted entries (1)").click();
+  await button(page, /Restore Walk/).click();
+  await button(page, "Restore").click();
+  await expect(page.getByText(/1.25 mi · Manual/)).toBeVisible();
+});
+test("includes current medication in a private report, completes a reminder and keeps care out of memories", async ({
+  page,
+}) => {
+  await login(page);
+  await addPet(page, "Peach");
+  await button(page, "Health").click();
+  await button(page, "Add entry").click();
+  await sheet(page).getByLabel("Type").selectOption("medication");
+  await sheet(page).getByLabel("Title").fill("Example treatment");
+  await sheet(page).getByLabel("Dosage and schedule").fill("Sample schedule");
+  await sheet(page).getByLabel(/Note/).fill("Sensitive note");
+  await sheet(page)
+    .getByLabel(/Reminder date/)
+    .fill("2024-01-01");
+  await button(page, "Save entry").click();
+  await expect(page.getByText(/Overdue ·/)).toBeVisible();
+  await button(page, "Mark Example treatment done").click();
+  await button(page, "Complete").click();
+  await expect(page.getByText(/Overdue ·/)).toHaveCount(0);
+  await button(page, "Vet report").click();
+  await expect(button(page, /Include notes/)).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await button(page, "Prepare PDF").click();
+  const file = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download PDF" }).click();
+  const bytes = readFileSync(await (await file).path());
+  expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
+  await button(page, "Close").click();
+  await button(page, "Memories").click();
+  await expect(heading(page, "Milestones")).toBeVisible();
+  await expect(page.getByText("Example treatment")).toHaveCount(0);
+});

@@ -1,5 +1,5 @@
 // Only static, same-origin shell files can be cached. All API traffic bypasses this worker.
-const cacheName = "scooby-shell-v7";
+const cacheName = "scooby-shell-v8";
 self.addEventListener("install", (event) =>
   event.waitUntil(
     (async () => {
@@ -63,4 +63,26 @@ self.addEventListener("fetch", (event) => {
       })(),
     );
   }
+});
+
+self.addEventListener("push", (event) => {
+  const id = event.data?.text() || "";
+  const profile = /^(scooby|pet-[a-f0-9-]{36})$/.test(id) ? id : "scooby";
+  event.waitUntil(
+    self.registration.showNotification("Scooby", {
+      body: "You have a reminder. Open Scooby for details.",
+      tag: "scooby-care",
+      icon: "/icons/icon-192x192.png",
+      data: { profile },
+    }),
+  );
+});
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const profile = event.notification.data?.profile;
+  event.waitUntil(
+    self.clients.openWindow(
+      "/#care=" + encodeURIComponent(profile || "scooby"),
+    ),
+  );
 });

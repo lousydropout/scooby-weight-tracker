@@ -1300,3 +1300,40 @@ dialog:has(.pet-form) {
 .exports label {
   min-width: 0;
 }
+.pet-actions {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 10px;
+}
+.pet-actions > button:first-child {
+  font-weight: 700;
+  border-radius: 17px;
+  background: var(--selected);
+  border: 1px solid var(--selected-line);
+  color: var(--mint);
+}
+.due-dot {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--red);
+}
+.profile-tabs:has(button:nth-child(5)) button {
+  position: relative;
+  font-size: clamp(12px, 3.55vw, 16px);
+}
+.profile-tabs:has(button:nth-child(5)) svg {
+  display: none;
+}
+@media (max-width: 359px) {
+  .profile-tabs:has(button:nth-child(5)) {
+    margin-inline: -8px;
+    gap: 0;
+  }
+  .pet-actions .primary {
+    font-size: 17px;
+  }
+}

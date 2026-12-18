@@ -1,0 +1,204 @@
+.health {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.health h2 {
+  font-size: 26px;
+}
+.health h3 {
+  flex: 1;
+}
+.health p {
+  margin: 6px 0;
+  white-space: pre-wrap;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.care-split,
+.walk-kinds {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.care-split .primary,
+.care-action {
+  font-size: 17px;
+  font-weight: 700;
+  min-height: 52px;
+  border-radius: 15px;
+}
+.care-action,
+.walk-kinds button,
+.care-toggle {
+  color: var(--mint);
+  font-weight: 700;
+  background: var(--selected);
+  border: 1px solid var(--selected-line);
+  border-radius: 15px;
+}
+.care-action svg {
+  font-size: 20px;
+}
+.care-reminders {
+  background: var(--surface);
+  border-radius: 20px;
+  padding: 16px;
+  margin-block: 6px;
+}
+.care-reminders .row {
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0;
+}
+.care-reminders .link {
+  font-size: 15px;
+}
+.care-reminders p,
+.care-reminders small {
+  font-size: 14px;
+}
+.care-description {
+  display: grid;
+  text-align: left;
+  justify-content: start;
+  gap: 3px;
+  min-width: 0;
+}
+.overdue,
+.health [role="alert"] {
+  color: var(--error);
+}
+.health article {
+  border-top: 1px solid var(--line);
+  padding: 6px 0;
+}
+.health article h4 {
+  font-size: 19px;
+  margin: 0 0 6px;
+}
+.health article .row button {
+  color: var(--mint);
+  min-width: 44px;
+  font-size: 21px;
+}
+.health article strong {
+  font-variant-numeric: tabular-nums;
+  font-size: 16px;
+  color: var(--pale);
+}
+.health summary,
+.care-form summary {
+  padding-block: 14px;
+  cursor: pointer;
+}
+.health select,
+.care-form select {
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  min-height: 46px;
+  padding: 8px;
+}
+.care-form select {
+  width: 100%;
+  display: block;
+  margin-top: 7px;
+  font-size: 16px;
+}
+.care-form,
+.care-form fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+}
+.care-form fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.care-form input[type="date"] {
+  padding: 10px 5px;
+  font-size: 16px;
+}
+.care-form input[inputmode="decimal"] {
+  font-size: 18px;
+  text-align: left;
+}
+.care-toggle {
+  justify-content: space-between;
+  width: 100%;
+  padding: 10px 12px;
+  background: var(--field);
+  color: var(--text);
+  font-size: 15px;
+}
+.care-toggle strong {
+  white-space: nowrap;
+  color: var(--muted);
+}
+.care-toggle[aria-pressed="true"] strong {
+  color: var(--mint);
+}
+.push-settings {
+  margin-top: 12px;
+  display: grid;
+  gap: 9px;
+}
+.walk-kinds {
+  grid-template-columns: repeat(3, 1fr);
+  margin-block: 18px;
+}
+.walk-kinds button[aria-pressed="false"] {
+  color: var(--muted);
+  background: transparent;
+  border-color: var(--line);
+}
+.walk-live {
+  display: grid;
+  gap: 14px;
+  text-align: center;
+  margin-top: 28px;
+}
+.walk-live strong {
+  font-size: clamp(44px, 13vw, 64px);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  color: var(--mint);
+}
+.walk-live b {
+  font-size: 30px;
+}
+.walk-live [role="status"] {
+  color: var(--muted);
+}
+.vet-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.vet-grid button {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  font-size: 13px;
+  border: 3px solid transparent;
+  border-radius: 12px;
+  padding: 4px;
+}
+.vet-grid button[aria-pressed="true"] {
+  border-color: var(--mint);
+}
+.vet-grid img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.vet-download a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}

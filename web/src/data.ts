@@ -91,6 +91,7 @@ export function fields(
 }
 
 export type HistoryPage = import("./weigh").Roster & {
+  care?: import("./care").Entry[];
   milestones?: import("./memoryData").Milestone[];
   petDetails?: Record<string, import("./pets").PetDetails>;
   images: import("./gallery").PhotoMeta[];

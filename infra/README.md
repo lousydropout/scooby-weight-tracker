@@ -1,5 +1,17 @@
 # Scooby API on AWS CDK v2
 
+## Pet health and notifications
+
+Deploy both handlers in `ScoobyApi` before the web release. The full history format includes pet care records. Authenticated POST actions use the same version and retry guards as milestones. No weight or photo migration is needed. Never log location samples, health data, push endpoints or signing material.
+
+The independent `ScoobyReminders` stack bundles the Node.js sender with esbuild. EventBridge Scheduler invokes it daily at 09:00 in `America/Los_Angeles`. It queries active pets and reminder dates, claims each subscription once per Pacific date, drops expired subscriptions and allows retries after temporary failures. It has no write access to pet records. Notification text is fixed in the service worker. The encrypted payload contains only the target pet ID.
+
+For an existing installation keep the signing key unchanged. For a new installation generate a VAPID pair with `generateVAPIDKeys()` from `web-push` in a trusted local process. Store the JSON object containing `publicKey` and `privateKey` directly in SSM Parameter Store at `/scooby/reminders/vapid` as a SecureString in us-west-2. Set only the public value in `web/src/pushKey.ts`. Avoid logging or committing the private key. A replacement pair requires devices to re-subscribe.
+
+Synthesize both stacks with `bun run synth`. Review and deploy `ScoobyApi` and `ScoobyReminders` separately. Check the reminder schedule, trust policy and DynamoDB partition restrictions. Invoke the reminder function with `{"action":"verify"}` for a read-only test of the signing key and table queries. Only `{"action":"daily"}` can send alerts. Publish the hashed web assets, then the entry page and updated service worker, and verify both entry points after invalidation.
+
+## API ownership
+
 The personal AWS account in `us-west-2` has a live CloudFormation stack named `ScoobyApi`. On December 17, 2026 (Pacific time), CloudFormation imported all 15 existing resources from the template at `3a6d432`. The original table, function code and API identifiers were preserved. Stack termination protection is enabled. Do not repeat the import.
 
 The initial template diff was empty. CloudFormation reported `IN_SYNC` for all 13 supported drift checks. The two integrations were compared directly using API Gateway. The legacy Terraform workspace was left unchanged and may retain old bindings. Never apply or destroy the old configuration against these resources.

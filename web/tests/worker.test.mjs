@@ -115,3 +115,23 @@ it("does not overwrite the root shell with an error or a nested navigation", asy
   );
   expect(cache.put).not.toHaveBeenCalled();
 });
+
+it("displays only a generic reminder and opens the intended pet", async () => {
+  worker.registration = { showNotification: vi.fn(async () => {}) };
+  worker.clients.openWindow = vi.fn(async () => {});
+  let done;
+  const waitUntil = (p) => {
+    done = p;
+  };
+  listeners.push({ data: { text: () => "scooby" }, waitUntil });
+  await done;
+  const [title, options] = worker.registration.showNotification.mock.calls[0];
+  expect(title).toBe("Scooby");
+  expect(options.body).toBe("You have a reminder. Open Scooby for details.");
+  listeners.notificationclick({
+    notification: { data: options.data, close: vi.fn() },
+    waitUntil,
+  });
+  await done;
+  expect(worker.clients.openWindow).toHaveBeenCalledWith("/#care=scooby");
+});

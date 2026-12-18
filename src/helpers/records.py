@@ -53,6 +53,11 @@ def history(table, profile=DOG, viewer=None, pets=None, details=None):
                 {
                     "petDetails": details,
                     "milestones": milestones.listing(table, profile),
+                    **(
+                        {"care": milestones.listing(table, profile, health=True)}
+                        if profile not in PEOPLE
+                        else {}
+                    ),
                 }
                 if details is not None
                 else {}

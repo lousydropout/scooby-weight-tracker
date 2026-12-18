@@ -82,6 +82,31 @@ async function authenticated(path: string, body?: object) {
     return request(path, body, access);
   }
 }
+export async function changeCare(
+  profile: string,
+  body: import("./care").CareFields & {
+    requestId: string;
+    action: "addCare" | "editCare" | "deleteCare" | "restoreCare";
+    id?: string;
+    version?: number;
+  },
+): Promise<import("./care").Entry> {
+  const result = await authenticated("/" + encodeURIComponent(profile), body);
+  if (!result.care?.id)
+    throw new ApiError("Refresh to check your health journal.", 502);
+  return result.care;
+}
+export async function device(
+  action: "enablePush" | "disablePush" | "pushStatus",
+  subscription: PushSubscription,
+) {
+  const result = await authenticated("/scooby", {
+    action,
+    endpoint: subscription.endpoint,
+    keys: action === "enablePush" ? subscription.toJSON().keys : undefined,
+  });
+  return result.enabled === true;
+}
 export async function changeMilestone(
   profile: string,
   body: import("./memoryData").Mutation,
