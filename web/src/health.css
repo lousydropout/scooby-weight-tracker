@@ -203,3 +203,27 @@
   justify-content: center;
   text-decoration: none;
 }
+.health article .journal-exercise,
+.health article .journal-exercise + small {
+  display: block;
+  margin-bottom: 5px;
+}
+.health article .journal-exercise + small {
+  color: var(--muted);
+}
+.exercise-form > .primary {
+  position: sticky;
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  box-shadow:
+    0 0 0 8px var(--sheet),
+    0 calc(12px + env(safe-area-inset-bottom)) var(--sheet);
+  z-index: 1;
+}
+.exercise-form > .primary:disabled {
+  opacity: 1;
+  background: var(--line);
+  color: var(--muted);
+}
+dialog:has(.exercise-form) {
+  scroll-padding-bottom: calc(90px + env(safe-area-inset-bottom));
+}

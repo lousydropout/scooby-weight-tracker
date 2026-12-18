@@ -362,6 +362,9 @@ export function Dashboard(
           className="family-open"
           onClick={props.timeline}
           aria-label="Family timeline"
+          aria-description={
+            props.walk ? "Last walk · " + props.walk : undefined
+          }
         >
           <span>
             Family timeline

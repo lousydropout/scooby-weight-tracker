@@ -188,7 +188,7 @@ function Editor({
         </>
       ) : (
         <form
-          className="care-form"
+          className={exercise ? "care-form exercise-form" : "care-form"}
           onChange={() => mark(true)}
           onSubmit={(e) => {
             e.preventDefault();
@@ -291,6 +291,7 @@ function Editor({
                 <input
                   type="number"
                   inputMode="decimal"
+                  data-optional-distance=""
                   min="0"
                   max="621"
                   step="0.01"
@@ -310,7 +311,7 @@ function Editor({
                     : value.distanceSource === "gps"
                       ? "GPS estimate. You can adjust it before saving."
                       : value.distanceSource === "none"
-                        ? "No usable GPS distance. Enter miles or save time only."
+                        ? "Time only. Enter miles if you know the distance."
                         : "Leave distance blank to save time only."}
               </small>
             </>
@@ -534,14 +535,24 @@ export default function Health(props: Props) {
             <small>
               {date(e.day)} · {categories[e.kind]}
             </small>
-            <button aria-label={"Edit " + e.title} onClick={() => pick(e)}>
+            <button
+              aria-label={"Edit " + e.title}
+              aria-description={
+                e.kind === "exercise"
+                  ? [date(e.day), exerciseInfo(e), exerciseSummary(e)]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : undefined
+              }
+              onClick={() => pick(e)}
+            >
               <PencilSimpleIcon />
             </button>
           </div>
           <h4>{e.title}</h4>
           {e.kind === "exercise" && (
             <>
-              <strong>{exerciseSummary(e)}</strong>
+              <strong className="journal-exercise">{exerciseSummary(e)}</strong>
               {exerciseInfo(e) && <small>{exerciseInfo(e)}</small>}
             </>
           )}

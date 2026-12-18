@@ -1336,6 +1336,8 @@ test("records a simulated walk on just the selected pet and releases location on
   await button(page, "Start exercise").click();
   await expect(page.getByText("0.01 mi", { exact: true })).toBeVisible();
   await button(page, "Stop exercise").click();
+  await expect(sheet(page).getByLabel("Distance (mi)")).not.toBeFocused();
+  await expect(button(page, "Save exercise")).toBeInViewport({ ratio: 0.99 });
   await expect(page.locator("body")).toHaveAttribute("data-stopped", "yes");
   const saved = page.waitForRequest(
     (r) => r.method() === "POST" && r.postDataJSON()?.action === "addCare",
@@ -1516,6 +1518,9 @@ test("family timeline keeps walks in time order with separate participant and re
   }
   await page.reload();
   await switchTo(page, "Willow");
+  await expect(button(page, "Family timeline")).toHaveAccessibleDescription(
+    /With Jackie/,
+  );
   await expect(button(page, "Family timeline")).toContainText(
     "9:10 AM · With Jackie",
   );

@@ -44,7 +44,7 @@ export function Sheet({
     const el = ref.current!;
     el.showModal();
     el.querySelector<HTMLElement>(
-      "input[inputmode=decimal],input[data-pet-name],button[data-keep]",
+      "input[inputmode=decimal]:not([data-optional-distance]),input[data-pet-name],button[data-keep]",
     )?.focus();
     return () => el.close();
   }, []);
