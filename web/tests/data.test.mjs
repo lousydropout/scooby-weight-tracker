@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import { fields, trendData, localInput, newest } from "../src/data.ts";
 const jan = new Date("2026-01-04T01:00:00.000Z");

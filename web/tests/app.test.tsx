@@ -1,0 +1,321 @@
+// @vitest-environment jsdom
+import { render, screen, fireEvent, act } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import * as api from "../src/api";
+import { App } from "../src/App";
+import { button, click, dialog, input } from "./ui";
+import { image, page, reading } from "./fixtures";
+
+vi.mock("../src/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/api")>()),
+  history: vi.fn(),
+  save: vi.fn(),
+  addPet: vi.fn(),
+  gallery: vi.fn(),
+  galleryPhoto: vi.fn(),
+  signIn: vi.fn(),
+  sendCode: vi.fn(),
+  logout: vi.fn(),
+  clearAccess: vi.fn(),
+}));
+const history = vi.mocked(api.history),
+  save = vi.mocked(api.save);
+const blocked = new api.ApiError("Private", 401);
+const offline = new api.ApiError("Offline", 0);
+const heading = (name: string) => screen.findByRole("heading", { name });
+const ready = async (data = page()) => {
+  history.mockResolvedValueOnce(data);
+  render(<App />);
+  await screen.findByLabelText("Choose profile");
+};
+async function login() {
+  history.mockRejectedValueOnce(blocked);
+  render(<App />);
+  await screen.findByLabelText("Email address");
+  input("Email address", "member@example.org");
+}
+function ios() {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+    "iPhone AppleWebKit Mobile",
+  );
+}
+
+it("signs in after a rejected code and signs back out", async () => {
+  await login();
+  vi.mocked(api.sendCode).mockResolvedValueOnce("challenge");
+  click("Email me a code");
+  await screen.findByLabelText("Email code");
+  expect(button(/Resend in/)).toBeDisabled();
+  vi.mocked(api.signIn)
+    .mockRejectedValueOnce(new Error("Code expired"))
+    .mockResolvedValueOnce();
+  input("Email code", "12a34");
+  click("Sign in");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Code expired");
+  expect(api.signIn).toHaveBeenCalledWith(
+    "member@example.org",
+    "1234",
+    "challenge",
+  );
+  history.mockResolvedValueOnce(page("jackie"));
+  input("Email code", "987654");
+  click("Sign in");
+  await heading("Jackie");
+  click("Settings");
+  vi.mocked(api.logout).mockRejectedValueOnce(offline).mockResolvedValueOnce();
+  click("Sign out");
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Reconnect/);
+  click("Sign out");
+  await screen.findByLabelText("Email address");
+  expect(screen.queryByText("Jackie")).not.toBeInTheDocument();
+});
+it("supports retrying an email request and changing the email", async () => {
+  await login();
+  vi.mocked(api.sendCode)
+    .mockRejectedValueOnce(offline)
+    .mockResolvedValueOnce("id");
+  click("Email me a code");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Offline");
+  click("Email me a code");
+  await heading("Check your email");
+  click("Change email");
+  expect(screen.getByLabelText("Email address")).toHaveValue(
+    "member@example.org",
+  );
+});
+it("offers retry rather than a fresh login for an initial network outage", async () => {
+  history.mockRejectedValueOnce(offline).mockResolvedValueOnce(page());
+  render(<App />);
+  await screen.findByRole("alert");
+  click("Try again");
+  await heading("Scooby");
+});
+it("shows, dismisses and reopens the iOS guide from settings", async () => {
+  ios();
+  await ready();
+  click("Add to Home Screen");
+  expect(dialog()).toHaveTextContent("Open as Web App");
+  click("Got it");
+  expect(screen.queryByRole("complementary")).toBeNull();
+  expect(localStorage.getItem("scooby.iosInstallDismissed")).toBe("1");
+  click("Settings");
+  click("Add to Home Screen");
+  click("Close");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+it.each(["storage", "appinstalled"])(
+  "hides the banner in other sessions on %s",
+  async (event) => {
+    ios();
+    await ready();
+    expect(button("Dismiss install prompt")).toBeVisible();
+    fireEvent(
+      window,
+      event === "storage"
+        ? new StorageEvent("storage", {
+            key: "scooby.iosInstallDismissed",
+            newValue: "1",
+          })
+        : new Event("appinstalled"),
+    );
+    expect(screen.queryByText("Add to Home Screen")).toBeNull();
+  },
+);
+it("retains the profile after a failed switch, then refreshes the selector on reconnect", async () => {
+  await ready(page("vincent"));
+  history.mockRejectedValueOnce(offline);
+  click("View Scooby’s history");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /Still viewing Vincent/,
+  );
+  fireEvent(window, new Event("offline"));
+  expect(screen.getByRole("status")).toHaveTextContent(/Offline/);
+  const changed = page("vincent");
+  changed.profiles.push("pet-2");
+  changed.pets["pet-2"] = "Biscuit";
+  history.mockResolvedValueOnce(changed);
+  fireEvent(window, new Event("online"));
+  await screen.findByRole("option", { name: "Biscuit" });
+  history.mockResolvedValueOnce(page("pet-1"));
+  input("Choose profile", "pet-1");
+  await heading("Mochi");
+});
+it("handles a pet-name conflict, then opens the new empty pet gallery", async () => {
+  await ready();
+  input("Choose profile", "add-pet");
+  vi.mocked(api.addPet)
+    .mockRejectedValueOnce(new api.ApiError("Duplicate", 409))
+    .mockResolvedValueOnce("pet-1");
+  input("Pet name", "Scooby");
+  click("Add pet");
+  await screen.findByText("Duplicate");
+  history.mockResolvedValueOnce(page("pet-1"));
+  input("Pet name", "Mochi");
+  click("Add pet");
+  await heading("Mochi");
+  click("Photos");
+  await heading("Mochi’s photos");
+  click("History");
+  await heading("No weigh-ins yet");
+});
+it("recovers when pet creation succeeded but its initial load failed", async () => {
+  await ready();
+  click("Settings");
+  click("Add pet");
+  vi.mocked(api.addPet)
+    .mockResolvedValueOnce("pet-1")
+    .mockResolvedValueOnce("pet-1");
+  history.mockRejectedValueOnce(offline).mockResolvedValueOnce(page("pet-1"));
+  input("Pet name", "Mochi");
+  click("Add pet");
+  await screen.findByText(/Pet added/);
+  click("Add pet");
+  await heading("Mochi");
+  expect(vi.mocked(api.addPet).mock.calls[0]).toEqual(
+    vi.mocked(api.addPet).mock.calls[1],
+  );
+});
+it("saves to a different profile and switches only after confirmation", async () => {
+  await ready(page("vincent"));
+  click("Log weight");
+  click("Pet only");
+  input("Pet", "pet-1");
+  input(/Mochi’s weight/, "9");
+  save
+    .mockRejectedValueOnce(offline)
+    .mockResolvedValueOnce(reading("one", "9"));
+  history.mockResolvedValueOnce(page("pet-1", [reading("one", "9")]));
+  click("Save weight");
+  await screen.findByText("Offline");
+  expect(screen.getByLabelText(/Mochi’s weight/)).toHaveValue("9");
+  click("Save weight");
+  await heading("Mochi");
+  await heading("Weigh-ins");
+  expect(save.mock.calls[0]).toEqual(save.mock.calls[1]);
+});
+it("does not resubmit if only the post-save profile reload failed", async () => {
+  await ready();
+  click("Log weight");
+  input("Pet", "pet-1");
+  input(/Mochi’s weight/, "9");
+  save.mockResolvedValueOnce(reading());
+  history.mockRejectedValueOnce(offline);
+  click("Save weight");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /Saved. Select Mochi/,
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(save).toHaveBeenCalledTimes(1);
+});
+it("keeps edits after a conflict, then deletes and restores the updated version", async () => {
+  const row = reading();
+  await ready(page("scooby", [row]));
+  click("Edit");
+  input(/Note/, "Updated");
+  const updated = { ...row, version: 2, note: "Updated" };
+  save
+    .mockRejectedValueOnce(new api.ApiError("Changed elsewhere", 409))
+    .mockResolvedValueOnce(updated)
+    .mockResolvedValueOnce({ ...updated, deleted: true, version: 3 })
+    .mockResolvedValueOnce({ ...updated, version: 4 });
+  click("Save changes");
+  await screen.findByText("Changed elsewhere");
+  expect(screen.getByLabelText(/Note/)).toHaveValue("Updated");
+  click("Save changes");
+  await screen.findByText("Changes saved");
+  click("Delete");
+  click("Cancel");
+  click("Delete");
+  click("Delete", dialog());
+  await heading("No weigh-ins yet");
+  click("Undo");
+  await screen.findByText("Weigh-in restored");
+  expect(save).toHaveBeenLastCalledWith(
+    "scooby",
+    expect.objectContaining({ action: "restore", version: 3, id: row.id }),
+  );
+  expect(screen.getByText("Updated")).toBeVisible();
+});
+it("restores older deletions through Settings", async () => {
+  const row = reading();
+  await ready(page("scooby", [{ ...row, deleted: true }]));
+  click("Settings");
+  click(/Deleted weigh-ins/);
+  await heading("Deleted weigh-ins");
+  click(/12.5 lb/);
+  save.mockResolvedValueOnce(row);
+  click("Restore");
+  await heading("Weigh-ins");
+  expect(screen.queryByText("Return to history")).toBeNull();
+});
+it("paginates and filters a long history, then opens the selected day’s gallery", async () => {
+  const data = page(
+    "scooby",
+    Array.from({ length: 45 }, (_, i) =>
+      reading(String(i), String(10 + i), i ? "2025-02-01" : "2025-03-01"),
+    ),
+  );
+  data.images = [image()];
+  await ready(data);
+  click("Show older weigh-ins");
+  expect(button(/54.0 lb/)).toBeVisible();
+  input("Filter history by month", "2025-03");
+  expect(screen.queryByRole("button", { name: /54.0 lb/ })).toBeNull();
+  vi.mocked(api.galleryPhoto).mockResolvedValueOnce("YWJj");
+  click(/Photo attached/);
+  click("1 photo on this day");
+  await heading("Mar 1, 2025");
+  expect(button("All dates")).toBeVisible();
+});
+it("ignores a stale refresh after a profile switch", async () => {
+  await ready();
+  let resolve!: (data: ReturnType<typeof page>) => void;
+  history
+    .mockReturnValueOnce(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    )
+    .mockResolvedValueOnce(page("jackie"));
+  fireEvent(document, new Event("visibilitychange"));
+  input("Choose profile", "jackie");
+  await heading("Jackie");
+  await act(async () => resolve(page("scooby", [reading()])));
+  expect(screen.queryByText("Weigh-ins")).toBeNull();
+});
+it("returns to sign-in when a session expires while saving", async () => {
+  await ready();
+  click("Log weight");
+  input(/Scooby’s weight/, "10");
+  save.mockRejectedValueOnce(blocked);
+  click("Save weight");
+  await screen.findByLabelText("Email address");
+  expect(api.clearAccess).toHaveBeenCalled();
+});
+it("keeps the sign-out action available if revocation fails and retries it", async () => {
+  await ready();
+  vi.mocked(api.logout)
+    .mockRejectedValueOnce(offline)
+    .mockResolvedValueOnce(undefined);
+  click("Settings");
+  click("Sign out");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /Reconnect to finish/,
+  );
+  click("Sign out");
+  await screen.findByLabelText("Email address");
+  expect(api.logout).toHaveBeenCalledTimes(2);
+  expect(screen.queryByLabelText("Choose profile")).toBeNull();
+});
+it("keeps the last successful history after a failed refresh and recovers on retry", async () => {
+  await ready(page("scooby", [reading()]));
+  history
+    .mockRejectedValueOnce(offline)
+    .mockResolvedValueOnce(page("scooby", [reading("first", "13.7")]));
+  fireEvent(document, new Event("visibilitychange"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Refresh failed/);
+  expect(button(/12.5 lb/)).toBeVisible();
+  click("Refresh");
+  await screen.findByRole("button", { name: /13.7 lb/ });
+  expect(screen.queryByText(/Refresh failed/)).toBeNull();
+});

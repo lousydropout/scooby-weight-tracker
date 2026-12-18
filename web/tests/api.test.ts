@@ -1,0 +1,171 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import * as api from "../src/api";
+import { image, page, reading } from "./fixtures";
+
+function reply(value: unknown, status = 200) {
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json(value, { status }));
+}
+const tokens = (token = "valid") => reply({ token, expiresIn: 900 });
+function request(i: number) {
+  const [url, init] = vi.mocked(fetch).mock.calls[i];
+  return {
+    url: String(url),
+    ...init,
+    body: init?.body ? JSON.parse(init.body as string) : undefined,
+  };
+}
+beforeEach(() => api.clearAccess());
+
+it("uses cookies only with the session endpoint and sends bearer tokens without caching private data", async () => {
+  reply({ session: "challenge" });
+  expect(await api.sendCode("member@example.org")).toBe("challenge");
+  tokens();
+  await api.signIn("member@example.org", "123456", "challenge");
+  reply(page());
+  await api.history("scooby");
+  expect(request(0)).toMatchObject({
+    credentials: "include",
+    method: "POST",
+    headers: { "X-Scooby": "1" },
+    body: { action: "start", email: "member@example.org" },
+  });
+  expect(request(1).body).toMatchObject({
+    action: "verify",
+    code: "123456",
+    session: "challenge",
+  });
+  expect(request(2)).toMatchObject({
+    credentials: "omit",
+    cache: "no-store",
+    headers: { Authorization: "Bearer valid" },
+    method: "GET",
+  });
+  expect(request(2).url).toMatch(/\/scooby\?format=history&pets=1$/);
+});
+it("coalesces concurrent token refreshes and refreshes 30 seconds before expiry", async () => {
+  vi.useFakeTimers();
+  tokens();
+  reply(page());
+  reply(page());
+  await Promise.all([api.history(), api.history()]);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  vi.advanceTimersByTime(869999);
+  reply(page());
+  await api.history();
+  expect(request(3).method).toBe("GET");
+  vi.advanceTimersByTime(1);
+  tokens("rotated");
+  reply(page());
+  await api.history();
+  expect(request(4).body.action).toBe("refresh");
+  expect(request(5).headers).toMatchObject({ Authorization: "Bearer rotated" });
+});
+it("retries a rejected save exactly once with the same request id", async () => {
+  const body = { action: "add", requestId: "stable", weight: "12.5" } as const;
+  tokens();
+  reply({}, 401);
+  tokens("new");
+  reply({ record: reading() });
+  expect(await api.save("pet-1", body)).toEqual(reading());
+  expect(request(1).body).toEqual(body);
+  expect(request(3).body).toEqual(body);
+  expect(request(3).headers).toMatchObject({ Authorization: "Bearer new" });
+  expect(fetch).toHaveBeenCalledTimes(4);
+});
+it("does not loop after a second 401 or refresh for a 403", async () => {
+  tokens();
+  reply({}, 401);
+  tokens();
+  reply({}, 401);
+  await expect(api.history()).rejects.toMatchObject({ status: 401 });
+  reply({ message: "Private" }, 403);
+  await expect(api.history()).rejects.toThrow("Private");
+  expect(fetch).toHaveBeenCalledTimes(5);
+});
+it("recovers from a failed refresh, then clears credentials on logout", async () => {
+  reply({});
+  await expect(api.refresh()).rejects.toMatchObject({ status: 401 });
+  tokens();
+  await api.refresh();
+  reply({});
+  await api.logout();
+  tokens();
+  reply(page());
+  await api.history();
+  expect(request(2).body.action).toBe("logout");
+  expect(request(3).body.action).toBe("refresh");
+});
+it("aborts stalled requests and maps network failures to a retryable error", async () => {
+  vi.useFakeTimers();
+  vi.mocked(fetch).mockImplementationOnce(
+    (_, opts) =>
+      new Promise((_, reject) =>
+        opts?.signal?.addEventListener("abort", () =>
+          reject(new Error("aborted")),
+        ),
+      ),
+  );
+  const failure = expect(api.refresh()).rejects.toMatchObject({ status: 0 });
+  await vi.advanceTimersByTimeAsync(15000);
+  await failure;
+  expect(request(0).signal?.aborted).toBe(true);
+});
+it("rejects non-JSON success responses", async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(new Response("unexpected"));
+  await expect(api.refresh()).rejects.toMatchObject({ status: 502 });
+});
+it.each([
+  { records: null },
+  { profiles: null },
+  { pets: {} },
+  { viewer: "scooby" },
+  { profile: "jackie" },
+  { viewer: "unknown" },
+  { pets: { scooby: "Scooby", missing: "unknown" } },
+])("rejects invalid history %j", async (bad) => {
+  tokens();
+  reply({ ...page(), ...bad });
+  await expect(api.history("scooby")).rejects.toMatchObject({ status: 502 });
+});
+it("encodes identifiers and distinguishes thumbnails from full and legacy images", async () => {
+  tokens();
+  for (const data of ["thumb", "full", "old"]) reply({ photo: data });
+  expect(await api.galleryPhoto("pet-1", "x&y", true)).toBe("thumb");
+  expect(await api.galleryPhoto("pet-1", "x&y")).toBe("full");
+  expect(await api.photo("pet-1", "a/b")).toBe("old");
+  expect(request(1).url).toMatch(/gallery-photo&id=x%26y&small=1$/);
+  expect(request(2).url).toMatch(/gallery-photo&id=x%26y$/);
+  expect(request(3).url).toMatch(/format=photo&id=a%2Fb$/);
+});
+it("confirms pet creation and gallery writes", async () => {
+  tokens();
+  reply({ pet: { id: "pet-1" } });
+  reply({ images: [image()] });
+  reply({ image: image() });
+  expect(await api.addPet("Mochi", "1")).toBe("pet-1");
+  expect(request(1).body).toEqual({
+    action: "addPet",
+    name: "Mochi",
+    requestId: "1",
+  });
+  expect(await api.gallery("pet-1")).toEqual([image()]);
+  expect(await api.changePhoto("pet-1", { action: "editPhoto" })).toEqual(
+    image(),
+  );
+});
+it.each([
+  ["wrong pet", () => api.addPet("Mochi", "1"), 502],
+  ["missing gallery", () => api.gallery("pet-1"), 502],
+  ["missing gallery image", () => api.galleryPhoto("pet-1", "id"), 404],
+  ["missing attachment", () => api.photo("scooby", "id"), 404],
+  ["missing image confirmation", () => api.changePhoto("pet-1", {}), 502],
+  [
+    "missing weight confirmation",
+    () => api.save("pet-1", { action: "add", requestId: "1" }),
+    502,
+  ],
+] as const)("rejects %s", async (_, operation, status) => {
+  tokens();
+  reply({ pet: { id: "other" } });
+  await expect(operation()).rejects.toMatchObject({ status });
+});

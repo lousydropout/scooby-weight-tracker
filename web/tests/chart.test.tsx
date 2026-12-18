@@ -1,0 +1,206 @@
+// @vitest-environment jsdom
+import { render, screen, fireEvent, act } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { Graph } from "../src/Graph";
+import Presentation from "../src/Presentation";
+import Trend from "../src/Trend";
+import * as api from "../src/api";
+import { reading, image } from "./fixtures";
+import { button, click, dialog, input } from "./ui";
+
+const rows = [
+  reading("first", "12.2", "2025-01-01"),
+  reading("mid", "12.7", "2025-04-01"),
+  reading("last", "13.2", "2025-12-31"),
+];
+function props() {
+  return {
+    title: "Mochi",
+    rows,
+    edit: vi.fn(),
+    present: vi.fn(),
+    choose: vi.fn(),
+    close: vi.fn(),
+  };
+}
+function chart() {
+  const callbacks = props();
+  const view = render(<Graph {...callbacks} months={0} />);
+  const area = view.container.querySelector(".graph-area") as HTMLElement;
+  area.setPointerCapture = vi.fn();
+  vi.spyOn(area, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 365, 130),
+  );
+  return { area, callbacks, ...view };
+}
+it("opens a full chart from the dashboard with the chosen date range", async () => {
+  render(<Trend {...props()} />);
+  input("Trend range", "0");
+  click("Open full screen graph");
+  expect(dialog()).toHaveAccessibleName("Mochi weight chart");
+  expect(screen.getByLabelText("From")).toHaveValue("2025-01-01");
+  click("Close full screen");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+it("zooms, pans, restores all dates and allows an empty interval", () => {
+  chart();
+  expect(button("Zoom out")).toBeDisabled();
+  click("1M");
+  expect(screen.getByLabelText("From")).toHaveValue("2025-11-30");
+  click("Zoom in");
+  expect(screen.getByText("16 days")).toBeVisible();
+  click("Earlier dates");
+  expect(button("Later dates")).toBeEnabled();
+  click("Later dates");
+  click("Zoom out");
+  click("All");
+  input("From", "2025-02-01");
+  input("Through", "2025-02-02");
+  expect(screen.getByText(/No readings/)).toBeVisible();
+  input("From", "2025-02-02");
+  expect(button("Zoom in")).toBeDisabled();
+  click("All");
+  expect(screen.getByText("365 days")).toBeVisible();
+});
+it("selects the nearest reading and invokes editing, history, presentation and close callbacks", () => {
+  const { area, callbacks } = chart();
+  const touch = { pointerId: 1, clientX: 89, button: 0 };
+  fireEvent.pointerDown(area, touch);
+  fireEvent.pointerMove(area, { ...touch, clientX: 90 });
+  fireEvent.pointerUp(area, touch);
+  expect(button(/12.7 lb/)).toBeVisible();
+  click("Edit");
+  expect(callbacks.edit).toHaveBeenCalledWith(rows[1]);
+  click("Present");
+  expect(callbacks.present).toHaveBeenCalledOnce();
+  click(/12.7 lb/);
+  expect(callbacks.choose).toHaveBeenCalledWith(rows[1]);
+  fireEvent(dialog(), new Event("cancel", { cancelable: true }));
+  expect(callbacks.close).toHaveBeenCalledTimes(2);
+});
+it("pinches, drags and cancels pointers without selecting a stale point", () => {
+  const { area } = chart();
+  const p = (pointerId: number, clientX: number) => ({
+    button: 0,
+    pointerId,
+    clientX,
+  });
+  fireEvent.pointerMove(area, p(1, 0));
+  fireEvent.pointerDown(area, p(1, 100));
+  fireEvent.pointerDown(area, p(2, 200));
+  fireEvent.pointerDown(area, p(3, 220));
+  fireEvent.pointerMove(area, p(2, 300));
+  expect(screen.getByText("183 days")).toBeVisible();
+  const from = screen.getByLabelText<HTMLInputElement>("From").value;
+  fireEvent.pointerCancel(area, p(2, 300));
+  fireEvent.pointerMove(area, p(1, 40));
+  expect(screen.getByLabelText<HTMLInputElement>("From").value).not.toBe(from);
+  fireEvent.pointerUp(area, p(1, 40));
+  fireEvent.pointerCancel(area, p(2, 300));
+  expect(area.setPointerCapture).toHaveBeenCalledTimes(2);
+});
+it("re-centers a selected reading when its date is corrected", () => {
+  const { callbacks, rerender } = chart();
+  click("1M");
+  click("Edit");
+  rerender(
+    <Graph
+      {...callbacks}
+      rows={[rows[0], rows[1], reading("last", "13.2", "2025-02-12")]}
+      months={0}
+    />,
+  );
+  expect(button(/13.2 lb/)).toBeVisible();
+  expect(
+    screen.getByLabelText<HTMLInputElement>("From").value <= "2025-02-12",
+  ).toBe(true);
+});
+function show(images: ReturnType<typeof image>[] = [], data = rows) {
+  const callbacks = props();
+  render(
+    <Presentation {...callbacks} profile="pet-1" rows={data} images={images} />,
+  );
+  click("All time");
+  return callbacks;
+}
+it("handles empty ranges, date shortcuts, keyboard seeking, and editing the selected slide", () => {
+  const cb = show();
+  input("Start date", "2026-01-01");
+  expect(screen.getByText(/No photos or weigh-ins/)).toBeVisible();
+  click("Show all dates");
+  expect(button("Previous slide")).toBeDisabled();
+  fireEvent.keyDown(dialog(), { key: "ArrowRight" });
+  expect(screen.getByText("2 / 3")).toBeVisible();
+  fireEvent.keyDown(dialog(), { key: "ArrowLeft" });
+  expect(screen.getByText("1 / 3")).toBeVisible();
+  input("Presentation position", "2");
+  expect(button("Replay")).toBeEnabled();
+  click("Previous slide");
+  click("Edit");
+  expect(cb.edit).toHaveBeenCalledWith(rows[1]);
+  click("1 year");
+  click("Close presentation");
+  expect(cb.close).toHaveBeenCalledOnce();
+});
+it("advances with the chosen speed, pauses in the background and replays", () => {
+  vi.useFakeTimers();
+  show();
+  input("Playback speed", "2");
+  click("Play");
+  act(() => vi.advanceTimersByTime(750));
+  expect(screen.getByText("2 / 3")).toBeVisible();
+  vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  fireEvent(document, new Event("visibilitychange"));
+  act(() => vi.advanceTimersByTime(5000));
+  expect(screen.getByText("2 / 3")).toBeVisible();
+  click("Play");
+  act(() => vi.advanceTimersByTime(750));
+  click("Replay");
+  expect(screen.getByText("1 / 3")).toBeVisible();
+  click("Pause");
+  expect(button("Play")).toBeEnabled();
+});
+it("ignores late image responses when seeking and keeps the source day on carried photos", async () => {
+  let resolve!: (value: string) => void;
+  vi.spyOn(api, "galleryPhoto").mockImplementation(async (_, id) =>
+    id === "first"
+      ? new Promise<string>((r) => {
+          resolve = r;
+        })
+      : "c2Vjb25k",
+  );
+  show([image("first", "2025-01-01"), image("second", "2025-04-01")]);
+  click("Next slide");
+  const photo = await screen.findByRole("img", { name: /Mochi on Apr/ });
+  await act(async () => resolve("Zmlyc3Q="));
+  expect(photo).toHaveAttribute("src", "data:image/jpeg;base64,c2Vjb25k");
+  click("Next slide");
+  expect(screen.getByText(/earlier/)).toHaveTextContent("Apr 1, 2025");
+});
+it("supports photo-only dates, favorite-first ordering and retrying a failed image", async () => {
+  vi.spyOn(api, "galleryPhoto")
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue("ZGF0YQ==");
+  show(
+    [
+      { ...image("fav"), favorite: true },
+      { ...image("two"), caption: "Lunch" },
+    ],
+    [],
+  );
+  await screen.findByText("Retry photo");
+  click("Retry photo");
+  await screen.findByRole("img", { name: /Mochi on/ });
+  input("Photo order", "chronological");
+  expect(screen.getByText(/Sunrise/)).toBeVisible();
+  click("Next slide");
+  expect(await screen.findByText(/Lunch/)).toBeVisible();
+  expect(screen.queryByText(/ lb/)).toBeNull();
+});
+it("fetches legacy attachments through the old photo route", async () => {
+  const photo = vi.spyOn(api, "photo").mockResolvedValue("b2xk");
+  show([], [{ ...rows[0], hasPhoto: true }]);
+  await screen.findByRole("img", { name: /Mochi on/ });
+  expect(photo).toHaveBeenCalledWith("pet-1", "first");
+  expect(screen.getByText(/Only one moment/)).toBeVisible();
+});

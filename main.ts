@@ -334,18 +334,22 @@ class MyStack extends TerraformStack {
   }
 }
 
-const app = new App();
+export function createStack(app: App) {
+  return new MyStack(app, "scooby", {
+    runtime: "python3.13",
+    stageName: "prod",
+    version: "v0.2.0",
+  });
+}
 
-const stack = new MyStack(app, "scooby", {
-  runtime: "python3.13",
-  stageName: "prod",
-  version: "v0.2.0",
-});
+if (require.main === module) {
+  const app = new App();
+  const stack = createStack(app);
+  new CloudBackend(stack, {
+    hostname: "app.terraform.io",
+    organization: "doingcloudstuff",
+    workspaces: new NamedCloudWorkspace("scooby"),
+  });
 
-new CloudBackend(stack, {
-  hostname: "app.terraform.io",
-  organization: "doingcloudstuff",
-  workspaces: new NamedCloudWorkspace("scooby"),
-});
-
-app.synth();
+  app.synth();
+}

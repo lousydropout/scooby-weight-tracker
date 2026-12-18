@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import {
   dismissalKey,
@@ -68,7 +68,7 @@ test("only a dismissal flag persists in this browser", (t) => {
       setItem: (k, v) => store.set(k, v),
     },
   };
-  t.after(() => {
+  t.onTestFinished(() => {
     delete globalThis.window;
   });
   assert.equal(promptDismissed(), false);
@@ -82,7 +82,7 @@ test("storage restrictions do not interrupt sign-in or dismissing", (t) => {
       throw new Error("Storage denied");
     },
   };
-  t.after(() => {
+  t.onTestFinished(() => {
     delete globalThis.window;
   });
   assert.equal(promptDismissed(), false);

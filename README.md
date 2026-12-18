@@ -54,18 +54,40 @@ Scooby keeps the original DynamoDB partition. New pets use the `pet#` prefix wit
 
 ## Local verification
 
-Use Python 3.13 and Node 22.18 or newer. These commands use test credentials and mock AWS services.
+GitHub Actions runs four checks on pushes and pull requests. Use Python 3.13 and Node 24 to run the same checks locally. They need no AWS credentials, live user accounts or Terraform workspace access.
+
+- Lambda tests use Moto and a simulated Cognito client. Both line and branch coverage must reach 90% across `src/`.
+- Jest synthesizes the infrastructure locally and checks access controls, routes, handlers, table keys, DNS and certificates.
+- Vitest and React Testing Library cover the PWA and service worker. Line, statement, branch and function coverage must each reach 80% overall.
+- Playwright exercises the production build configuration with a local API in desktop Chromium and mobile WebKit. The server on `127.0.0.1:4281` uses the Python handlers with a fresh in-memory DynamoDB table per test. Login uses a fake code. Tests never send email or write to the live tracker.
+
+From the repository root, run the Lambda tests and the infrastructure checks.
 
 ```sh
 python3.13 -m venv .venv
-.venv/bin/python -m pip install -r tests/requirements.txt
+. .venv/bin/activate
+python -m pip install -r tests/requirements.txt
 AWS_ACCESS_KEY_ID=testing AWS_SECRET_ACCESS_KEY=testing AWS_DEFAULT_REGION=us-west-2 \
-  AWS_EC2_METADATA_DISABLED=true PYTHONPATH=src .venv/bin/python -B -m unittest discover -s tests -v
+  AWS_EC2_METADATA_DISABLED=true PYTHONPATH=src python -B -m coverage run -m unittest discover -s tests -v
+python tests/check_coverage.py
+npm ci --ignore-scripts
+npx tsc --noEmit
+npm test -- --runInBand
+```
+
+Keep the virtual environment active for the browser tests. Install the browser binaries on first use and after Playwright upgrades. On Linux, add `--with-deps` to the install command if system libraries are missing.
+
+```sh
 cd web
 npm ci
+npm run typecheck
 npm test
 npm run build
+npx playwright install chromium webkit
+npm run test:e2e
 ```
+
+Backend coverage is in `coverage/python.json`. Open `web/coverage/index.html` for frontend coverage. Playwright keeps failed traces in `web/test-results/`. The browser test build goes to `web/.e2e-dist/` so it stays separate from the release in `web/dist/`.
 
 For local UI work point `VITE_API_URL` at a mock API. The production API permits only the two Scooby HTTPS origins. Keep mock settings out of the release.
 

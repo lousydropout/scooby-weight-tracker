@@ -740,3 +740,128 @@ class PrivateTests(unittest.TestCase):
             ("12.2", "Snack", False),
         )
         self.assertFalse(self.page(pet)["images"][0]["deleted"])
+
+    def test_bad_mutations_never_create_rows(self):
+        for body in [
+            sample(at=STAMP),
+            sample(action="delete", id=STAMP, version=True),
+            sample(action="edit", id=STAMP, version=-1),
+            sample(action="restore", id="invalid", version=0),
+            sample(action="delete", photo=None),
+            sample(action="edit", pair={}),
+            sample(photo="/9j/2Q==", galleryPhoto=self.picture()),
+        ]:
+            with self.subTest(body=body):
+                self.perform(body, 400)
+        for bad in [
+            {"day": "1899-12-30"},
+            {"captured": "yesterday"},
+            {"requestId": uuid4().hex},
+        ]:
+            self.gallery_request(self.picture(**bad), status=400)
+        self.assertEqual(self.t.scan()["Count"], 0)
+
+    def test_retried_caption_edit_and_malformed_favorite(self):
+        photo = self.gallery_request(self.picture())["image"]
+        for params in [
+            {"favorite": "false"},
+            {"favorite": True, "version": 0},
+            {"favorite": None},
+        ]:
+            self.gallery_request(
+                self.modify(photo, "favoritePhoto", **params), status=400
+            )
+        body = self.modify(photo, "editPhoto", day=photo["day"], caption="Caption only")
+        first = self.gallery_request(body)
+        self.assertEqual(first, self.gallery_request(body))
+        self.assertEqual(self.page("scooby")["images"], [first["image"]])
+        self.assertEqual(first["image"]["version"], 2)
+
+    def test_stale_unfavorite_cannot_clear_someone_elses_favorite(self):
+        first, second = [
+            self.gallery_request(self.picture())["image"] for _ in range(2)
+        ]
+        old = self.gallery_request(self.modify(first, "favoritePhoto", favorite=True))[
+            "image"
+        ]
+        self.gallery_request(self.modify(second, "favoritePhoto", favorite=True))
+        self.gallery_request(
+            self.modify(old, "favoritePhoto", favorite=False), status=409
+        )
+        self.assertEqual(
+            [p["id"] for p in self.page("scooby")["images"] if p["favorite"]],
+            [second["id"]],
+        )
+
+    def test_read_routes_require_supported_format_and_id(self):
+        self.gallery_request(profile="vincent", fmt="invalid", status=400)
+        self.gallery_request(fmt="photo", id="bad", status=400)
+        self.gallery_request(fmt="photo", id=STAMP, status=404)
+        self.gallery_request(fmt="gallery-photo", id=str(uuid4()), status=404)
+        self.gallery_request(profile="pets", body=[], status=400)
+        event = {
+            "requestContext": {"authorizer": {"claims": GOOD}},
+            "pathParameters": {"name": "jackie"},
+        }
+        self.assertEqual(post.handler(event, None)["statusCode"], 400)
+
+    def test_query_all_pages_including_favorite_pointer_and_pet_registry(self):
+        from helpers import album, profiles
+
+        for name in ["Mochi", "Crumpet"]:
+            self.new_pet(name)
+        for i in range(3):
+            self.perform(sample(at=f"2026-01-0{i + 1}T00:00:00Z"))
+            self.gallery_request(self.picture())
+        first = self.page("scooby")["images"][0]
+        self.gallery_request(self.modify(first, "favoritePhoto", favorite=True))
+        expected = self.page("scooby")
+        query = self.t.query
+        with patch.object(
+            self.t, "query", side_effect=lambda **kw: query(Limit=1, **kw)
+        ):
+            self.assertEqual(profiles.pets(self.t), expected["pets"])
+            self.assertEqual(album.listing(self.t, "scooby"), expected["images"])
+            self.assertEqual(
+                json.loads(records.history(self.t)["body"])["records"],
+                expected["records"],
+            )
+
+    def test_retryable_transaction_cancellations_are_not_reported_as_saved(self):
+        from botocore.exceptions import ClientError
+
+        targets = [
+            ("pets", {"action": "addPet", "name": "Mochi", "requestId": str(uuid4())}),
+            ("scooby", self.picture()),
+            ("scooby", sample(galleryPhoto=self.picture())),
+        ]
+        for profile, body in targets:
+            failure = ClientError(
+                {
+                    "Error": {"Code": "TransactionCanceledException"},
+                    "CancellationReasons": [{"Code": "TransactionConflict"}],
+                },
+                "TransactWriteItems",
+            )
+            with (
+                self.subTest(profile=profile),
+                patch.object(
+                    self.t.meta.client, "transact_write_items", side_effect=failure
+                ),
+            ):
+                self.gallery_request(body, profile, 503)
+            unexpected = ClientError(
+                {"Error": {"Code": "InternalServerError"}}, "TransactWriteItems"
+            )
+            with (
+                patch.object(
+                    self.t.meta.client, "transact_write_items", side_effect=unexpected
+                ),
+                self.assertRaises(ClientError),
+            ):
+                self.gallery_request(body, profile)
+        self.assertEqual(self.t.scan()["Count"], 0)
+        for profile, body in targets:
+            self.gallery_request(body, profile)
+        self.assertEqual(len(self.page("scooby")["records"]), 1)
+        self.assertEqual(len(self.page("scooby")["images"]), 2)

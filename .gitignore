@@ -16,3 +16,8 @@ web/dist/
 web/.env*
 private/
 !web/public/service-worker.js
+.coverage
+coverage/
+web/test-results/
+web/playwright-report/
+web/.e2e-dist/
