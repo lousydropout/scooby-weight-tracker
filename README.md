@@ -57,7 +57,7 @@ Scooby keeps the original DynamoDB partition. New pets use the `pet#` prefix wit
 GitHub Actions runs four checks on pushes and pull requests. Use Python 3.13 and Node 24 to run the same checks locally. They need no AWS credentials, live user accounts or Terraform workspace access.
 
 - Lambda tests use Moto and a simulated Cognito client. Both line and branch coverage must reach 90% across `src/`.
-- Jest synthesizes the infrastructure locally and checks access controls, routes, handlers, table keys, DNS and certificates.
+- Vitest checks the AWS CDK v2 stack, including the staged Python files, API authorization, table keys, regional domain, certificate reference and retention policies. CI also synthesizes the stack and fails on high or critical npm advisories in either project.
 - Vitest and React Testing Library cover the PWA and service worker. Line, statement, branch and function coverage must each reach 80% overall.
 - Playwright exercises the production build configuration with a local API in desktop Chromium and mobile WebKit. The server on `127.0.0.1:4281` uses the Python handlers with a fresh in-memory DynamoDB table per test. Login uses a fake code. Tests never send email or write to the live tracker.
 
@@ -73,8 +73,10 @@ AWS_ACCESS_KEY_ID=testing AWS_SECRET_ACCESS_KEY=testing AWS_DEFAULT_REGION=us-we
   AWS_EC2_METADATA_DISABLED=true PYTHONPATH=src python -B -m coverage run -m unittest discover -s tests -v
 python tests/check_coverage.py
 npm ci --ignore-scripts
-npx tsc --noEmit
-npm test -- --runInBand
+npm audit --audit-level=high
+npm run build
+npm test
+npm run synth
 ```
 
 Keep the virtual environment active for the browser tests. Install the browser binaries on first use and after Playwright upgrades. On Linux, add `--with-deps` to the install command if system libraries are missing.
@@ -82,6 +84,7 @@ Keep the virtual environment active for the browser tests. Install the browser b
 ```sh
 cd web
 npm ci
+npm audit --audit-level=high
 npm run typecheck
 npm test
 npm run build
@@ -97,14 +100,7 @@ For local UI work point `VITE_API_URL` at a mock API. The production API permits
 
 The private release was deployed directly to AWS in the personal account in us-west-2. The PWA bucket and CloudFront distribution are managed separately. Keep the private Cognito state and membership files outside the repository. `ops/provision_auth.py` is for initial provisioning or adding approved members with the **existing** state file. It suppresses invitations. Removing someone from the input alone does not revoke access. Remove their subject from both the allowlist and the profile mapping on both Lambdas and disable the account in Cognito.
 
-**Before the first Terraform apply after this release**, reconcile the existing Terraform Cloud workspace. The direct deployment did not change remote state. Check existing state for the following resources and import each missing resource with its live ID. Use the existing API and the session route's own ID. Review the plan for any replacements, certificate changes or loss of authorization before applying.
-
-```sh
-terraform import aws_apigatewayv2_authorizer.scooby_cognito "<api-id>/<authorizer-id>"
-terraform import aws_apigatewayv2_route.scooby_session "<api-id>/<session-route-id>"
-```
-
-The stack requires `scooby_pool`, `scooby_client` sensitive `scooby_subs` (comma-separated) and sensitive `scooby_profiles` (a JSON object mapping each approved Cognito subject to its lowercase profile name). Use the same values as the current Lambda environment. See the provider's [authorizer import](https://registry.terraform.io/providers/hashicorp/aws/4.66.1/docs/resources/apigatewayv2_authorizer#import) and [route import](https://registry.terraform.io/providers/hashicorp/aws/4.66.1/docs/resources/apigatewayv2_route#import) instructions.
+**AWS CDK adoption is pending.** The TypeScript stack models the API, both Lambdas and the existing table. `npm run synth` builds a local CloudFormation template and stages the Lambda source in `cdk.out/`. Follow the [resource adoption guide](infra/README.md) before any deployment. A normal first deploy could collide with existing resources. Keep the old Terraform Cloud workspace frozen during the handoff.
 
 For a direct release, verify the account and current revisions and save private copies of both Lambda packages, configuration, site and data. Deploy the contents of `src/` at the root of the Lambda archive to both handlers. Keep JWT protection on the data routes throughout. Upload built assets before the HTML and worker, revalidate both entry points, then invalidate the Scooby CloudFront cache. Check anonymous reads and writes return 401, test the session endpoint and verify the history against the backup without making test writes.
 

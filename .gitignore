@@ -3,12 +3,12 @@
 node_modules
 cdktf.out
 cdktf.log
+cdk.out/
+cdk.context.json
 *terraform.*.tfstate*
 .gen
 .terraform
 tsconfig.tsbuildinfo
-!jest.config.js
-!setup.js
 .venv
 __pycache__/
 .ruff_cache/
