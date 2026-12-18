@@ -62,12 +62,14 @@ it("precaches just the shell and distinct local assets, then retires only older 
     current,
     "scooby-shell-obsolete",
     "scooby-shell-v8",
+    "scooby-shell-v9",
     "startPage",
   ]);
   await lifecycle("activate");
   expect(store.delete.mock.calls.flat()).toEqual([
     "scooby-shell-obsolete",
     "scooby-shell-v8",
+    "scooby-shell-v9",
     "startPage",
   ]);
   expect(worker.clients.claim).toHaveBeenCalledOnce();

@@ -434,6 +434,26 @@ export function ActivityPanel(props: Shared) {
   const day = createMemo(() => chosen() || props.today);
   const result = createMemo(() => periodData(props.data, day(), period()));
 
+  // Use a common distance scale so walks on the same day are comparable.
+  const sessions = createMemo(() =>
+    period() === "Day"
+      ? result()
+          .sessions.slice()
+          .sort((a, b) =>
+            (a.startTime ?? "24:00").localeCompare(b.startTime ?? "24:00"),
+          )
+      : result().sessions,
+  );
+  const dayPeak = createMemo(() =>
+    sessions().reduce(
+      (peak, e) =>
+        Math.max(peak, ...(e.splits?.meters ?? []).map((n) => n ?? 0)),
+      1,
+    ),
+  );
+  const maximumSession = createMemo(() =>
+    Math.max(1, ...sessions().map((e) => e[metric()] ?? 0)),
+  );
   const maximum = createMemo(() =>
     Math.max(1, ...result().daily.map((d) => d[metric()])),
   );
@@ -593,6 +613,46 @@ export function ActivityPanel(props: Shared) {
             })}
           </div>
         )}
+        {period() === "Day" && sessions().length > 0 && (
+          <div class="session-bars" role="group" aria-label="Session totals">
+            <small>
+              {sessions().some((e) => e.splits)
+                ? "Tap a session to see 5-minute splits where recorded."
+                : "Tap a session for details."}
+            </small>
+            {sessions().map((e, index) => {
+              const value = () => e[metric()];
+              const total = () =>
+                metric() === "seconds"
+                  ? duration(e.seconds!)
+                  : e.meters == null
+                    ? "—"
+                    : miles(e.meters) + " mi";
+              const time = e.startTime || "Session " + (index + 1);
+              return (
+                <button
+                  class="session-bar"
+                  aria-label={e.title + " · " + time + " · " + total()}
+                  onClick={() => {
+                    const target = document.getElementById("exercise-" + e.id);
+                    target?.focus({ preventScroll: true });
+                    target?.scrollIntoView({ block: "start" });
+                  }}
+                >
+                  <span>{time}</span>
+                  <span class="session-track">
+                    <i
+                      style={{
+                        width: (100 * (value() ?? 0)) / maximumSession() + "%",
+                      }}
+                    />
+                  </span>
+                  <span>{total()}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div class="activity-counts">
           {plural(result().count, "session")} ·{" "}
           {plural(result().active, "active day")}
@@ -624,14 +684,23 @@ export function ActivityPanel(props: Shared) {
           Open journal
         </button>
       </div>
-      {result().sessions.length ? (
-        result().sessions.map((e) => (
-          <div class="session">
+      {sessions().length ? (
+        sessions().map((e) => (
+          <div class="session" id={"exercise-" + e.id} tabindex="-1">
             <b>{e.title}</b>
             <span>{short(e.day)}</span>
             <small>{exerciseSummary(e)}</small>
-            <Splits entry={e} />
             {exerciseInfo(e) && <small>{exerciseInfo(e)}</small>}
+            <Splits
+              entry={e}
+              dayMetric={period() === "Day" ? metric() : undefined}
+              dayPeak={dayPeak()}
+            />
+            {period() === "Day" && !e.splits && (
+              <small>
+                Session total only. No 5-minute splits were recorded.
+              </small>
+            )}
           </div>
         ))
       ) : (

@@ -351,3 +351,36 @@
 .family-open svg {
   flex: none;
 }
+.session-bars {
+  margin-top: 12px;
+  display: grid;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+.session-bar {
+  text-align: left;
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(3.2rem, 22%) 1fr 5.5rem;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.session-bar span:last-child {
+  text-align: right;
+}
+.session-track {
+  height: 12px;
+  background: var(--line);
+  border-radius: 4px;
+}
+.session-track i {
+  height: 100%;
+}
+
+.session:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+.session {
+  scroll-margin-top: 6px;
+}

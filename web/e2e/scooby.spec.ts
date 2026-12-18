@@ -1785,7 +1785,7 @@ test("upgrades an installed React shell to Solid without losing the session or c
     await registration.update();
     await activated;
   });
-  await expect.poll(shellCaches).toEqual(["scooby-shell-v9"]);
+  await expect.poll(shellCaches).toEqual(["scooby-shell-v10"]);
   await page.reload();
   await expect(page.locator(".readingLine")).toContainText("34.5 lb");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -1871,4 +1871,65 @@ test.describe("iPhone dashboard screenshots", () => {
       }
     });
   }
+});
+
+test("shows clock-aligned duration and distance bars for separate sessions on one day", async ({
+  page,
+}) => {
+  const day = "2026-01-01";
+  for (const [startTime, seconds, meters, second] of [
+    ["09:03", 840, [100, 400, null, 200], 27],
+    ["18:00", 3600, Array(12).fill(200) as number[], 0],
+  ] as const) {
+    const res = await page.request.post("/mock/scooby", {
+      headers: { Authorization: "Bearer test-access" },
+      data: {
+        action: "addCare",
+        requestId: randomUUID(),
+        kind: "exercise",
+        day,
+        startTime,
+        seconds,
+        title: "Walk",
+        meters: meters.reduce<number>((sum, m) => sum + (m ?? 0), 0),
+        distanceSource: second ? "partial" : "gps",
+        splits: { second, meters },
+      },
+    });
+    expect(res.ok()).toBeTruthy();
+  }
+  await login(page, "Scooby");
+  await button(page, "View exercise analytics").click();
+  await button(page, "Day").click();
+  await page.getByLabel("Exercise date").fill(day);
+  const plots = page.locator(".split-plot");
+  await expect(plots).toHaveCount(2);
+  await expect(plots.first().getByRole("img")).toHaveCount(4);
+  await expect(plots.first()).toContainText("01:33");
+  await expect(plots.last().getByRole("img")).toHaveCount(12);
+  await button(page, /^Distance/).click();
+  await expect(plots.first().getByRole("img").first()).toHaveAccessibleName(
+    "09:03:27–09:05:00 · 0.06 mi",
+  );
+  await expect(plots.first().locator(".split-gap")).toHaveCount(1);
+  await expect(plots.last().locator("i").first()).toHaveCSS("height", "42px");
+  for (const [width, height] of [
+    [375, 812],
+    [812, 375],
+  ]) {
+    await page.setViewportSize({ width, height });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  }
+  await button(page, /^Walk · 09:03/).click();
+  await expect(plots.first()).toBeInViewport({ ratio: 0.95 });
+  await page.getByText("Exact times and distances").first().click();
+  await expect(
+    page.getByRole("cell", { name: "09:15:00–09:17:27" }),
+  ).toBeVisible();
+  await button(page, "Health").click();
+  await page.getByText("5-minute splits · 4").click();
+  await button(page, "Distance (mi)").click();
+  await expect(plots.first()).toContainText("0.25");
 });

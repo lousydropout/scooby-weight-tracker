@@ -180,3 +180,96 @@ it("shows the newest four left to right by assigned day, then by capture time", 
   expect(tiles[1]).toHaveAccessibleName(/Evening/);
   expect(tiles[3]).toHaveAccessibleName(/Newest/);
 });
+
+const morning: Entry = {
+  ...walk,
+  startTime: "09:03",
+  seconds: 840,
+  meters: 700,
+  distanceSource: "partial",
+  splits: { second: 27, meters: [100, 400, null, 200] },
+};
+const evening: Entry = {
+  ...walk,
+  id: "evening",
+  startTime: "20:00",
+  seconds: 600,
+  meters: 200,
+  splits: { second: 0, meters: [0, 200] },
+};
+const withSessions = (...list: Entry[]) =>
+  render(() => <ActivityPanel {...props} data={activity(list, today)} />);
+it("charts each walk in time order with partial intervals and one shared distance scale", () => {
+  const { container } = withSessions(evening, morning);
+  expect(screen.queryByLabelText(/Duration per/)).toBeNull();
+  click("Day");
+  const heights = () =>
+    Array.from(
+      container.querySelectorAll<HTMLElement>(".split-track i"),
+      (bar) => bar.style.height,
+    );
+  expect(screen.getAllByLabelText(/Duration per/)).toHaveLength(2);
+  expect(heights()).toEqual(["31%", "100%", "100%", "49%", "100%", "100%"]);
+  expect(
+    screen.getByLabelText("09:03:27–09:05:00 · 01:33 elapsed"),
+  ).toBeVisible();
+  expect(screen.getByLabelText("Session totals")).toHaveTextContent(
+    /09:03.*20:00/,
+  );
+  click(/^Distance/);
+  expect(heights()).toEqual(["25%", "100%", "0%", "50%", "0%", "50%"]);
+  expect(screen.getByLabelText(/09:10:00.*No measured distance/)).toBeVisible();
+  expect(screen.getByLabelText(/20:00:00.*0.00 mi/)).toBeVisible();
+  expect(container.querySelectorAll(".split-gap")).toHaveLength(1);
+  expect(screen.getByText(/Striped intervals/)).toBeVisible();
+  click(/^Duration/);
+  expect(heights()[0]).toBe("31%");
+  click(/^Walk · 20:00/);
+  expect(document.activeElement).toBe(
+    container.querySelectorAll(".session")[1],
+  );
+  click("Month");
+  expect(container.querySelector(".split-plot")).toBeNull();
+});
+it("does not invent distance for timer-only walks or intervals for manual totals", () => {
+  const { container } = withSessions(
+    {
+      ...morning,
+      meters: null,
+      distanceSource: "none",
+      splits: { second: 27, meters: [null, null, null, null] },
+    },
+    { ...evening, splits: undefined, distanceSource: "manual" },
+  );
+  click("Day");
+  expect(screen.getByText(/Session total only/)).toBeVisible();
+  expect(container.querySelectorAll(".split-column")).toHaveLength(4);
+  click(/^Distance/);
+  expect(
+    screen.getByText("No distance recorded for this session."),
+  ).toBeVisible();
+  expect(container.querySelector(".split-plot")).toBeNull();
+  expect(screen.getByLabelText("Session totals")).toHaveTextContent(
+    /—.*0.12 mi/,
+  );
+});
+it("lets the weekly session table switch metrics without changing the weekly chart", async () => {
+  const { container } = withSessions(morning);
+  click(/^Distance/);
+  screen.getByText("5-minute splits · 4").click();
+  await screen.findByLabelText(/Duration per/);
+  click("Distance (mi)");
+  expect(
+    container.querySelector<HTMLElement>(".split-track i")?.style.height,
+  ).toBe("25%");
+  expect(screen.getByText(/GPS was interrupted/)).toBeVisible();
+  expect(screen.getByText("09:03:27–09:05:00")).toBeVisible();
+  click("Duration (min:sec)");
+  expect(button(/^Distance.*0.43 mi/)).toHaveAttribute("aria-pressed", "true");
+});
+it("shows one session total for a legacy session", () => {
+  withSessions(walk);
+  click("Day");
+  expect(screen.getByLabelText("Session totals")).toHaveTextContent("00:20:00");
+  expect(screen.getByText(/No 5-minute splits/)).toBeVisible();
+});
