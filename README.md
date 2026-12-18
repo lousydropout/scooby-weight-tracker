@@ -123,7 +123,17 @@ Review the selection before uploading. Keep Scooby open until the upload finishe
 
 Closing a changed weigh-in or photo editor asks whether to keep editing or discard changes. Drafts stay in memory until you save, discard, or leave the app.
 
+### Exporting a profile
+
+Choose the person or pet, then open **Settings → Export history**. Exports cover that profile’s loaded history across all dates, regardless of the current filters. Use **Refresh history** first if someone has just made changes on another device. Files saved to your device are private family data and remain there after sign-out.
+
+- **Download CSV** includes the profile name, local calendar day, UTC timestamp, original weight in pounds and note. It excludes deleted readings and estimates. Formula-like text gets a protective leading apostrophe for spreadsheet apps.
+- **Prepare photo ZIP** retrieves saved JPEGs and a CSV index of dates, captions, favorites and older weigh-in attachments. The images have the resolution stored by Scooby. Deleted photos and attachments on deleted readings are excluded. The profile portrait is separate.
+- For more than 100 photos, select and download each part in order. Keep the export open until **Download ZIP** appears. Cancelling stops queued work. A failed or stale part can be retried after refreshing history. These files are for personal use and do not contain the full database state.
+
 ### Browsing and comparing photos
+
+Filter by **year or month**, **Favorites**, or **Without weigh-ins**. Combine them to find, for example, favorite photos from one year that have no recorded weight on the assigned date. An estimated weight still counts as a missing reading. Photos load as you scroll, with a **Show more photos** fallback. The open gallery holds up to 96 recent thumbnails in memory, with at most five thumbnail downloads in flight. Switching profiles or leaving Photos drops that cache.
 
 Use **Date groups** for weigh-in counts or **Compact grid** for a continuous view. Tap a thumbnail for full screen. Swipe left for a later photo or right for an earlier one. Navigation follows the assigned gallery date within the current filter. Within a day, capture time takes priority, with upload time as the fallback. Pinch or use + and − to zoom. Drag to pan, then tap the percentage to reset before swiping.
 
@@ -160,6 +170,8 @@ Tap **Add to Home Screen** on the sign-in page or dashboard for the [iOS install
 The current PWA requests `?format=history&pets=1&details=1` for the full roster and versioned `petDetails`. Only the selected pet’s details include its portrait. The legacy `pets.scooby` field stays “Scooby” for compatibility. The PWA uses the updated display name from `petDetails`. Earlier builds keep their original profile choices. The existing authenticated `POST /{name}` route accepts `POST /pets` with `action=addPet`, a pet name and a request UUID. A transaction reserves the ID and normalized name in the `registry#pets` partition. Retrying the same request returns the same profile. Only a registered pet ID can be used as a tracker. A paired entry specifies both `pair.person` and `pair.pet`. Older clients can still log for Scooby without the pet field.
 
 For this upgrade deploy both API handlers before the PWA. The authenticated `POST /pets` route also supports `editPet`, `archivePet` and `restorePet` with the immutable ID, expected version and request UUID. Name reservation and release share a transaction with the profile update. Existing pets start at version zero. No data migration is required.
+
+The stack enables DynamoDB deletion protection and a 35-day point-in-time recovery window. See the [recovery procedure](infra/README.md#recovery-checks) before restoring.
 
 Scooby keeps the original DynamoDB partition. New pets use the `pet#` prefix with an immutable UUID. Human readings use a dedicated `person#` prefix. Legacy attachments use `photo#` followed by the profile partition. Gallery metadata and daily favorites use `album#`, and image bytes use `image#`. Include all partition types in backups. Paired entries and photo changes use DynamoDB transactions. No public image URLs or additional AWS storage services are required.
 

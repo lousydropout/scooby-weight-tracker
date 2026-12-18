@@ -658,3 +658,35 @@ dialog.lightbox {
     font-size: 18px;
   }
 }
+.photo-filters {
+  margin: 4px 0 12px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.photo-filters button {
+  font-size: 14px;
+  padding: 0 10px;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  gap: 5px;
+}
+.photo-filters button[aria-pressed="true"] {
+  background: var(--selected);
+  border-color: var(--mint);
+  color: var(--mint);
+}
+.photo-filters small {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.photo-day,
+.all-grid .album-tile {
+  content-visibility: auto;
+}
+.photo-day {
+  contain-intrinsic-block-size: auto 115px;
+}
+.all-grid .album-tile {
+  aspect-ratio: 1;
+}

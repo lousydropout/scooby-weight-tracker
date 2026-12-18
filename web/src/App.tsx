@@ -13,6 +13,7 @@ import {
   CaretDownIcon,
   CheckCircleIcon,
   GearIcon,
+  DownloadSimpleIcon,
   LockSimpleIcon,
   MinusIcon,
   PencilSimpleIcon,
@@ -178,10 +179,17 @@ function SignIn({ done, banner }: { done: () => void; banner: ReactNode }) {
 }
 
 const Insights = lazy(() => import("./Insights"));
+const ExportProfile = lazy(() => import("./ExportProfile"));
 const Gallery = lazy(() => import("./Gallery"));
 const Presentation = lazy(() => import("./Presentation"));
 const Trend = lazy(() => import("./Trend"));
 type Panel =
+  | {
+      mode: "export";
+      rows: Reading[];
+      images: import("./gallery").PhotoMeta[];
+      title: string;
+    }
   | { mode: "new"; day?: string }
   | { mode: "settings" | "addPet" }
   | { mode: "edit" | "delete"; row: Reading };
@@ -1056,6 +1064,7 @@ function Tracker({
           title={
             {
               settings: "Settings",
+              export: "Export history",
               addPet: "Add pet",
               new: "Log weight",
               edit: "Edit weigh-in",
@@ -1063,7 +1072,17 @@ function Tracker({
             }[panel.mode]
           }
         >
-          {panel.mode === "addPet" ? (
+          {panel.mode === "export" ? (
+            <Suspense fallback={<p role="status">Opening export…</p>}>
+              <ExportProfile
+                profile={profile}
+                rows={panel.rows}
+                images={panel.images}
+                title={panel.title}
+                authFailed={authFailed}
+              />
+            </Suspense>
+          ) : panel.mode === "addPet" ? (
             <AddPet busy={busy} error={error} create={createPet} />
           ) : panel.mode === "settings" ? (
             <>
@@ -1096,6 +1115,14 @@ function Tracker({
                   onClick={() => show({ mode: "addPet" })}
                 >
                   <PawPrintIcon /> Add pet
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    show({ mode: "export", rows: visible, images, title })
+                  }
+                >
+                  <DownloadSimpleIcon /> Export history
                 </button>
                 <button onClick={() => switchBin(true)}>
                   <TrashIcon /> Deleted weigh-ins{" "}

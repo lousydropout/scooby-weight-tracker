@@ -16,15 +16,14 @@ The immediate goal is to make the family’s weight history useful at a glance w
 
 1. **Test on a physical iPhone.** In Safari and the installed app, check one-handed logging, camera access, the keyboard in landscape, large text, VoiceOver, photo swiping and Home Screen upgrades. Confirm names, values and dates stay visible when space is tight.
 2. **Make date ranges easier to follow.** Label the list month and chart range separately. Offer “Use chart dates” when starting a presentation, keeping one year as the default. Give the graph more room before the first photo appears.
-3. **Test larger galleries.** Measure thumbnail loading and scrolling across hundreds of photo dates. Check the header and tabs across desktop views, plus pinch zoom and recovery from interrupted batch edits on iOS.
+3. **Verify on devices.** Check memory use while preparing ZIP parts, interrupted transfers, pinch zoom and desktop headers. Repeat the large gallery test on an iPhone.
 4. **Refine playback.** Offer a start-at-first-photo option and caption visibility. Keep shuffle within each date, preserve favorite priority and respect reduced motion.
 
 See the [December usability audit](docs/pwa-ux-audit-2026-12-18.md) for the 45 original observations and checks for the fixes already released.
 
 ## Data and reliability
 
-- **Exports.** Let a signed-in member export a selected profile’s recorded weights to CSV and download dated photos. Include units, timestamps and a clear profile label. Keep calculated estimates out of recorded history.
-- **Recovery.** Verify automated backups and rehearse a restore into isolated resources. Check paired entries, gallery metadata and image bytes together.
+- **Recovery.** Repeat the isolated DynamoDB recovery drill periodically, checking item keys, paired entries, gallery metadata and image bytes together.
 - **Monitoring.** Review API error rates, latency and AWS spending. Keep weights, notes, pictures and sign-in codes out of diagnostic logs.
 - **Offline entry.** Decide how to protect pending entries on shared devices. Test reconnection, interrupted saves, duplicate requests and sign-out before enabling a persistent queue.
 
@@ -37,5 +36,7 @@ The [Expo prototype](mobile/README.md) is a separate project in this repository.
 - Keep paid builds and Apple submissions separate from local prototype testing. See the [TestFlight preparation notes](mobile/README.md#release-configuration).
 
 ## Recently shipped
+
+- Profile CSV downloads and dated photo ZIPs, gallery filtering and bounded thumbnail caching. The stack enables deletion protection and 35-day point-in-time recovery. An isolated restore passed on December 18, 2026.
 
 - [PWA usability fixes](https://github.com/lousydropout/scooby-weight-tracker/commit/8e7143d) synchronized photos and chart values during rotation and swiping, preserved the presentation slide after a save, protected unsaved drafts, made attachment ownership explicit, and improved undated imports and keyboard chart inspection.

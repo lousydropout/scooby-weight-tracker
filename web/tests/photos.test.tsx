@@ -68,7 +68,7 @@ it("filters by month and paginates the active gallery independently of deleted p
   expect(screen.getAllByRole("button", { name: /Open Mar/ })).toHaveLength(36);
   click("Show more photos");
   expect(await btn(/Open Mar.*photo 37/)).toBeVisible();
-  input("Filter photos by month", "2025-02");
+  input("Filter photos by year or month", "2025-02");
   expect(screen.getByText("No weigh-in")).toBeVisible();
   expect(screen.queryByText(/Mar 1/)).toBeNull();
   await screen.findByAltText("Sunrise");
@@ -280,6 +280,7 @@ it("defers thumbnail downloads until a tile enters the viewport and cleans up th
   notify([{ isIntersecting: true }]);
   await screen.findByAltText("Sunrise");
   expect(preview).toHaveBeenCalledWith("pet-1", "sun", true);
+  click("Compact grid");
   expect(disconnect).toHaveBeenCalled();
 });
 it("shows a placeholder for a broken thumbnail but still lets the user view the full image", async () => {
@@ -515,4 +516,27 @@ it("keeps the failed and unattempted photos selected after an interrupted deleti
   await screen.findByText(/2 unconfirmed/);
   expect(change).toHaveBeenCalledTimes(2);
   expect(screen.getByText("2 selected")).toBeVisible();
+});
+it("combines assigned year, favorite and missing reading filters and reuses thumbnails", async () => {
+  open([
+    image("matching"),
+    { ...image("winter", "2025-02-12"), favorite: true },
+    { ...image("older", "2024-08-17"), favorite: true },
+    image("unmatched", "2025-06-07"),
+  ]);
+  await waitFor(() =>
+    expect(screen.getAllByAltText("Sunrise")).toHaveLength(4),
+  );
+  input("Filter photos by year or month", "2025");
+  click("Without weigh-ins");
+  expect(screen.getAllByRole("button", { name: /^Open / })).toHaveLength(2);
+  click("Favorites");
+  expect(button(/^Open Feb/)).toBeVisible();
+  expect(button("Select")).toBeVisible();
+  input("Filter photos by year or month", "2025-03");
+  click("Clear filters");
+  await waitFor(() =>
+    expect(screen.getAllByAltText("Sunrise")).toHaveLength(4),
+  );
+  expect(preview).toHaveBeenCalledTimes(4);
 });

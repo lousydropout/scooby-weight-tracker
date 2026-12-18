@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { unzipSync, strFromU8 } from "fflate";
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
@@ -1024,4 +1026,109 @@ test("browses the compact gallery, compares two dates, moves and soft-deletes a 
   await tiles(page).first().click();
   await button(page, "Restore photo").click();
   await expect(tiles(page)).toHaveCount(1);
+});
+
+test("downloads a private weight CSV and dated JPEG archive for the current profile", async ({
+  page,
+}) => {
+  await seed(page, "scooby", "30", "2024-05-05T18:00:00Z");
+  await login(page);
+  await button(page, "Log weight").click();
+  await weight(page, "Vincent").fill("151.25");
+  await page.getByLabel("Date and time").fill("2024-05-05T14:00");
+  await page.getByLabel("Choose a photo").setInputFiles(library[0]);
+  await expect(page.getByAltText("Selected weigh-in")).toBeVisible();
+  await button(page, "Save weight").click();
+  await expect(button(page, /151\.25 lb/)).toBeVisible();
+  await button(page, "Settings").click();
+  await button(page, "Export history").click();
+  async function download(name: string, suffix: string) {
+    const pending = page.waitForEvent("download");
+    await page.getByRole("link", { name }).click();
+    const file = await pending;
+    expect(file.suggestedFilename()).toBe("Vincent-" + suffix);
+    return readFileSync(await file.path());
+  }
+  const csv = (await download("Download CSV", "weights.csv")).toString();
+  expect(csv).toContain('"151.25","lb"');
+  expect(csv).not.toContain("Scooby");
+  await button(page, "Prepare photo ZIP").click();
+  const files = unzipSync(await download("Download ZIP", "photos-1.zip"));
+  expect(Object.keys(files)).toHaveLength(2);
+  expect(strFromU8(files["photos.csv"])).toContain("2024-05-05-001.jpg");
+  expect([...files["2024-05-05-001.jpg"].slice(0, 3)]).toEqual([255, 216, 255]);
+});
+
+test.describe("Large gallery fixture", () => {
+  test.use({ serviceWorkers: "block" });
+  test("browses 1,080 photo dates without downloading the library and filters by year", async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+    const dates = Array.from({ length: 1080 }, (_, i) =>
+      new Date(Date.UTC(2025, 11, 31 - i)).toISOString().slice(0, 10),
+    );
+    const images = dates.map((day, i) => ({
+      id: "demo" + i,
+      day,
+      created: day + "T19:00:00Z",
+      captured: "",
+      caption: "Photo " + i,
+      version: 1,
+      favorite: i % 10 === 0,
+      deleted: false,
+    }));
+    const bytes = readFileSync(library[0]).toString("base64");
+    let thumbs = 0;
+    await page.route("**/mock/*?format=history*", async (route) => {
+      const response = await route.fetch();
+      if (response.ok())
+        await route.fulfill({
+          response,
+          json: { ...(await response.json()), images },
+        });
+      else await route.fulfill({ response });
+    });
+    await page.route("**/mock/*?format=gallery-photo*", async (route) => {
+      if (route.request().url().includes("small=1")) thumbs++;
+      await route.fulfill({ json: { photo: bytes } });
+    });
+    await login(page);
+    await button(page, "Photos").click();
+    await expect(page.getByText("1080 photos", { exact: true })).toBeVisible();
+    await button(page, "Compact grid").click();
+    const grid = page.locator(".all-grid .album-tile");
+    await expect(grid).toHaveCount(36);
+    await expect(grid.first().locator("img")).toBeVisible();
+    const first = thumbs;
+    expect(first).toBeLessThan(36);
+    const start = Date.now();
+    for (let n = 36; n < 1080; n += 36) {
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await expect(grid.nth(n)).toBeAttached();
+    }
+    await grid.last().scrollIntoViewIfNeeded();
+    await expect(grid.last().locator("img")).toBeVisible();
+    expect(await grid.locator("img").count()).toBeLessThan(60);
+    console.log(
+      "Gallery 1080: initial requests",
+      first,
+      "scroll ms",
+      Date.now() - start,
+      "thumbnail requests",
+      thumbs,
+    );
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page
+      .getByLabel("Filter photos by year or month")
+      .selectOption("2025");
+    await expect(page.getByText("365 photos", { exact: true })).toBeVisible();
+    await button(page, "Favorites").click();
+    await expect(page.getByText("37 photos", { exact: true })).toBeVisible();
+    await button(page, "Without weigh-ins").click();
+    await expect(grid.first()).toContainText("Dec 31, 25");
+    await button(page, "Settings").click();
+    await button(page, "Export history").click();
+    await expect(page.getByLabel("ZIP part").locator("option")).toHaveCount(11);
+  });
 });

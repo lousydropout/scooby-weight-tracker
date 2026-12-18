@@ -63,6 +63,11 @@ export class ScoobyStack extends Stack {
     new CfnTable(this, "Weights", {
       tableName: "ScoobyTable",
       billingMode: "PAY_PER_REQUEST",
+      deletionProtectionEnabled: true,
+      pointInTimeRecoverySpecification: {
+        pointInTimeRecoveryEnabled: true,
+        recoveryPeriodInDays: 35,
+      },
       attributeDefinitions: [
         { attributeName: "name", attributeType: "S" },
         { attributeName: "datetime", attributeType: "S" },

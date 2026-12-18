@@ -1269,3 +1269,35 @@ dialog:has(.pet-form) {
 .readingLine:has(.entry-age) {
   min-height: 55px;
 }
+.exports {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.exports p {
+  margin: 8px 0;
+}
+.exports h3,
+.exports a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0;
+}
+.exports a {
+  justify-content: center;
+  text-decoration: none;
+}
+.exports select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 10px;
+}
+.exports label {
+  min-width: 0;
+}

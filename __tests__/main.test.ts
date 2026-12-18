@@ -237,6 +237,15 @@ describe("Local synthesis and adoption", () => {
       ],
     });
   });
+  it("protects the live table against deletion and enables 35 days of recovery", () => {
+    expect(resources.Weights.Properties).toMatchObject({
+      DeletionProtectionEnabled: true,
+      PointInTimeRecoverySpecification: {
+        PointInTimeRecoveryEnabled: true,
+        RecoveryPeriodInDays: 35,
+      },
+    });
+  });
   it("sets retention policies for deletion and replacement", () => {
     expect(stack.terminationProtection).toBe(true);
     for (const resource of Object.values(resources)) {

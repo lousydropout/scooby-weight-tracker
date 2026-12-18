@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { render, screen, fireEvent, act } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import * as api from "../src/api";
 import { App } from "../src/App";
 import { button, click, dialog, input } from "./ui";
@@ -21,6 +21,7 @@ vi.mock("../src/api", async (importOriginal) => ({
 }));
 const history = vi.mocked(api.history),
   save = vi.mocked(api.save);
+beforeEach(() => vi.resetAllMocks());
 const blocked = new api.ApiError("Private", 401);
 const offline = new api.ApiError("Offline", 0);
 const heading = (name: string) => screen.findByRole("heading", { name });
@@ -28,6 +29,7 @@ const ready = async (data = page()) => {
   history.mockResolvedValueOnce(data);
   render(<App />);
   await screen.findByLabelText("Choose profile");
+  await act(async () => {}); // Let the profile's window listeners mount before simulating focus.
 };
 async function login() {
   history.mockRejectedValueOnce(blocked);

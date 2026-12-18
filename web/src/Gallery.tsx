@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useEffect, useRef, useState } from "react";
 import {
   CameraIcon,
   SquaresFourIcon,
@@ -24,7 +24,7 @@ import {
   type Prepared,
   type PhotoMeta,
 } from "./gallery";
-import { type Reading, dateOf, formatDay, month } from "./data";
+import { type Reading, dateOf, formatDay } from "./data";
 import { Sheet } from "./Sheet";
 import FindPhotos from "./FindPhotos";
 import PhotoDate, { weighInLabel, type WeighIns } from "./PhotoDate";
@@ -32,6 +32,21 @@ import ImportPhotos, { type Selection } from "./ImportPhotos";
 import { Viewer, ComparePhotos, ordered } from "./PhotoViewer";
 import PhotoBatch from "./PhotoBatch";
 import "./gallery.css";
+import { thumbnailCache } from "./thumbnails";
+const labelMonth = new Intl.DateTimeFormat("en-US", {
+  month: "long",
+  year: "numeric",
+});
+const labelDate = new Intl.DateTimeFormat("en-US", {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+});
+const tileDate = new Intl.DateTimeFormat("en-US", {
+  year: "2-digit",
+  month: "short",
+  day: "numeric",
+});
 
 type Context = {
   profile: string;
@@ -39,52 +54,55 @@ type Context = {
   sync: () => Promise<void>;
   close: () => void;
 };
-function Picture({
+const Picture = memo(function Picture({
   profile,
   image,
-  small = false,
+  thumbnails,
 }: {
   profile: string;
   image: PhotoMeta;
-  small?: boolean;
+  thumbnails?: ReturnType<typeof thumbnailCache>;
 }) {
+  const small = !!thumbnails;
   const el = useRef<HTMLSpanElement>(null);
-  const [src, setSrc] = useState("");
+  const [src, setSrc] = useState<string | null>();
   const [attempt, setAttempt] = useState(0);
-  const [failed, setFailed] = useState(false);
+  const failed = src === null;
   useEffect(() => {
-    let stale = false;
-    setFailed(false);
-    setSrc("");
-    async function fetchPhoto() {
-      try {
-        const data = await api.galleryPhoto(profile, image.id, small);
-        if (!stale) setSrc(jpegUrl(data));
-      } catch {
-        if (!stale) setFailed(true);
-      }
-    }
-    if (!small || !window.IntersectionObserver) {
-      fetchPhoto();
+    setSrc(undefined);
+    if (!thumbnails) {
+      let stale = false;
+      api
+        .galleryPhoto(profile, image.id, false)
+        .then(jpegUrl)
+        .catch(() => null)
+        .then((url) => {
+          if (!stale) setSrc(url);
+        });
       return () => {
         stale = true;
       };
     }
+    if (!window.IntersectionObserver) return thumbnails(image, setSrc);
+    let unsubscribe: (() => void) | undefined;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((x) => x.isIntersecting)) {
-          observer.disconnect();
-          fetchPhoto();
+        if (entries.at(-1)?.isIntersecting) {
+          unsubscribe ??= thumbnails(image, setSrc);
+        } else {
+          unsubscribe?.();
+          unsubscribe = undefined;
+          setSrc(undefined);
         }
       },
-      { rootMargin: "180px" },
+      { rootMargin: "300px" },
     );
     observer.observe(el.current!);
     return () => {
-      stale = true;
       observer.disconnect();
+      unsubscribe?.();
     };
-  }, [profile, image.id, image.version, small, attempt]);
+  }, [profile, image, thumbnails, attempt]);
   return (
     <span ref={el} className={small ? "photo-tile" : "photo-detail"}>
       {src ? (
@@ -108,7 +126,55 @@ function Picture({
       )}
     </span>
   );
-}
+});
+
+const Tile = memo(function Tile({
+  image,
+  i,
+  profile,
+  thumbnails,
+  grid,
+  checked,
+  onPick,
+}: {
+  image: PhotoMeta;
+  i: number;
+  profile: string;
+  thumbnails: ReturnType<typeof thumbnailCache>;
+  grid: boolean;
+  checked?: boolean;
+  onPick: (image: PhotoMeta) => void;
+}) {
+  const label = labelDate.format(dayDate(image.day));
+  const selection = checked !== undefined;
+  return (
+    <button
+      className="album-tile"
+      aria-pressed={checked}
+      aria-label={
+        (selection ? "Select " : "Open ") +
+        label +
+        " photo " +
+        (i + 1) +
+        (image.favorite ? ", favorite" : "") +
+        (image.caption ? ", " + image.caption : "")
+      }
+      onClick={() => onPick(image)}
+    >
+      <Picture image={image} profile={profile} thumbnails={thumbnails} />
+      {grid && (
+        <span className="tile-date">{tileDate.format(dayDate(image.day))}</span>
+      )}
+      {selection && (
+        <CheckCircleIcon
+          className="tile-check"
+          size={26}
+          weight={checked ? "fill" : "regular"}
+        />
+      )}
+    </button>
+  );
+});
 
 function EditPhoto({
   history,
@@ -342,19 +408,51 @@ export default function Gallery({
   const library = useRef<HTMLInputElement>(null),
     camera = useRef<HTMLInputElement>(null);
   const chosen = useRef("");
-  const albums = byDay(images, trash);
-  const dates = [...albums.keys()].sort().reverse();
-  const months = [...new Set(dates.map((d) => d.slice(0, 7)))];
-  const counts = new Map<string, number>();
-  for (const row of rows) {
-    const date = dayOf(dateOf(row));
-    counts.set(date, (counts.get(date) ?? 0) + 1);
-  }
-  const history = { counts, dates: [...counts.keys()].sort() };
-  const filtered = dates
-    .filter((d) => d.startsWith(filter))
-    .flatMap((day) => albums.get(day)!);
-  const selected = filtered.filter((i) => selection?.has(i.id));
+  const thumbnails = useMemo(() => thumbnailCache(profile), [profile]);
+  const [favorites, setFavorites] = useState(false);
+  const [unmatched, setUnmatched] = useState(false);
+  const albums = useMemo(() => byDay(images, trash), [images, trash]);
+  const dates = useMemo(() => [...albums.keys()].sort().reverse(), [albums]);
+  const months = useMemo(
+    () => [...new Set(dates.map((d) => d.slice(0, 7)))],
+    [dates],
+  );
+  const years = useMemo(
+    () => [...new Set(months.map((m) => m.slice(0, 4)))],
+    [months],
+  );
+  const history = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      if (row.deleted) continue;
+      const date = dayOf(dateOf(row));
+      counts.set(date, (counts.get(date) ?? 0) + 1);
+    }
+    return { counts, dates: [...counts.keys()].sort() };
+  }, [rows]);
+  const { counts } = history;
+  const filtered = useMemo(
+    () =>
+      dates
+        .filter((d) => d.startsWith(filter) && (!unmatched || !counts.has(d)))
+        .flatMap((d) => albums.get(d)!)
+        .filter((i) => !favorites || i.favorite),
+    [dates, filter, unmatched, counts, albums, favorites],
+  );
+  const selected = selection ? filtered.filter((i) => selection.has(i.id)) : [];
+  const more = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!more.current || !window.IntersectionObserver) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting))
+          setLimit((v) => (v === limit ? v + 36 : v));
+      },
+      { rootMargin: "480px" },
+    );
+    observer.observe(more.current);
+    return () => observer.disconnect();
+  }, [limit, filtered]);
   function compare() {
     const sorted = ordered(filtered);
     setComparison(
@@ -365,58 +463,39 @@ export default function Gallery({
     setNotice("");
     setSelection(selection ? undefined : new Set());
   }
+  const toggle = useCallback((image: PhotoMeta) => {
+    setSelection((current) => {
+      if (!current) return current;
+      const next = new Set(current);
+      if (!next.delete(image.id)) next.add(image.id);
+      return next;
+    });
+  }, []);
   function tile(image: PhotoMeta, i: number) {
-    const label = formatDay(dayDate(image.day));
-    const checked = selection?.has(image.id);
     return (
-      <button
-        className="album-tile"
+      <Tile
         key={image.id}
-        aria-pressed={checked}
-        aria-label={
-          (selection ? "Select " : "Open ") +
-          label +
-          " photo " +
-          (i + 1) +
-          (image.favorite ? ", favorite" : "") +
-          (image.caption ? ", " + image.caption : "")
-        }
-        onClick={() => {
-          if (selection) {
-            const next = new Set(selection);
-            if (checked) next.delete(image.id);
-            else next.add(image.id);
-            setSelection(next);
-          } else if (trash) setDetail(image);
-          else setViewer(image);
-        }}
-      >
-        <Picture image={image} profile={profile} small />
-        {grid && !trash && (
-          <span className="tile-date">
-            {dayDate(image.day).toLocaleDateString("en-US", {
-              month: "short",
-              day: "numeric",
-              year: "2-digit",
-            })}
-          </span>
-        )}
-        {selection && (
-          <CheckCircleIcon
-            className="tile-check"
-            size={26}
-            weight={checked ? "fill" : "regular"}
-          />
-        )}
-      </button>
+        image={image}
+        i={i}
+        profile={profile}
+        thumbnails={thumbnails}
+        grid={grid && !trash}
+        checked={selection?.has(image.id)}
+        onPick={selection ? toggle : trash ? setDetail : setViewer}
+      />
     );
   }
-  const visible = byDay(filtered.slice(0, limit), trash);
+  const visible = useMemo(
+    () => byDay(filtered.slice(0, limit), trash),
+    [filtered, limit, trash],
+  );
   const deleted = images.filter((i) => i.deleted).length;
   function reset() {
     setSelection(undefined);
     setNotice("");
     setFilter("");
+    setFavorites(false);
+    setUnmatched(false);
     setLimit(36);
   }
   async function sync() {
@@ -458,7 +537,7 @@ export default function Gallery({
               </button>
             ) : (
               <select
-                aria-label="Filter photos by month"
+                aria-label="Filter photos by year or month"
                 value={filter}
                 onChange={(e) => {
                   setNotice("");
@@ -466,12 +545,21 @@ export default function Gallery({
                   setFilter(e.target.value);
                 }}
               >
-                <option value="">All months</option>
-                {months.map((m) => (
-                  <option key={m} value={m}>
-                    {month(dayDate(m + "-01"))}
-                  </option>
-                ))}
+                <option value="">All dates</option>
+                <optgroup label="Years">
+                  {years.map((year) => (
+                    <option key={year} value={year}>
+                      {year}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Months">
+                  {months.map((m) => (
+                    <option key={m} value={m}>
+                      {labelMonth.format(dayDate(m + "-01"))}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             )}
             {!trash && (dates.length > 0 || rows.length > 0) && (
@@ -481,6 +569,33 @@ export default function Gallery({
               </button>
             )}
           </div>
+          {!trash && dates.length > 0 && (
+            <div className="photo-filters row">
+              <button
+                aria-pressed={favorites}
+                onClick={() => {
+                  setFavorites(!favorites);
+                  setLimit(36);
+                  setNotice("");
+                }}
+              >
+                <StarIcon weight={favorites ? "fill" : "regular"} /> Favorites
+              </button>
+              <button
+                aria-pressed={unmatched}
+                onClick={() => {
+                  setUnmatched(!unmatched);
+                  setLimit(36);
+                  setNotice("");
+                }}
+              >
+                Without weigh-ins
+              </button>
+              <small aria-live="polite">
+                {filtered.length} {filtered.length === 1 ? "photo" : "photos"}
+              </small>
+            </div>
+          )}
           {!trash && filtered.length > 0 && (
             <div className="album-mode row">
               <button
@@ -534,10 +649,15 @@ export default function Gallery({
           <h2>
             {trash
               ? "No deleted photos"
-              : filter
+              : filter || favorites || unmatched
                 ? "No photos here yet"
                 : title + "’s photos"}
           </h2>
+          {!trash && (favorites || unmatched || filter) && (
+            <button className="link" onClick={reset}>
+              Clear filters
+            </button>
+          )}
           <p>
             {trash
               ? "Restored photos return to their original dates."
@@ -552,7 +672,7 @@ export default function Gallery({
       ) : (
         [...visible].map(([day, group]) => {
           const n = counts.get(day) ?? 0;
-          const label = formatDay(dayDate(day));
+          const label = labelDate.format(dayDate(day));
           return (
             <div
               key={day}
@@ -581,7 +701,11 @@ export default function Gallery({
         })
       )}
       {filtered.length > limit && (
-        <button className="link more" onClick={() => setLimit((v) => v + 36)}>
+        <button
+          ref={more}
+          className="link more"
+          onClick={() => setLimit((v) => v + 36)}
+        >
           Show more photos
         </button>
       )}

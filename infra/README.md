@@ -54,6 +54,17 @@ Stop if the two functions disagree. The last two values use `NoEcho`. Keep all v
 4. After deployment verify the table identity, record counts, Lambda code hashes, TLS, DNS, authenticated read access and anonymous 401s on both data routes. Only the session endpoint should be public. Verify credentialed CORS and the throttles on `POST /auth/session`.
 5. If a release fails, check rollback status and resource ownership before taking further action. Recover from a known working private release. Preserve newer readings. Never destroy this stack as a recovery step.
 
+## Recovery checks
+
+The CDK table enables deletion protection and [DynamoDB point-in-time recovery](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/PointInTimeRecovery_Howitworks.html) for 35 days. The window grows from the time recovery was enabled. Check the actual earliest and latest restorable times in the personal account in us-west-2. Recovery incurs ongoing storage charges. Stack termination protection and retention policies remain in place.
+
+1. Verify the live table ARN and ID against the stack. Keep a private reference snapshot outside the repository. Use consistent, paginated reads and account for writes during the scan.
+2. Restore a suitable point to a uniquely named, isolated on-demand table. Record the source ARN and temporary table ID from the restore response. Keep the production handlers on the original table.
+3. Wait for the new table to become active. Check its ARN and ID against the restore response. Compare all keys and attribute values, including binary photos, and investigate differences relative to the chosen restore time.
+4. For a drill, remove only the verified temporary table and confirm it is gone. Recheck the production table ID and both protections. For actual recovery, preserve all evidence and reconcile later writes before planning any cutover.
+
+The December 18, 2026 drill verified every item, including binary data, against the pre-update snapshot. The temporary table was removed.
+
 ## Adoption record
 
 The import used an [import-only CloudFormation change set](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/resource-import-new-stack.html), the existing CDK bootstrap bucket and a verified copy of the existing Lambda ZIP. CloudFormation added ownership tags. Lambda revision IDs changed during import, but code hashes and environment values matched. The table contents were compared before and after import. The existing IAM role, certificates, DNS, Cognito and PWA were left in place. See the [original one-time adoption guide](https://github.com/lousydropout/scooby-weight-tracker/blob/3a6d432/infra/README.md) for the procedure and Terraform state precautions.
