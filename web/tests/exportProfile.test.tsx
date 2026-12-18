@@ -6,7 +6,11 @@ import * as api from "../src/api";
 import { image, reading, page } from "./fixtures";
 import { click, input } from "./ui";
 
-vi.mock("../src/api", () => ({ galleryPhoto: vi.fn(), history: vi.fn() }));
+vi.mock("../src/api", () => ({
+  originalFile: vi.fn(),
+  galleryPhoto: vi.fn(),
+  history: vi.fn(),
+}));
 const get = vi.mocked(api.galleryPhoto);
 const revoke = vi.fn();
 const authFailed = vi.fn(() => false);
@@ -68,4 +72,35 @@ it("can cancel, retry an interrupted part, and route expired sessions to sign-in
   await waitFor(() => expect(authFailed).toHaveBeenCalledTimes(2));
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.queryByRole("link", { name: "Download ZIP" })).toBeNull();
+});
+
+it("shows the GPS warning and only downloads verified originals until the format changes", async () => {
+  const first = {
+    ...image(),
+    original: { filename: "family.jpg", size: 3, sha256: "abc" },
+  };
+  const images = [first, image("copy")];
+  vi.mocked(api.history).mockResolvedValue({ ...page(), images });
+  vi.mocked(api.originalFile).mockResolvedValue(new Blob(["abc"]));
+  render(() => (
+    <ExportProfile
+      rows={[]}
+      images={images}
+      title="Scooby"
+      profile="scooby"
+      authFailed={authFailed}
+    />
+  ));
+  input("Photo files", "original");
+  expect(screen.getByText(/GPS location/)).toBeVisible();
+  click("Prepare photo ZIP");
+  expect(screen.getByLabelText("Photo files")).toBeDisabled();
+  const link = await screen.findByRole("link", { name: "Download ZIP" });
+  expect(link).toHaveAttribute("download", "Scooby-originals-1.zip");
+  expect(api.originalFile).toHaveBeenCalledOnce();
+  expect(get).not.toHaveBeenCalled();
+  input("Photo files", "jpeg");
+  expect(screen.queryByText(/GPS location/)).toBeNull();
+  expect(link).not.toBeInTheDocument();
+  expect(revoke).toHaveBeenCalledWith("blob:private");
 });

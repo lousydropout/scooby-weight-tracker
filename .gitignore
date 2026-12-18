@@ -31,3 +31,4 @@ mobile/*.ipa
 mobile/*.p8
 mobile/*.p12
 mobile/*.mobileprovision
+web/.e2e-react/

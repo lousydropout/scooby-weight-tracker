@@ -18,7 +18,7 @@ export default defineConfig({
       provider: "v8",
       include: ["src/**/*.{ts,tsx}", "public/service-worker.js"],
       reporter: ["text", "json-summary", "html", "lcov"],
-      thresholds: { lines: 80, branches: 80, functions: 80, statements: 80 },
+      thresholds: { lines: 90, branches: 90, functions: 90, statements: 90 },
     },
   },
 });

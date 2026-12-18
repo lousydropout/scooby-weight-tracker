@@ -220,6 +220,7 @@ Tap **Add to Home Screen** on the sign-in page or dashboard for the [iOS install
 
 ## Architecture
 
+- [The Solid entry point](web/src/main.tsx) mounts the PWA. [The actor adapter](web/src/reactive.ts) subscribes before starting each XState actor, exposes its snapshots through a signal and stops the actor when its Solid owner is disposed. Drafts live in their editor until submission. Switching profiles disposes the previous tracker. [The photo loader](web/src/usePictures.ts) scopes requests to a profile, photo version and size, ignores late results and prefetches adjacent pictures after the visible image loads.
 - The Solid 2 PWA in `web/` uses Vite. [XState 5 machines](web/src/flows) coordinate sign-in, profile switching and refreshes, weigh-in changes and undo, exercise recording, push settings, photo search and gallery changes, presentation playback, and video, ZIP and PDF preparation. Solid renders each state and holds editable form fields. The machines run in the browser and their snapshots are never persisted. The service worker caches the app shell and static assets. The app keeps readings and the short-lived access token in memory. A connection is required to open history or save.
 - The dedicated Cognito pool permits only administrator-created accounts. `POST /auth/session` handles email codes, refresh and logout. Sessions last up to 60 days, with refresh-token rotation in a Secure, HttpOnly, SameSite=Strict cookie on the API host. Access tokens expire after 15 minutes.
 - API Gateway checks the Cognito JWT and scope on both weight routes. Both Python 3.13 handlers also check issuer, app client, token type and a list of allowed Cognito subjects. Keep that list in both Lambdas. Never include members or credentials in the frontend.
@@ -244,7 +245,7 @@ GitHub Actions runs five jobs on pushes and pull requests. Complete [local setup
 
 - Lambda tests use Moto and a simulated Cognito client. Both line and branch coverage must reach 90% across `src/`.
 - Vitest checks the AWS CDK v2 stack, including the staged Python files, API authorization, table keys, regional domain, certificate reference and retention policies. CI also synthesizes the stack and checks all three Bun projects for high or critical dependency advisories.
-- Vitest and DOM Testing Library cover the PWA and service worker. Line, statement, branch and function coverage must each reach 80% overall. From `web/`, run `bunx --no-install vitest run tests/flows.test.ts tests/workflowPaths.test.ts tests/workflowRaces.test.ts` to check the workflows. [Path tests](web/tests/workflowPaths.test.ts) use `xstate/graph` to generate paths for a bounded set of events. [Transition tests](web/tests/flows.test.ts) and [race tests](web/tests/workflowRaces.test.ts) use simulated clocks and controlled promises to exercise timeouts, cancellation, retries and late responses.
+- Vitest and DOM Testing Library cover the PWA and service worker. Line, statement, branch and function coverage must each reach 90% overall. From `web/`, run `bunx --no-install vitest run tests/flows.test.ts tests/workflowPaths.test.ts tests/workflowRaces.test.ts` to check the workflows. [Path tests](web/tests/workflowPaths.test.ts) use `xstate/graph` to generate paths for a bounded set of events. [Transition tests](web/tests/flows.test.ts) and [race tests](web/tests/workflowRaces.test.ts) use simulated clocks and controlled promises to exercise timeouts, cancellation, retries and late responses.
 - Playwright exercises the production build configuration with a local API in desktop Chromium and mobile WebKit. The server on `127.0.0.1:4281` uses the Python handlers with a fresh in-memory DynamoDB table per test. Login uses a fake code. Tests never send email or write to the live tracker.
 - The [mobile checks](mobile/README.md#local-development) run Bun unit tests and a Lambda integration test. CI also exports the iOS bundle with a placeholder client ID and checks that local test settings are absent.
 
@@ -266,6 +267,8 @@ bun run test
 bun run synth
 ```
 
+The browser suite builds the last React release from Git commit `c451233` in a temporary directory with its own frozen Bun lockfile. A shallow checkout needs that commit in its history. The upgrade test changes which build the loopback server serves at the same origin, waits for the new service worker, and checks the session, theme, reading and cache contents. The deployed bundle contains only the Solid app.
+
 Keep the virtual environment active for the browser tests. Install the browser binaries on first use and after Playwright upgrades. On Linux, add `--with-deps` to the install command if system libraries are missing.
 
 ```sh
@@ -278,6 +281,10 @@ bun run build
 bunx --no-install playwright install chromium webkit
 bun run test:e2e
 ```
+
+The WebKit dashboard screenshots cover light and dark themes at 390 × 844 and 844 × 390 CSS pixels. To review an intentional layout change on Linux, run `bun run test:e2e --project=webkit-mobile -g "dashboard screenshots" --update-snapshots=changed` from `web/`. Inspect each changed PNG before committing. The fixture uses fixed dates, the app icon and synthetic weights. CI never updates the baselines.
+
+The 1,080-photo gallery check scrolls to the last tile within 30 seconds, verifies that appending pages preserves the first tile, and checks that the grid avoids full-size downloads and limits mounted images. This budget detects large regressions on CI runners. It does not predict a physical iPhone’s frame rate.
 
 Backend coverage is in `coverage/python.json`. Open `web/coverage/index.html` for frontend coverage. Playwright keeps failed traces in `web/test-results/`. The browser test build goes to `web/.e2e-dist/` so it stays separate from the release in `web/dist/`.
 

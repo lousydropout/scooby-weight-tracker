@@ -1112,6 +1112,7 @@ test.describe("Large gallery fixture", () => {
     }));
     const bytes = readFileSync(library[0]).toString("base64");
     let thumbs = 0;
+    let fullImages = 0;
     await page.route("**/mock/*?format=history*", async (route) => {
       const response = await route.fetch();
       if (response.ok())
@@ -1123,6 +1124,7 @@ test.describe("Large gallery fixture", () => {
     });
     await page.route("**/mock/*?format=gallery-photo*", async (route) => {
       if (route.request().url().includes("small=1")) thumbs++;
+      else fullImages++;
       await route.fulfill({ json: { photo: bytes } });
     });
     await login(page);
@@ -1132,6 +1134,7 @@ test.describe("Large gallery fixture", () => {
     const grid = page.locator(".all-grid .album-tile");
     await expect(grid).toHaveCount(36);
     await expect(grid.first().locator("img")).toBeVisible();
+    const firstTile = await grid.first().elementHandle();
     const first = thumbs;
     expect(first).toBeLessThan(36);
     const start = Date.now();
@@ -1142,11 +1145,17 @@ test.describe("Large gallery fixture", () => {
     await grid.last().scrollIntoViewIfNeeded();
     await expect(grid.last().locator("img")).toBeVisible();
     expect(await grid.locator("img").count()).toBeLessThan(60);
+    // Appending pages must preserve existing DOM nodes and defer offscreen work.
+    const elapsed = Date.now() - start;
+    expect(await firstTile?.evaluate((el) => el.isConnected)).toBe(true);
+    expect(fullImages).toBe(0);
+    expect(thumbs).toBeLessThan(1080);
+    expect(elapsed).toBeLessThan(30000);
     console.log(
       "Gallery 1080: initial requests",
       first,
       "scroll ms",
-      Date.now() - start,
+      elapsed,
       "thumbnail requests",
       thumbs,
     );
@@ -1736,4 +1745,130 @@ test("recent photos show the newest four with the latest on the right", async ({
   expect(xs.every((x, i) => !i || x > xs[i - 1])).toBe(true);
   await recent.last().click();
   await expect(sheet(page)).toContainText("Latest");
+});
+
+test("upgrades an installed React shell to Solid without losing the session or caching family data", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await context.addCookies([
+    { name: "scooby-test-react", value: "1", url: baseURL! },
+  ]);
+  await seed(page, "scooby", "34.5", "2025-04-01T19:30:00Z");
+  await login(page, "Scooby");
+  await button(page, "Settings").click();
+  await page.locator(".mode-switch label").filter({ hasText: "Dark" }).click();
+  await button(page, "Close").click();
+  await expect(page.locator(".readingLine")).toContainText("34.5 lb");
+  const script = () =>
+    page.locator('script[type="module"][src]').getAttribute("src");
+  const oldScript = await script();
+  const shellCaches = () =>
+    page.evaluate(async () =>
+      (await caches.keys()).filter((k) => k.startsWith("scooby-shell-")),
+    );
+  await expect.poll(shellCaches).toEqual(["scooby-shell-v8"]);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await context.clearCookies({ name: "scooby-test-react" });
+  await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    const activated = new Promise<void>((resolve) =>
+      navigator.serviceWorker.addEventListener(
+        "controllerchange",
+        () => resolve(),
+        { once: true },
+      ),
+    );
+    await registration.update();
+    await activated;
+  });
+  await expect.poll(shellCaches).toEqual(["scooby-shell-v9"]);
+  await page.reload();
+  await expect(page.locator(".readingLine")).toContainText("34.5 lb");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  const newScript = await script();
+  expect(newScript).toBeTruthy();
+  expect(newScript).not.toEqual(oldScript);
+  const paths = await page.evaluate(async () => {
+    const paths: string[] = [];
+    for (const key of await caches.keys())
+      for (const request of await (await caches.open(key)).keys())
+        paths.push(new URL(request.url).pathname);
+    return paths;
+  });
+  expect(paths).toContain(newScript);
+  expect(paths).not.toContain(oldScript);
+  expect(paths.some((path) => path.startsWith("/mock"))).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test.describe("iPhone dashboard screenshots", () => {
+  test.skip(
+    ({ browserName }) => browserName !== "webkit",
+    "WebKit iPhone 13 baselines",
+  );
+  test.use({ reducedMotion: "reduce" });
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(colorScheme, async ({ page }) => {
+      await page.emulateMedia({ colorScheme });
+      await page.clock.setFixedTime(new Date("2025-06-06T20:00:00Z"));
+      await page.addInitScript(() =>
+        localStorage.setItem("scooby.iosInstallDismissed", "1"),
+      );
+      for (const [day, weight] of [
+        ["01", "32.2"],
+        ["02", "33.8"],
+        ["04", "33.1"],
+        ["05", "34.4"],
+      ]) {
+        await seed(page, "scooby", weight, "2025-06-" + day + "T18:30:00Z");
+      }
+      await page.goto("/");
+      const jpeg = await page.evaluate(async () => {
+        const icon = new Image();
+        icon.src = "/icons/icon-192x192.png";
+        await icon.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 192;
+        canvas.getContext("2d")!.drawImage(icon, 0, 0);
+        return canvas.toDataURL("image/jpeg", 0.72).split(",")[1];
+      });
+      const response = await page.request.post("/mock/scooby", {
+        headers: { Authorization: "Bearer test-access" },
+        data: {
+          action: "addPhoto",
+          requestId: randomUUID(),
+          day: "2025-06-04",
+          caption: "Trail",
+          captured: "2025-06-04T18:30:00Z",
+          jpeg,
+          thumb: jpeg,
+        },
+      });
+      expect(response.ok(), await response.text()).toBe(true);
+      await login(page, "Scooby");
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-theme",
+        colorScheme,
+      );
+      await expect(page.locator(".readingLine")).toHaveCount(4);
+      await expect(page.locator(".plot polyline")).toBeAttached();
+      await page.evaluate(() => document.fonts.ready);
+      for (const [orientation, width, height] of [
+        ["portrait", 390, 844],
+        ["landscape", 844, 390],
+      ] as const) {
+        await page.setViewportSize({ width, height });
+        if (orientation === "landscape")
+          await expect(page.locator(".carousel-frame img")).toBeVisible();
+        await expect(page).toHaveScreenshot(
+          colorScheme + "-" + orientation + ".png",
+          { scale: "css", animations: "disabled", maxDiffPixelRatio: 0.012 },
+        );
+      }
+    });
+  }
 });

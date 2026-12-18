@@ -42,6 +42,8 @@ The [Expo prototype](mobile/README.md) is a separate project in this repository.
 
 ## Recently shipped
 
+- The PWA runs on Solid 2 and XState 5. The Expo prototype remains separate. The browser suite checks the React upgrade, iPhone dashboard snapshots in both themes and orientations, and gallery performance with 1,080 photos. The web suite enforces 90% overall coverage for lines, statements, functions and branches.
+
 - Presentation date shortcuts, age and weight changes, caption controls, Year in Review and on-device video export.
 
 - Profile CSV downloads and dated photo ZIPs, gallery filtering and bounded thumbnail caching. The stack enables deletion protection and 35-day point-in-time recovery. An isolated restore passed on December 18, 2026.

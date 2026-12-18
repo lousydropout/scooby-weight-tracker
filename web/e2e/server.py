@@ -7,6 +7,7 @@ import os
 import sys
 from contextlib import suppress
 from functools import partial
+from http.cookies import SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
@@ -165,6 +166,15 @@ class Site(SimpleHTTPRequestHandler):
             return self.respond(200)
         if self.path.startswith("/mock/"):
             return self.api()
+        # Match the same origin an installed PWA sees, including worker requests.
+        if self.server.legacy:
+            # Both builds can have identical or reversed mtimes. A 304 here
+            # would serve the previous HTML even after switching releases.
+            if self.path in ("/", "/index.html", "/service-worker.js"):
+                del self.headers["If-Modified-Since"]
+            cookies = SimpleCookie(self.headers.get("Cookie", ""))
+            old = cookies.get("scooby-test-react")
+            self.directory = str(legacy if old and old.value == "1" else dist)
         return super().do_GET()
 
     def log_message(self, *args):
@@ -195,9 +205,14 @@ if __name__ == "__main__":
         access._idp = FakeCognito()
         reset()
         dist = ROOT / ".e2e-dist"
-        scripts = b"".join(p.read_bytes() for p in (dist / "assets").glob("*.js"))
-        if b"/mock" not in scripts or b"weights-api.doingcloudstuff.com" in scripts:
-            raise RuntimeError("Refusing to serve a build connected to the live API.")
-        ThreadingHTTPServer(
+        legacy = ROOT / ".e2e-react"
+        serve_legacy = "--upgrade" in sys.argv
+        for build in [dist, legacy] if serve_legacy else [dist]:
+            scripts = b"".join(p.read_bytes() for p in (build / "assets").glob("*.js"))
+            if b"/mock" not in scripts or b"weights-api.doingcloudstuff.com" in scripts:
+                raise RuntimeError("Refusing to serve a build connected to the live API.")
+        server = ThreadingHTTPServer(
             (HOST, PORT), partial(Site, directory=str(dist))
-        ).serve_forever()
+        )
+        server.legacy = serve_legacy
+        server.serve_forever()

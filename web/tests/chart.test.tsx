@@ -441,3 +441,21 @@ it.each(["chronological", "shuffle"])(
     expect(screen.getByText("2 / 5")).toBeVisible();
   },
 );
+
+it("changes presentation captions, bounds the end date and jumps to the first photo", async () => {
+  vi.spyOn(api, "galleryPhoto").mockResolvedValue("YWJj");
+  show([image("first-shot", "2025-04-01")]);
+  click("Presentation options");
+  click(/Show captions/);
+  expect(button(/Show captions/)).toHaveAttribute("aria-pressed", "false");
+  input(/Through date/, "2025-04-02");
+  click("Done");
+  expect(screen.getByText("1 / 2")).toBeVisible();
+  click("Presentation options");
+  click(/Start at first photo/);
+  expect(screen.getByLabelText("Start date")).toHaveValue("2025-04-01");
+  click("Presentation options");
+  click("Past year");
+  expect(screen.getByLabelText(/Through date/)).toHaveValue("");
+  click("Done");
+});
