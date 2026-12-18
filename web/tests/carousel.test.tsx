@@ -64,6 +64,48 @@ it("places favorites first, respects reduced motion and wraps across all dates",
   await screen.findByAltText("Snow");
   expect(screen.queryByRole("button")).toBeNull();
 });
+it("steps by assigned day in both directions even when upload and capture order disagree", async () => {
+  landscape(true);
+  const images = [
+    {
+      ...image("b", "2025-01-02"),
+      created: "2025-04-01T10:00:00Z",
+      captured: "",
+      caption: "Middle",
+    },
+    {
+      ...image("c", "2025-01-03"),
+      created: "2025-04-02T10:00:00Z",
+      captured: "2024-11-01T10:00:00Z",
+      caption: "Latest",
+    },
+    {
+      ...image("a", "2024-12-31"),
+      created: "2025-04-03T10:00:00Z",
+      captured: "2025-02-01T10:00:00Z",
+      caption: "Earliest",
+    },
+  ];
+  const onBrowse = vi.fn();
+  render(
+    <PhotoCarousel
+      photos={{ profile: "pet-1", images }}
+      rows={[]}
+      onBrowse={onBrowse}
+    />,
+  );
+  await screen.findByAltText("Latest");
+  for (const [direction, photo] of [
+    ["Previous", images[0]],
+    ["Previous", images[2]],
+    ["Next", images[0]],
+    ["Next", images[1]],
+  ] as const) {
+    click(direction + " photo");
+    await screen.findByAltText(photo.caption);
+    expect(onBrowse).toHaveBeenLastCalledWith(photo);
+  }
+});
 it("rotates every eight seconds while visible and stops after pause or manual navigation", async () => {
   landscape();
   vi.useFakeTimers();

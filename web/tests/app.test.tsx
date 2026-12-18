@@ -341,7 +341,7 @@ it("reveals an older photo's reading without scrolling away and restores the tre
   input("Filter history by month", "2020-03");
   expect(screen.queryByRole("button", { name: /12.0 lb/ })).toBeNull();
   expect(screen.getByLabelText("Trend range")).toHaveValue("6");
-  click("Next photo");
+  click("Previous photo");
   await screen.findByAltText("Older");
   expect(button(/12.0 lb/)).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByLabelText("Filter history by month")).toHaveValue("");

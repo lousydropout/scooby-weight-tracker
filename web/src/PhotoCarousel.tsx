@@ -54,7 +54,6 @@ export function PhotoCarousel({
     return [...groups.keys()]
       .filter((d) => (!start || d >= start) && (!end || d <= end))
       .sort()
-      .reverse()
       .flatMap((day) => groups.get(day)!);
   }, [wide, rows, images, start, end]);
   if (!list.length) return null;
@@ -77,7 +76,11 @@ function Slides({
   onBrowse,
   onDisplay,
 }: Navigation & { profile: string; list: Picture[] }) {
-  const [position, setPosition] = useState(0);
+  // Follow the graph from left to right, but open on the newest day's
+  // first photo so a favorite still gets priority.
+  const [position, setPosition] = useState(() =>
+    list.findIndex((p) => p.day === list[list.length - 1].day),
+  );
   const [rotate, setPlaying] = useState(
     () => !matchMedia("(prefers-reduced-motion: reduce)").matches,
   );

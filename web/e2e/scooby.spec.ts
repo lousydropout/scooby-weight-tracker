@@ -582,7 +582,7 @@ test("checks a chosen folder including subfolders without uploading", async ({
   await expect(tiles(page)).toHaveCount(0);
 });
 
-test("photo arrows select the matching weigh-in on history and the full-screen graph", async ({
+test("photo arrows follow edited gallery dates on history and the full-screen graph", async ({
   page,
 }) => {
   await seed(page, "vincent", "140", "2024-05-01T15:00:00Z");
@@ -593,16 +593,25 @@ test("photo arrows select the matching weigh-in on history and the full-screen g
   await page
     .getByLabel("Choose photos")
     .setInputFiles([library[0], library[1], library[0]]);
-  for (const [i, d] of [1, 2, 5].entries()) {
+  for (const [i, d] of [5, 7, 1].entries()) {
     await button(page, new RegExp("^Gallery date " + (i + 1) + ",")).click();
     await button(page, new RegExp("^May " + d + ", 2024,")).click();
   }
   await button(page, "Upload 3 photos").click();
   await expect(tiles(page)).toHaveCount(3);
+  await button(page, /^Open May 7, 2024 photo/).click();
+  await button(page, /^Gallery date,/).click();
+  await button(page, /^May 2, 2024,/).click();
+  await button(page, "Save changes").click();
+  await expect(heading(page, "May 2, 2024")).toBeVisible();
   await page.setViewportSize({ width: 844, height: 390 });
   await button(page, "History").click();
-  await button(page, "Previous photo").click();
   const summary = page.locator(".summary .current");
+  const panel = page.getByRole("complementary", { name: "Weight photos" });
+  await expect(panel).toContainText("May 5, 2024");
+  await button(page, "Previous photo").click();
+  await expect(summary).toContainText("May 2, 2024");
+  await button(page, "Previous photo").click();
   await expect(summary).toContainText("141.0 lb");
   await expect(summary).toContainText("May 1, 2024");
   await expect(page.locator(".readingLine[aria-expanded=true]")).toContainText(
@@ -614,8 +623,6 @@ test("photo arrows select the matching weigh-in on history and the full-screen g
   const chart = sheet(page);
   await expect(chart.locator(".graph-reading")).toContainText("141.0 lb");
   await expect(chart.getByRole("complementary")).toContainText("May 1, 2024");
-  await chart.getByRole("button", { name: "Next photo" }).click();
-  await expect(chart.locator(".graph-reading")).toContainText("143.0 lb");
   await chart.getByRole("button", { name: "Next photo" }).click();
   await expect(chart.getByRole("complementary")).toContainText(
     "Photo · May 2, 2024",
@@ -629,19 +636,19 @@ test("photo arrows select the matching weigh-in on history and the full-screen g
   await expect(page.getByLabel("Date and time")).toHaveValue(/^2024-05-02T/);
   await expect(weight(page, "Vincent")).toHaveValue("");
   await button(page, "Close").click();
-  await chart.getByRole("button", { name: "Previous photo" }).click();
+  await chart.getByRole("button", { name: "Next photo" }).click();
   await expect(chart.locator(".graph-reading")).toContainText("143.0 lb");
+  await chart.getByRole("button", { name: "Previous photo" }).click();
+  await expect(chart.locator(".graph-reading")).toContainText("May 2, 2024");
   await expect(chart.locator(".graph-focus")).toBeVisible();
   await button(page, "Close full screen").click();
-  await button(page, "Previous photo").click();
+  await button(page, "Next photo").click();
   await expect(summary).toContainText("Estimated");
   await expect(summary).toContainText("≈141.5 lb");
   await expect(summary).toContainText("May 2, 2024");
-  await expect(
-    page.getByRole("complementary", { name: "Weight photos" }),
-  ).toContainText("Photo · May 2, 2024");
+  await expect(panel).toContainText("Photo · May 2, 2024");
   await expect(page.locator(".photo-point")).toBeVisible();
-  await button(page, "Next photo").click();
+  await button(page, "Previous photo").click();
   await expect(summary).toContainText("141.0 lb");
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(summary).toContainText("143.0 lb");

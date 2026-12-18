@@ -232,7 +232,7 @@ it("can browse beyond a tapped point, zoom, and edit the photo's matching readin
   fireEvent.pointerDown(area, tap);
   fireEvent.pointerUp(area, tap);
   await screen.findByAltText("mid");
-  click("Next photo");
+  click("Previous photo");
   await screen.findByAltText("first");
   expect(button(/12.2 lb/)).toBeVisible();
   click("Zoom in");
@@ -263,13 +263,13 @@ it("marks a Nov 20 estimate with one decimal inside a zoom window ending before 
   input("Through", "2026-11-21");
   const caption = () => screen.getByRole("complementary");
   await screen.findByRole("complementary");
-  click("Next photo");
+  click("Previous photo");
   expect(caption()).toHaveTextContent("Photo · Oct 14, 2026");
   expect(button(/36.0 lb/)).toHaveTextContent("Oct 14, 2026");
   const cursor = () =>
     container.querySelector<HTMLElement>(".graph-focus")!.style.left;
   const old = parseFloat(cursor());
-  click("Previous photo");
+  click("Next photo");
   expect(caption()).toHaveTextContent("Photo · Nov 20, 2026");
   const info = screen.getByRole("status");
   expect(info).toHaveTextContent("≈36.1 lb");
