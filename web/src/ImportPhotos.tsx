@@ -1,4 +1,11 @@
-import { For, createSignal, createMemo, createEffect } from "solid-js";
+import { QueueContext } from "./offline";
+import {
+  useContext,
+  For,
+  createSignal,
+  createMemo,
+  createEffect,
+} from "solid-js";
 import { createMachineActor, watch, cell } from "./reactive";
 import { photoMachine } from "./flows/photos";
 import { XIcon } from "./icons";
@@ -28,6 +35,7 @@ export default function ImportPhotos(props: {
   sync: () => Promise<void>;
   authFailed: (e: unknown) => boolean;
 }) {
+  const queue = useContext(QueueContext);
   const [drafts, setDrafts] = createSignal<Draft[]>([]);
   const [state, send] = createMachineActor(photoMachine);
   const reading = createMemo(() => state().matches("preparing"));
@@ -36,7 +44,7 @@ export default function ImportPhotos(props: {
   );
   const progress = createMemo(() =>
     state().matches("writing")
-      ? "Uploading " +
+      ? (queue() ? "Saving " : "Uploading ") +
         (state().context.index + 1) +
         " of " +
         state().context.batch!.jobs.length +
@@ -92,6 +100,7 @@ export default function ImportPhotos(props: {
     );
   }
   function upload() {
+    const saveLocal = queue();
     if (missing()) return;
     const count = drafts().length,
       prior = saved();
@@ -99,17 +108,21 @@ export default function ImportPhotos(props: {
       type: "SUBMIT",
       batch: {
         authFailed: props.authFailed,
-        sync: props.sync,
+        sync: saveLocal ? async () => {} : props.sync,
         jobs: ready().map((d) => ({
           id: d.id,
-          write: () =>
-            api.changePhoto(props.profile, {
-              action: "addPhoto",
+          write: () => {
+            const body = {
+              ...d.photo!,
+              action: "addPhoto" as const,
               requestId: d.id,
               day: d.day,
               caption: d.caption,
-              ...d.photo,
-            }),
+            };
+            return saveLocal
+              ? saveLocal(props.profile, body)
+              : api.changePhoto(props.profile, body);
+          },
           saved() {
             setSaved((v) => v + 1);
             setDrafts((list) => list.filter((x) => x.id !== d.id));
@@ -122,7 +135,10 @@ export default function ImportPhotos(props: {
           },
         })),
         complete(ids) {
-          if (ids.size === count) props.done(prior + ids.size);
+          if (ids.size === count) {
+            if (saveLocal) props.close();
+            else props.done(prior + ids.size);
+          }
         },
       },
     });
@@ -143,8 +159,9 @@ export default function ImportPhotos(props: {
       {confirmation() ? (
         <>
           <p>
-            Photos already uploaded will stay in the gallery. Close without
-            uploading the rest?
+            {queue()
+              ? "Photos already queued will stay on this phone until synced. Discard the rest?"
+              : "Photos already uploaded will stay in the gallery. Close without uploading the rest?"}
           </p>
           <div class="row spread">
             <button class="link" onClick={() => setConfirmation(false)}>
@@ -159,8 +176,8 @@ export default function ImportPhotos(props: {
         <>
           <p>
             {props.title}’s gallery · Shared with all three members. Check each
-            date before uploading. Original files may include GPS location.
-            Previews omit it.
+            date before {queue() ? "saving" : "uploading"}. Original files may
+            include GPS location. Previews omit it.
           </p>
           {missing() > 1 && !reading() && (
             <div class="fallback">
@@ -257,7 +274,11 @@ export default function ImportPhotos(props: {
               )}
             </For>
             <div class="import-bar" aria-live="polite">
-              {saved() > 0 && <small>{saved()} uploaded</small>}
+              {saved() > 0 && (
+                <small>
+                  {saved()} {queue() ? "queued" : "uploaded"}
+                </small>
+              )}
               {ready().some((d) => d.failure) && !busy() && (
                 <small>
                   Check errors above. Retry keeps successful uploads.
@@ -287,7 +308,9 @@ export default function ImportPhotos(props: {
                         "…"
                       : (ready().some((d) => d.failure)
                           ? "Retry "
-                          : "Upload ") +
+                          : queue()
+                            ? "Queue "
+                            : "Upload ") +
                         ready().length +
                         (ready().length === 1 ? " photo" : " photos"))}
                 </button>

@@ -297,6 +297,7 @@ async function withOriginal<T>(
   profile: string,
   body: object,
   commit: (payload: object) => Promise<T>,
+  authorize: typeof authenticated = authenticated,
 ) {
   if (!("file" in body) || !(body.file instanceof File)) return commit(body);
   const { file, ...payload } = body;
@@ -311,7 +312,7 @@ async function withOriginal<T>(
         sha256: await sha256(file),
       };
       checkSession(start);
-      plan = await authenticated("/" + encodeURIComponent(profile), {
+      plan = await authorize("/" + encodeURIComponent(profile), {
         action: "uploadOriginal",
         ...original,
       });
@@ -377,4 +378,67 @@ export async function originalFile(
   )
     throw Error("Original verification failed. Refresh photos and retry.");
   return blob;
+}
+
+// Verify the recorder with the very same access token used for every stage
+// of the write. A background refresh or a changed login must never reassign it.
+export async function syncRecording(
+  viewer: string,
+  { profile, body }: import("./offlineStore").Pending,
+  signal: AbortSignal,
+) {
+  const start = generation;
+  signal.throwIfAborted();
+  await refresh();
+  checkSession(start);
+  const token = access;
+  const send = async (path: string, data?: object) => {
+    signal.throwIfAborted();
+    checkSession(start);
+    const value = await request(path, data, token);
+    checkSession(start);
+    signal.throwIfAborted();
+    return value;
+  };
+  const roster = await send("/me?format=history&pets=1&details=1");
+  if (roster.viewer !== viewer)
+    throw new ApiError("Sign in as the original recorder to sync.", 403);
+  const profiles = [
+    profile,
+    ...(body.action === "add" && body.pair
+      ? [body.pair.person, body.pair.pet]
+      : []),
+  ];
+  if (
+    profiles.some(
+      (id) =>
+        !roster.profiles?.includes(id) || roster.petDetails?.[id]?.archived,
+    )
+  )
+    throw new ApiError("A profile is unavailable or archived.", 409);
+  const path = "/" + encodeURIComponent(profile);
+  let result;
+  if (body.action === "add") {
+    result = body.galleryPhoto
+      ? await withOriginal(
+          profile,
+          body.galleryPhoto,
+          (photo) => send(path, { ...body, galleryPhoto: photo }),
+          send,
+        )
+      : await send(path, body);
+    if (result.record?.id) return;
+  } else if (body.action === "addPhoto") {
+    result = await withOriginal(
+      profile,
+      body,
+      (payload) => send(path, payload),
+      send,
+    );
+    if (result.image?.id) return;
+  } else if (body.action === "addCare" && body.kind === "exercise") {
+    result = await send(path, body);
+    if (result.care?.id) return;
+  } else throw new ApiError("This offline entry cannot be synced.", 400);
+  throw new ApiError("The server did not confirm the recording.", 502);
 }

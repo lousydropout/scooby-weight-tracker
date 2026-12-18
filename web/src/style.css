@@ -1450,3 +1450,9 @@ dialog:has(.pet-form) {
     margin-top: 0;
   }
 }
+.offline-banner {
+  width: 100%;
+  background: var(--selected);
+  color: var(--mint);
+  margin: 0.5rem 0;
+}

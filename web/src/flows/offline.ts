@@ -1,0 +1,109 @@
+import { assign, fromPromise, setup } from "xstate";
+import { ApiError, syncRecording } from "../api";
+import { pending, load, remove, type Summary } from "../offlineStore";
+
+export async function syncFirst(viewer: string, signal: AbortSignal) {
+  const [item] = await pending(viewer);
+  if (!item) return;
+  const value = await load(viewer, item.id);
+  if (!value) return item;
+  signal.throwIfAborted();
+  await syncRecording(viewer, value, signal);
+  signal.throwIfAborted();
+  await remove(viewer, item.id);
+  return item;
+}
+const transient = (error: unknown) =>
+  error instanceof ApiError &&
+  (error.status === 0 || error.status === 429 || error.status >= 500);
+export function problem(error: unknown) {
+  if (transient(error))
+    return "Connection interrupted. Your recording is still on this device.";
+  if (error instanceof ApiError) {
+    if (error.status === 401 || error.status === 403)
+      return "Sign in again as the original recorder to sync.";
+    if (error.status === 409 || error.status === 404)
+      return "Profile or recording conflict. Check your history before retrying.";
+    return error.message;
+  }
+  return "Couldn’t read the offline queue. Keep this device’s website data and try again.";
+}
+// Each transition confirms one recording. A failed head stays at the front
+// with its original request ID, even when the server response was lost.
+export const offlineMachine = setup({
+  types: {} as {
+    context: { viewer: string; attempt: number; error: string };
+    events:
+      { type: "SYNC"; viewer: string } | { type: "STOP" } | { type: "RETRY" };
+  },
+  actors: {
+    write: fromPromise<Summary | undefined, string>(({ input, signal }) =>
+      syncFirst(input, signal),
+    ),
+  },
+  actions: { confirmed: (_args, _entry: Summary) => {} },
+  delays: {
+    backoff: ({ context }) => [2000, 8000, 30000][context.attempt - 1],
+  },
+}).createMachine({
+  initial: "idle",
+  context: { viewer: "", attempt: 0, error: "" },
+  on: {
+    STOP: {
+      target: ".idle",
+      actions: assign({ viewer: "", attempt: 0, error: "" }),
+    },
+  },
+  states: {
+    idle: {
+      on: {
+        SYNC: {
+          target: "sending",
+          actions: assign({ viewer: ({ event }) => event.viewer }),
+        },
+      },
+    },
+    sending: {
+      invoke: {
+        src: "write",
+        input: ({ context }) => context.viewer,
+        onDone: [
+          {
+            guard: ({ event }) => !!event.output,
+            target: "sending",
+            reenter: true,
+            actions: [
+              { type: "confirmed", params: ({ event }) => event.output! },
+              assign({ attempt: 0, error: "" }),
+            ],
+          },
+          { target: "idle", actions: assign({ attempt: 0, error: "" }) },
+        ],
+        onError: [
+          {
+            guard: ({ event, context }) =>
+              transient(event.error) && context.attempt < 3,
+            target: "waiting",
+            actions: assign({
+              attempt: ({ context }) => context.attempt + 1,
+              error: ({ event }) => problem(event.error),
+            }),
+          },
+          {
+            target: "blocked",
+            actions: assign({ error: ({ event }) => problem(event.error) }),
+          },
+        ],
+      },
+    },
+    waiting: { after: { backoff: "sending" }, on: { RETRY: "sending" } },
+    blocked: {
+      on: {
+        RETRY: {
+          target: "sending",
+          actions: assign({ attempt: 0, error: "" }),
+        },
+      },
+    },
+  },
+});

@@ -8,6 +8,7 @@ import {
   lazy,
   Loading,
 } from "solid-js";
+import { createOffline, QueueContext, type Offline } from "./offline";
 import { cell, createMachineActor, watch } from "./reactive";
 import type { JSX } from "@solidjs/web";
 import { waitFor } from "xstate";
@@ -227,6 +228,7 @@ function SignIn(props: { done: () => void; banner: JSX.Element }) {
   );
 }
 const Timeline = lazy(() => import("./Timeline"));
+const OfflinePanel = lazy(() => import("./OfflinePanel"));
 const Health = lazy(() => import("./Health"));
 const Memories = lazy(() => import("./Memories"));
 const Insights = lazy(() => import("./Insights"));
@@ -264,6 +266,7 @@ function makeRoster(page: HistoryPage) {
   };
 }
 function Tracker(props: {
+  local: Offline;
   appearance: JSX.Element;
   page: TrackerPage;
   target?: Target;
@@ -278,6 +281,13 @@ function Tracker(props: {
 }) {
   const [roster, setRoster] = createSignal(makeRoster(props.page));
 
+  createEffect(
+    watch(() => [props.local.owner()?.viewer, roster()]),
+    ([viewer, { profiles, pets }]) => {
+      if (viewer === props.page.viewer)
+        void props.local.remember({ profiles, pets, viewer });
+    },
+  );
   const pet = createMemo(() => roster().details[props.page.profile]);
   const archived = createMemo(() =>
     Object.entries(roster().details).filter(([, p]) => p.archived),
@@ -544,8 +554,9 @@ function Tracker(props: {
       },
     },
   );
+  const [storing, store] = createSignal(false);
   const busy = createMemo(
-    () => !operation().matches("available") || props.signingOut,
+    () => storing() || !operation().matches("available") || props.signingOut,
   );
   const offline = createMemo(() => operation().context.offline);
   const visible = createMemo(() => rows().filter((r) => !r.deleted));
@@ -672,7 +683,30 @@ function Tracker(props: {
       };
     },
   );
+  // Refresh history once for a batch, including a partial batch stopped by an error.
+  let lastSync = untrack(props.local.refresh);
+  createEffect(
+    watch(() => [props.local.refresh(), props.local.busy()]),
+    ([count, sending]) => {
+      if (!sending && count !== lastSync) {
+        lastSync = count;
+        void reload();
+      }
+    },
+  );
   function commit(change: Change, target = props.page.profile) {
+    if (change.action === "add" && props.local.available()) {
+      if (storing()) return;
+      store(true);
+      void props.local
+        .queue(target, change)
+        .then(
+          () => show(null),
+          (e) => setError(e.message),
+        )
+        .finally(() => store(false));
+      return;
+    }
     send({
       type: "WEIGHT",
       weight: {
@@ -829,13 +863,15 @@ function Tracker(props: {
           >
             <optgroup label="Pets">
               {Object.entries(roster().pets).map(([id, name]) => (
-                <option value={id}>{name}</option>
+                <option value={id} selected={id === props.page.profile}>
+                  {name}
+                </option>
               ))}
               <option value="add-pet">＋ Add pet</option>
             </optgroup>
             <optgroup label="People">
               {people(roster()).map((p) => (
-                <option value={p}>
+                <option value={p} selected={p === props.page.profile}>
                   {nameOf(p)}
                   {props.page.viewer === p ? " (me)" : ""}
                 </option>
@@ -858,7 +894,20 @@ function Tracker(props: {
         </button>
       </header>
       {!bin() && props.banner}
-      {offline() && <p role="status">Offline. Reconnect to save or refresh.</p>}
+      {props.local.owner() && (offline() || props.local.items().length > 0) ? (
+        <button class="offline-banner" onClick={() => props.local.show(true)}>
+          {offline()
+            ? "Offline recording"
+            : props.local.busy()
+              ? "Syncing…"
+              : props.local.error()
+                ? "Review offline recordings"
+                : "Offline recordings"}{" "}
+          · {props.local.items().length} pending
+        </button>
+      ) : offline() ? (
+        <p role="status">Offline. Reconnect to save or refresh.</p>
+      ) : null}
       {sync() && (
         <div class="row notice" role="alert">
           {sync()}
@@ -1555,6 +1604,15 @@ function Tracker(props: {
                       <PlusSquareIcon /> Add to Home Screen
                     </button>
                   )}
+                  <button
+                    disabled={busy()}
+                    onClick={() => {
+                      show(null);
+                      props.local.show(true);
+                    }}
+                  >
+                    <DownloadSimpleIcon /> Offline recording
+                  </button>
                   <button disabled={busy()} onClick={signOut}>
                     <SignOutIcon /> Sign out
                   </button>
@@ -1627,6 +1685,11 @@ export function App() {
   );
 
   const state = createMemo(() => session().value);
+  const local = createOffline(
+    () => session().context.page,
+    () => String(state()),
+    open,
+  );
   function open() {
     send({
       type: "OPEN",
@@ -1643,37 +1706,42 @@ export function App() {
           ) : (
             <Show keyed when={session().context.page}>
               {(page) => (
-                <Tracker
-                  page={page}
-                  switchTo={(page) =>
-                    send({
-                      type: "SWITCH",
-                      page,
-                    })
-                  }
-                  target={targets()[page.profile]}
-                  setTarget={(value) =>
-                    setTargets((previous) => ({
-                      ...previous,
-                      [page.profile]: value,
-                    }))
-                  }
-                  exit={() =>
-                    send({
-                      type: "EXPIRED",
-                    })
-                  }
-                  logout={() =>
-                    send({
-                      type: "LOGOUT",
-                    })
-                  }
-                  signingOut={state() === "signingOut"}
-                  logoutFailed={session().context.logoutFailed}
-                  banner={install.banner}
-                  onInstall={install.show}
-                  appearance={<ThemePicker {...appearance} />}
-                />
+                <QueueContext
+                  value={() => (local.available() ? local.queue : undefined)}
+                >
+                  <Tracker
+                    local={local}
+                    page={page}
+                    switchTo={(page) =>
+                      send({
+                        type: "SWITCH",
+                        page,
+                      })
+                    }
+                    target={targets()[page.profile]}
+                    setTarget={(value) =>
+                      setTargets((previous) => ({
+                        ...previous,
+                        [page.profile]: value,
+                      }))
+                    }
+                    exit={() =>
+                      send({
+                        type: "EXPIRED",
+                      })
+                    }
+                    logout={() =>
+                      send({
+                        type: "LOGOUT",
+                      })
+                    }
+                    signingOut={state() === "signingOut"}
+                    logoutFailed={session().context.logoutFailed}
+                    banner={install.banner}
+                    onInstall={install.show}
+                    appearance={<ThemePicker {...appearance} />}
+                  />
+                </QueueContext>
               )}
             </Show>
           )}
@@ -1689,6 +1757,20 @@ export function App() {
           <h1>Scooby</h1>
           {state() === "loading" ? (
             <p role="status">Opening your tracker…</p>
+          ) : local.owner() && !local.online() ? (
+            <>
+              <p role="status">
+                You’re offline. You can still record weights, exercise and
+                photos. History will return when you reconnect.
+              </p>
+              <button class="primary" onClick={() => local.show(true)}>
+                Offline recording
+              </button>
+              {local.items().length > 0 && (
+                <small>{local.items().length} pending on this phone</small>
+              )}
+              <button onClick={open}>Try again</button>
+            </>
           ) : (
             <>
               <p role="alert">
@@ -1697,9 +1779,23 @@ export function App() {
               <button class="primary" onClick={open}>
                 Try again
               </button>
+              {local.owner() && (
+                <button onClick={() => local.show(true)}>
+                  Offline recording
+                </button>
+              )}
+              {local.error() && <small>{local.error()}</small>}
             </>
           )}
         </main>
+      )}
+      {local.opened() && (
+        <Loading fallback={<p role="status">Opening offline recording…</p>}>
+          <OfflinePanel
+            local={local}
+            profile={session().context.page?.profile}
+          />
+        </Loading>
       )}
     </>
   );

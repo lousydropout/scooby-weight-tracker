@@ -30,7 +30,7 @@ See the [December usability audit](docs/pwa-ux-audit-2026-12-18.md) for the 45 o
 
 - **Recovery.** Repeat the isolated DynamoDB recovery drill periodically, checking item keys, paired entries, gallery metadata and image bytes together.
 - **Monitoring.** Review API error rates, latency and AWS spending. Keep weights, notes, pictures and sign-in codes out of diagnostic logs.
-- **Offline entry.** Decide how to protect pending entries on shared devices. Test reconnection, interrupted saves, duplicate requests and sign-out before enabling a persistent queue.
+- **Offline entry.** The [local preview](README.md#offline-recording-preview) covers new weights, exercise and photos. Check storage pressure and interrupted sync on a physical iPhone before considering a release.
 
 ## Native app candidates
 

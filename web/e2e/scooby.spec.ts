@@ -1933,3 +1933,152 @@ test("shows clock-aligned duration and distance bars for separate sessions on on
   await button(page, "Distance (mi)").click();
   await expect(plots.first()).toContainText("0.25");
 });
+
+async function enableOffline(page: Page) {
+  await login(page, "Scooby");
+  await page.waitForFunction(() => !!navigator.serviceWorker?.controller);
+  await button(page, "Settings").click();
+  await button(page, "Offline recording").click();
+  await button(page, "Enable offline recording").click();
+  await expect(sheet(page)).toContainText("Set up for Vincent");
+  await button(page, "Close").click();
+}
+test("offline recording survives a cold start and syncs weights, a walk and original photos", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(60000);
+  await enableOffline(page);
+  await context.setOffline(true);
+  await page.reload();
+  await button(page, "Offline recording").click();
+  await button(page, "Log weight").click();
+  await weight(page, "Scooby").fill("36.1");
+  await button(page, "Save weight offline").click();
+  await expect(
+    page.getByRole("dialog", { name: "Offline recording" }),
+  ).toContainText("1 pending");
+  await button(page, "Record exercise").click();
+  await button(page, /GPS distance/).click();
+  await button(page, "Start exercise").click();
+  await expect(button(page, "Stop exercise")).toBeVisible();
+  await button(page, "Stop exercise").click();
+  await page.getByLabel("Minutes", { exact: true }).fill("7");
+  await button(page, "Save exercise offline").click();
+  await expect(
+    page.getByRole("dialog", { name: "Offline recording" }),
+  ).toContainText("2 pending");
+  await page.getByLabel("Choose photos").setInputFiles(library[0]);
+  await button(page, /^Gallery date 1,/).click();
+  await button(page, "Today").click();
+  await button(page, "Queue 1 photo").click();
+  await expect(
+    page.getByRole("dialog", { name: "Offline recording" }),
+  ).toContainText("3 pending");
+  await page.reload();
+  await button(page, "Offline recording").click();
+  await expect(
+    page.getByRole("dialog", { name: "Offline recording" }),
+  ).toContainText("3 pending");
+  await context.setOffline(false);
+  await button(page, "Reconnect to sync").click();
+  await expect(button(page, /36.1 lb/)).toBeVisible();
+  await expect(button(page, /pending/)).toHaveCount(0);
+  await page.reload();
+  await button(page, "Health").click();
+  await expect(page.getByText("Walk", { exact: true }).first()).toBeVisible();
+  await button(page, "Photos").click();
+  await expect(tiles(page)).toHaveCount(1);
+});
+test("offline recording from the tracker can be discarded and disabled", async ({
+  page,
+  context,
+}) => {
+  await enableOffline(page);
+  await context.setOffline(true);
+  await button(page, "Log weight").click();
+  await weight(page, "Scooby").fill("32.1");
+  await button(page, "Save weight offline").click();
+  await button(page, /1 pending/).click();
+  await button(page, "Discard").click();
+  await button(page, "Keep").click();
+  await button(page, "Discard").click();
+  await button(page, "Discard local copy").click();
+  await expect(
+    page.getByRole("dialog", { name: "Offline recording" }),
+  ).toContainText("0 pending");
+  await button(page, "Turn off offline recording").click();
+  await expect(button(page, "Enable offline recording")).toBeDisabled();
+  await page.reload();
+  await expect(page.getByText(/Can’t load your tracker/)).toBeVisible();
+  await expect(button(page, "Offline recording")).toHaveCount(0);
+});
+
+test("offline recording retries a committed pair and original just once after a lost reply", async ({
+  page,
+  context,
+}) => {
+  await enableOffline(page);
+  const attempts: string[] = [];
+  page.on("request", (req) => {
+    if (
+      req.method() === "POST" &&
+      req.url().endsWith("/mock/scooby") &&
+      req.postDataJSON().action === "add"
+    )
+      attempts.push(req.postDataJSON().requestId);
+  });
+  expect(
+    (
+      await page.request.post("/__test/lose-weight", {
+        headers: { "X-Test-Reset": "1" },
+      })
+    ).ok(),
+  ).toBeTruthy();
+  await context.setOffline(true);
+  await button(page, "Log weight").click();
+  await button(page, "Person + pet").click();
+  await page.getByLabel("Together (lb)").fill("160.5");
+  await page.getByLabel("Vincent alone (lb)").fill("126");
+  await page.getByLabel("Choose a photo").setInputFiles(library[0]);
+  await expect(page.getByAltText("Selected weigh-in")).toBeVisible();
+  await button(page, "Save both weights offline").click();
+  await expect(button(page, /1 pending/)).toBeVisible();
+  await context.setOffline(false);
+  await expect.poll(() => attempts.length, { timeout: 10000 }).toBe(2);
+  await expect(button(page, /pending/)).toHaveCount(0);
+  expect(attempts[0]).toBeTruthy();
+  expect(attempts[0]).toEqual(attempts[1]);
+  await expect(button(page, /34\.5 lb/)).toHaveCount(1);
+  await expect(page.getByLabel("Choose profile")).toHaveValue("scooby");
+  await button(page, "Photos").click();
+  await expect(tiles(page)).toHaveCount(1);
+  await tiles(page).click();
+  const download = page.waitForEvent("download");
+  await button(page, "Download original").click();
+  expect(readFileSync(await (await download).path())).toEqual(
+    readFileSync(library[0]),
+  );
+  await button(page, "Close photo").click();
+  await button(page, "History").click();
+  await switchTo(page, "Vincent");
+  await expect(button(page, /126\.0 lb/)).toHaveCount(1);
+});
+test("offline recording locks after sign-out and opens only after signing in again", async ({
+  page,
+  context,
+}) => {
+  await enableOffline(page);
+  await button(page, "Settings").click();
+  await button(page, "Sign out").click();
+  await expect(page.getByLabel("Email address")).toBeVisible();
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByText(/Can’t load your tracker/)).toBeVisible();
+  await expect(button(page, "Offline recording")).toHaveCount(0);
+  await context.setOffline(false);
+  await login(page, "Scooby");
+  await button(page, "Settings").click();
+  await button(page, "Offline recording").click();
+  await expect(sheet(page)).toContainText("Set up for Vincent");
+});

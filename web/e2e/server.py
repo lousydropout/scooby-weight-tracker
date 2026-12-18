@@ -113,6 +113,15 @@ class Site(SimpleHTTPRequestHandler):
         else:
             return self.respond(401)
         result = (get if self.command == "GET" else post).handler(event, None)
+        # Simulate losing the first success response after DynamoDB commits.
+        if (
+            getattr(self.server, "lose_weight_reply", False)
+            and result["statusCode"] == 200
+            and self.command == "POST"
+            and json.loads(event["body"]).get("action") == "add"
+        ):
+            self.server.lose_weight_reply = False
+            return self.respond(503)
         if result["statusCode"] == 200 and '"url":' in result["body"]:
             data = json.loads(result["body"])
             data["url"] = "/__test/store" + urlsplit(data["url"]).path
@@ -145,7 +154,11 @@ class Site(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         if self.path == "/__test/reset" and self.headers.get("X-Test-Reset") == "1":
+            self.server.lose_weight_reply = False
             reset()
+            return self.respond(200)
+        if self.path == "/__test/lose-weight" and self.headers.get("X-Test-Reset") == "1":
+            self.server.lose_weight_reply = True
             return self.respond(200)
         if self.path.startswith("/mock/"):
             return self.api()

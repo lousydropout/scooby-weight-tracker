@@ -1,4 +1,5 @@
-import { untrack, createSignal, createMemo } from "solid-js";
+import { QueueContext } from "./offline";
+import { useContext, untrack, createSignal, createMemo } from "solid-js";
 import { cell, createMachineActor } from "./reactive";
 import { draftMachine } from "./flows/weights";
 import {
@@ -84,6 +85,7 @@ export function Editor(props: {
     row: props.row,
     initialDay: props.initialDay,
   }));
+  const queue = useContext(QueueContext);
   const [selection, select] = createSignal(
     startingSelection(page, page.profile, page.viewer),
   );
@@ -425,9 +427,8 @@ export function Editor(props: {
             ? "Saving…"
             : props.row
               ? "Save changes"
-              : paired()
-                ? "Save both weights"
-                : "Save weight"}
+              : (paired() ? "Save both weights" : "Save weight") +
+                (queue() ? " offline" : "")}
         </button>
       </div>
     </form>

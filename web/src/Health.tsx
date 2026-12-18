@@ -1,4 +1,5 @@
-import { createMemo, createSignal, lazy, Loading } from "solid-js";
+import { QueueContext } from "./offline";
+import { useContext, createMemo, createSignal, lazy, Loading } from "solid-js";
 import { createMachineActor } from "./reactive";
 import { careSaveMachine } from "./flows/exercise";
 import {
@@ -54,7 +55,7 @@ type Draft = {
   recorded?: boolean;
   mode?: "complete" | "restore" | "delete";
 };
-function Editor(
+export function Editor(
   props: Pick<
     Props,
     "viewer" | "family" | "profile" | "today" | "updated" | "authFailed"
@@ -87,8 +88,11 @@ function Editor(
       },
     }),
   );
-  const busy = createMemo(() => saveState().matches("saving")),
-    error = createMemo(() => saveState().context.error);
+  const queue = useContext(QueueContext);
+  const [storing, store] = createSignal(false),
+    [storageError, report] = createSignal("");
+  const busy = createMemo(() => storing() || saveState().matches("saving")),
+    error = createMemo(() => storageError() || saveState().context.error);
   const requestId = crypto.randomUUID();
   const patch = (changes: Partial<CareFields>) =>
     set((old) => ({
@@ -148,6 +152,15 @@ function Editor(
               : {}),
           }
         : {};
+    const offline = queue();
+    if (offline && action === "addCare" && exercise()) {
+      store(true);
+      report("");
+      void offline(props.profile, { ...data, ...activity, action, requestId })
+        .then(props.close, (e) => report(e.message))
+        .finally(() => store(false));
+      return;
+    }
     sendSave({
       type: "SAVE",
       request: {
@@ -462,7 +475,13 @@ function Editor(
               (exercise() && (!elapsed() || elapsed() > 604800))
             }
           >
-            {busy() ? "Saving…" : exercise() ? "Save exercise" : "Save entry"}
+            {busy()
+              ? "Saving…"
+              : exercise()
+                ? queue() && !props.draft.entry
+                  ? "Save exercise offline"
+                  : "Save exercise"
+                : "Save entry"}
           </button>
           {props.draft.entry && (
             <button

@@ -1,0 +1,277 @@
+import { openDB, type DBSchema } from "idb";
+import type { Roster } from "./weigh";
+import type { Change } from "./data";
+import type { PhotoWrite } from "./gallery";
+import type { CareFields } from "./care";
+
+export type DeviceRoster = Roster & { viewer: string };
+export type Upload = PhotoWrite & { action: "addPhoto"; requestId: string };
+export type Walk = CareFields & { action: "addCare"; requestId: string };
+export type EntryBody = Change | Upload | Walk;
+export type Pending = { profile: string; body: EntryBody };
+export type Summary = {
+  id: string;
+  label: string;
+  profile: string;
+  created: number;
+};
+type Cipher = { iv: Uint8Array<ArrayBuffer>; bytes: ArrayBuffer };
+type Device = { id: string; key: CryptoKey; roster: Cipher; locked: boolean };
+type Stored = {
+  profile: string;
+  body: EntryBody;
+  file?: { name: string; type: string; lastModified: number };
+};
+interface LocalDB extends DBSchema {
+  device: { key: string; value: Device };
+  summaries: { key: string; value: Cipher };
+  records: { key: string; value: { payload: Cipher; original?: Cipher } };
+}
+const encoder = new TextEncoder();
+function database() {
+  return openDB<LocalDB>("scooby-offline", 1, {
+    upgrade(db) {
+      db.createObjectStore("device");
+      db.createObjectStore("summaries");
+      db.createObjectStore("records");
+    },
+  });
+}
+async function seal(
+  key: CryptoKey,
+  id: string,
+  value: ArrayBuffer | object,
+): Promise<Cipher> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data =
+    value instanceof ArrayBuffer
+      ? value
+      : encoder.encode(JSON.stringify(value));
+  const bytes = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: encoder.encode(id) },
+    key,
+    data,
+  );
+  return { iv, bytes };
+}
+function decrypt(key: CryptoKey, id: string, record: Cipher) {
+  return crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: record.iv, additionalData: encoder.encode(id) },
+    key,
+    record.bytes,
+  );
+}
+async function read<T>(key: CryptoKey, id: string, record: Cipher): Promise<T> {
+  return JSON.parse(new TextDecoder().decode(await decrypt(key, id, record)));
+}
+const changed = () =>
+  new Error("Offline account changed. Reopen Scooby before recording.");
+export async function configured() {
+  const db = await database();
+  try {
+    const device = await db.get("device", "current");
+    if (!device) return;
+    const roster = await read<DeviceRoster>(
+      device.key,
+      device.id,
+      device.roster,
+    );
+    return { roster, locked: device.locked };
+  } finally {
+    db.close();
+  }
+}
+export async function enable(roster: DeviceRoster) {
+  const key = await crypto.subtle.generateKey(
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+  const id = crypto.randomUUID();
+  const device = {
+    id,
+    key,
+    roster: await seal(key, id, roster),
+    locked: false,
+  };
+  const db = await database();
+  try {
+    await db.add("device", device, "current");
+  } finally {
+    db.close();
+  }
+}
+// Keep the identity and queue across sign-out, but require a new login before reopening.
+export async function setLock(locked: boolean, viewer?: string) {
+  const db = await database();
+  try {
+    const device = await db.get("device", "current");
+    if (!device || device.locked === locked) return;
+    if (
+      !locked &&
+      (await read<DeviceRoster>(device.key, device.id, device.roster))
+        .viewer !== viewer
+    )
+      throw changed();
+    const tx = db.transaction("device", "readwrite");
+    const active = await tx.store.get("current");
+    if (active?.id !== device.id) throw changed();
+    await tx.store.put({ ...active, locked }, "current");
+    await tx.done;
+  } finally {
+    db.close();
+  }
+}
+async function forOwner<T>(
+  viewer: string,
+  fn: (db: Awaited<ReturnType<typeof database>>, device: Device) => Promise<T>,
+) {
+  const db = await database();
+  try {
+    const device = await db.get("device", "current");
+    if (
+      !device ||
+      device.locked ||
+      (await read<DeviceRoster>(device.key, device.id, device.roster))
+        .viewer !== viewer
+    )
+      throw changed();
+    return await fn(db, device);
+  } finally {
+    db.close();
+  }
+}
+export function pending(viewer: string) {
+  return forOwner(viewer, async (db, device) => {
+    const tx = db.transaction("summaries");
+    const [ids, rows] = await Promise.all([
+      tx.store.getAllKeys(),
+      tx.store.getAll(),
+    ]);
+    const entries = await Promise.all(
+      rows.map((row, i) => read<Summary>(device.key, "summary:" + ids[i], row)),
+    );
+    return entries.sort((a, b) => a.created - b.created);
+  });
+}
+function details(body: EntryBody) {
+  if (body.action === "addPhoto") return "Photo · " + body.day;
+  if (body.action === "addCare" && body.kind === "exercise")
+    return body.title + " · " + body.day + " " + (body.startTime ?? "");
+  if (body.action === "add")
+    return (
+      body.weight +
+      " lb · " +
+      new Date(body.at!).toLocaleString() +
+      (body.galleryPhoto ? " · Photo" : "")
+    );
+  throw Error("Only new weigh-ins, exercise and photos can be saved offline.");
+}
+export function enqueue(viewer: string, profile: string, entry: EntryBody) {
+  return forOwner(viewer, async (db, device) => {
+    const id = entry.requestId;
+    const summary: Summary = {
+      id,
+      profile,
+      created: Date.now(),
+      label: details(entry),
+    };
+    const body = { ...entry };
+    const photo =
+      body.action === "addPhoto"
+        ? body
+        : body.action === "add" && body.galleryPhoto
+          ? (body.galleryPhoto = { ...body.galleryPhoto })
+          : undefined;
+    const file = photo?.file;
+    if (photo) delete photo.file;
+    const value: Stored = {
+      profile,
+      body,
+      file: file && {
+        name: file.name,
+        type: file.type,
+        lastModified: file.lastModified,
+      },
+    };
+    const payload = await seal(device.key, id, value);
+    const original = file
+      ? await seal(device.key, "file:" + id, await file.arrayBuffer())
+      : undefined;
+    const header = await seal(device.key, "summary:" + id, summary);
+    // Never acknowledge a write until both halves have committed together.
+    const tx = db.transaction(["device", "records", "summaries"], "readwrite");
+    const active = await tx.objectStore("device").get("current");
+    if (active?.id !== device.id || active.locked) throw changed();
+    await Promise.all([
+      tx.objectStore("records").add({ payload, original }, id),
+      tx.objectStore("summaries").add(header, id),
+      tx.done,
+    ]);
+    return summary;
+  });
+}
+export function load(viewer: string, id: string) {
+  return forOwner(viewer, async (db, device) => {
+    const record = await db.get("records", id);
+    if (!record) return;
+    const { profile, body, file } = await read<Stored>(
+      device.key,
+      id,
+      record.payload,
+    );
+    if (file) {
+      const photo =
+        body.action === "addPhoto"
+          ? body
+          : body.action === "add"
+            ? body.galleryPhoto
+            : undefined;
+      if (!photo || !record.original)
+        throw Error("Missing offline attachment.");
+      const data = await decrypt(device.key, "file:" + id, record.original);
+      photo.file = new File([data], file.name, {
+        type: file.type,
+        lastModified: file.lastModified,
+      });
+    }
+    return { profile, body };
+  });
+}
+export function remove(viewer: string, id: string) {
+  return forOwner(viewer, async (db, device) => {
+    const tx = db.transaction(["device", "summaries", "records"], "readwrite");
+    if ((await tx.objectStore("device").get("current"))?.id !== device.id)
+      throw changed();
+    await Promise.all([
+      tx.objectStore("summaries").delete(id),
+      tx.objectStore("records").delete(id),
+      tx.done,
+    ]);
+  });
+}
+export function disable(viewer: string) {
+  return forOwner(viewer, async (db, device) => {
+    const tx = db.transaction(["device", "records"], "readwrite");
+    if ((await tx.objectStore("device").get("current"))?.id !== device.id)
+      throw changed();
+    if (await tx.objectStore("records").count())
+      throw Error(
+        "Sync or discard pending recordings before turning off offline recording.",
+      );
+    await tx.objectStore("device").delete("current");
+    await tx.done;
+  });
+}
+
+// Store only names and identifiers needed to fill the recording forms.
+export function updateRoster(next: DeviceRoster) {
+  return forOwner(next.viewer, async (db, device) => {
+    const roster = await seal(device.key, device.id, next);
+    const tx = db.transaction("device", "readwrite");
+    const active = await tx.store.get("current");
+    if (active?.id !== device.id || active.locked) throw changed();
+    await tx.store.put({ ...active, roster }, "current");
+    await tx.done;
+  });
+}

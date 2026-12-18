@@ -6,9 +6,12 @@ import { formatDay } from "./data";
 import { dayDate, dayOf } from "./gallery";
 import { Sheet } from "./Sheet";
 export type WeighIns = {
+  unavailable?: boolean;
   counts: Map<string, number>;
   dates: string[];
 };
+const matchLabel = (history: WeighIns, count?: number) =>
+  history.unavailable ? "History offline" : weighInLabel(count);
 const label = (day: string) => formatDay(dayDate(day));
 export function weighInLabel(count = 0) {
   return count
@@ -142,7 +145,9 @@ function Calendar(
                       }
                 }
                 class={count ? "has-reading" : undefined}
-                aria-label={label(date) + ", " + weighInLabel(count)}
+                aria-label={
+                  label(date) + ", " + matchLabel(props.history, count)
+                }
                 aria-pressed={date === props.day ? "true" : "false"}
                 onClick={() => props.onChange(date)}
               >
@@ -154,7 +159,13 @@ function Calendar(
       </div>
       <div class="calendar-key row spread">
         <small>
-          <i /> Weigh-in
+          {props.history.unavailable ? (
+            "History offline"
+          ) : (
+            <>
+              <i /> Weigh-in
+            </>
+          )}
         </small>
         <button
           type="button"
@@ -203,7 +214,7 @@ export default function PhotoDate(props: Props) {
           (props.index ? name() + " " + props.index : name()) +
           ", " +
           (props.day
-            ? label(props.day) + ", " + weighInLabel(count())
+            ? label(props.day) + ", " + matchLabel(props.history, count())
             : "Choose date")
         }
         onClick={() => setOpen(true)}
@@ -214,7 +225,9 @@ export default function PhotoDate(props: Props) {
           {props.day ? label(props.day) : "Choose date"}
         </span>
         {props.day && (
-          <small class={count() ? "match" : ""}>{weighInLabel(count())}</small>
+          <small class={count() ? "match" : ""}>
+            {matchLabel(props.history, count())}
+          </small>
         )}
       </button>
       {taken() && taken() !== props.day && (
@@ -224,7 +237,8 @@ export default function PhotoDate(props: Props) {
           disabled={props.disabled}
           onClick={() => props.onChange(taken())}
         >
-          Use capture date · {weighInLabel(props.history.counts.get(taken()))}
+          Use capture date ·{" "}
+          {matchLabel(props.history, props.history.counts.get(taken()))}
         </button>
       )}
       {options().length > 0 && (
