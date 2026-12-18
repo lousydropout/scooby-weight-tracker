@@ -27,6 +27,7 @@ import {
 } from "@phosphor-icons/react";
 import "@fontsource-variable/dm-sans";
 import { milestones } from "./memoryData";
+import { latestWalk } from "./timeline";
 import * as api from "./api";
 import { ThemePicker, useAppearance } from "./ThemePicker";
 import { Sheet } from "./Sheet";
@@ -182,6 +183,7 @@ function SignIn({ done, banner }: { done: () => void; banner: ReactNode }) {
   );
 }
 
+const Timeline = lazy(() => import("./Timeline"));
 const Health = lazy(() => import("./Health"));
 const Memories = lazy(() => import("./Memories"));
 const Insights = lazy(() => import("./Insights"));
@@ -257,7 +259,7 @@ function Tracker({
   const [showActivity, setActivity] = useState(isPet && !!page.activity);
   const [exercise, startExercise] = useState(false);
   const [view, setView] = useState<
-    "history" | "photos" | "insights" | "memories" | "health"
+    "history" | "photos" | "insights" | "memories" | "health" | "timeline"
   >(page.health && isPet ? "health" : page.insights ? "insights" : "history");
   const [images, setImages] = useState(page.images ?? []);
   const [saved, setSaved] = useState(page.milestones ?? []);
@@ -642,12 +644,19 @@ function Tracker({
       entry?.scrollIntoView({ block: "center" });
     });
   }
-  function openPetView(destination: "health" | "insights" | "photos") {
+  function openPetView(
+    destination: "health" | "insights" | "photos" | "timeline" | "history",
+  ) {
     setPreview(undefined);
     setActivity(destination === "insights");
     setView(destination);
     window.scrollTo(0, 0);
   }
+  function editPhoto(p: import("./gallery").PhotoMeta) {
+    setGallery({ day: p.day, editId: p.id });
+    openPetView("photos");
+  }
+  const walk = useMemo(() => latestWalk(care, today), [care, today]);
   const dashboard = {
     data,
     today,
@@ -750,7 +759,7 @@ function Tracker({
         <div className="profile-tabs" role="group" aria-label="Profile views">
           <button
             disabled={busy}
-            aria-pressed={view === "history"}
+            aria-pressed={view === "history" || view === "timeline"}
             onClick={() => setView("history")}
           >
             History
@@ -805,12 +814,26 @@ function Tracker({
           )}
         </div>
       )}
-      {isPet && view === "health" ? (
+      {isPet && view === "timeline" ? (
+        <Suspense fallback={<p role="status">Opening timeline…</p>}>
+          <Timeline
+            {...{ today, profile, images, saved }}
+            entries={care}
+            rows={visible}
+            birthday={pet?.birthday}
+            edit={editPhoto}
+            back={() => openPetView("history")}
+            refresh={reload}
+          />
+        </Suspense>
+      ) : isPet && view === "health" ? (
         <Suspense fallback={<p role="status">Opening health journal…</p>}>
           <Health
             {...{
               title,
               profile,
+              viewer,
+              family: people(roster),
               today,
               images,
               pet,
@@ -991,10 +1014,9 @@ function Tracker({
               rows={visible}
               images={images}
               birthday={pet?.birthday}
-              edit={(p) => {
-                setGallery({ day: p.day, editId: p.id });
-                openPetView("photos");
-              }}
+              edit={editPhoto}
+              walk={walk}
+              timeline={() => openPetView("timeline")}
               analytics={() => openPetView("insights")}
             />
           )}

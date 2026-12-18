@@ -5,7 +5,7 @@ from botocore.exceptions import ClientError
 
 from helpers import album, care
 from helpers.access import reply
-from helpers.profiles import partition
+from helpers.profiles import attribution, partition
 
 ACTIONS = ("addMilestone", "editMilestone", "deleteMilestone", "restoreMilestone")
 
@@ -14,6 +14,7 @@ def present(row):
     return {
         "id": row["datetime"],
         "version": int(row["version"]),
+        **attribution(row.get("loggedBy")),
         **{k: row[k] for k in ("day", "kind", "title", "note", "deleted")},
     }
 
@@ -36,7 +37,7 @@ def listing(table, profile, *, health=False):
         query["ExclusiveStartKey"] = page["LastEvaluatedKey"]
 
 
-def change(table, profile, body):
+def change(table, profile, body, actor=None):
     action = body["action"]
     health = action in care.ACTIONS
     render = care.present if health else present
@@ -101,8 +102,14 @@ def change(table, profile, body):
             "ExpressionAttributeNames": {"#v": "version"},
             "ExpressionAttributeValues": {":v": version},
         }
+    # Old clients omit the optional exercise fields on edits.
+    if not new and fields.get("kind") == previous["kind"] == "exercise":
+        for attr in ("startTime", "withPerson"):
+            if attr not in body and attr in previous:
+                fields[attr] = previous[attr]
     row = {
         **(key if fields else previous),
+        **attribution(actor if new else previous.get("loggedBy")),
         **fields,
         "mutationId": token,
         "version": version + 1,

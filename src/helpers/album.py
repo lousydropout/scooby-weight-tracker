@@ -9,7 +9,7 @@ from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
 from helpers.access import reply
-from helpers.profiles import partition
+from helpers.profiles import attribution, partition
 
 ACTIONS = ("addPhoto", "editPhoto", "deletePhoto", "restorePhoto", "favoritePhoto")
 
@@ -77,10 +77,11 @@ def details(body):
     }
 
 
-def create(profile, id_, body):
+def create(profile, id_, body, actor=None):
     id_ = identifier(id_)
     row = {
         **key(profile, id_),
+        **attribution(actor),
         **details(body),
         "created": datetime.now(UTC).isoformat(),
         "version": 1,
@@ -109,6 +110,7 @@ def present(row, favorite=False):
         "version": int(row["version"]),
         "deleted": "removedAt" in row,
         "favorite": favorite,
+        **attribution(row.get("loggedBy")),
     }
 
 
@@ -155,7 +157,7 @@ def image(table, profile, id_, thumbnail):
     return reply(200, {"photo": base64.b64encode(bytes(item[field])).decode("ascii")})
 
 
-def change(table, profile, body):
+def change(table, profile, body, actor=None):
     conflict = reply(
         409, {"message": "That photo changed. Refresh the gallery and try again."}
     )
@@ -164,7 +166,7 @@ def change(table, profile, body):
         token = identifier(body["requestId"])
         if action == "addPhoto":
             id_ = token
-            writes = create(profile, id_, body)
+            writes = create(profile, id_, body, actor)
             row = writes[0]["Put"]["Item"]
         else:
             id_ = identifier(body["id"])

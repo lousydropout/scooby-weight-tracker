@@ -332,3 +332,22 @@
     display: none;
   }
 }
+.family-open {
+  width: 100%;
+  border: 1px solid var(--line);
+  padding: 12px 16px;
+  margin-top: 10px;
+  justify-content: space-between;
+  border-radius: 16px;
+  font-size: 17px;
+  font-weight: 700;
+  text-align: left;
+  color: var(--mint);
+}
+.family-open small {
+  margin-top: 3px;
+  font-weight: 500;
+}
+.family-open svg {
+  flex: none;
+}

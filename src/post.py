@@ -65,7 +65,9 @@ def handler(event: dict, context) -> dict:
             body = parse_body(event, limit=480000)
         except (ValueError, TypeError):
             return reply(400, {"message": "Invalid request."})
-        if (name != profiles.DOG or "pair" in body) and not profiles.viewer(event):
+        viewer = profiles.viewer(event)
+        actor = viewer if name not in profiles.PEOPLE else None
+        if (name != profiles.DOG or "pair" in body) and not viewer:
             return reply(403, {"message": "Profile unavailable."})
         if body.get("action") == "setActivityGoals":
             if not profiles.viewer(event):
@@ -82,10 +84,10 @@ def handler(event: dict, context) -> dict:
         if body.get("action") in milestones.ACTIONS + care.ACTIONS:
             if not profiles.viewer(event):
                 return reply(403, {"message": "Profile unavailable."})
-            return milestones.change(SCOOBY_TABLE, name, body)
+            return milestones.change(SCOOBY_TABLE, name, body, actor)
         if body.get("action") in album.ACTIONS:
-            return album.change(SCOOBY_TABLE, name, body)
-        return records.change(SCOOBY_TABLE, body, name)
+            return album.change(SCOOBY_TABLE, name, body, actor)
+        return records.change(SCOOBY_TABLE, body, name, viewer)
     if name and name != profiles.DOG:
         return reply(400, {"message": "Expected a JSON weigh-in."})
     query = event.get("queryStringParameters") or {}

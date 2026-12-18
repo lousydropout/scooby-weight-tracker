@@ -19,6 +19,10 @@ REGISTRY = "registry#pets"
 PET_ID = re.compile(r"pet-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 
 
+def attribution(person):
+    return {"loggedBy": person} if person in PEOPLE else {}
+
+
 def viewer(event):
     auth = (event.get("requestContext") or {}).get("authorizer") or {}
     claims = (auth.get("jwt") or auth).get("claims") or {}

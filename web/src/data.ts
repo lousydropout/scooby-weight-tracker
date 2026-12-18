@@ -1,4 +1,5 @@
 export type Reading = {
+  loggedBy?: string;
   id: string;
   at: string;
   weight: string;

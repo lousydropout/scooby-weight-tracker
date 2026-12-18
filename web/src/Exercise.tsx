@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { MapPinIcon, PlayIcon, StopIcon } from "@phosphor-icons/react";
+import { localInput } from "./data";
 import { dayOf } from "./gallery";
 import { duration, meter, miles, type CareFields } from "./care";
 import { Sheet } from "./Sheet";
@@ -121,6 +122,7 @@ export function Exercise({
       kind: "exercise",
       title: activity,
       day: dayOf(new Date(start)),
+      startTime: localInput(new Date(start)).slice(11),
       seconds,
       meters,
       distanceSource,

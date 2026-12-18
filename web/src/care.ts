@@ -20,11 +20,14 @@ export type CareFields = {
   repeatDays: number;
   dosage?: string;
   active?: boolean;
+  startTime?: string;
+  withPerson?: string;
   seconds?: number;
   meters?: number | null;
   distanceSource?: Source;
 };
 export type Entry = CareFields & {
+  loggedBy?: string;
   id: string;
   version: number;
   deleted: boolean;

@@ -8,7 +8,7 @@ from botocore.exceptions import ClientError
 
 from helpers import album
 from helpers.access import reply
-from helpers.profiles import partition
+from helpers.profiles import PEOPLE, attribution, partition
 
 KINDS = (
     "vet",
@@ -51,6 +51,16 @@ def fields(body):
         "repeatDays": repeat,
     }
     if kind == "exercise":
+        clock = body.get("startTime", "")
+        person = body.get("withPerson", "")
+        if clock != "":
+            if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", clock):
+                raise ValueError
+            data["startTime"] = clock
+        if person != "":
+            if person not in PEOPLE:
+                raise ValueError
+            data["withPerson"] = person
         seconds = body["seconds"]
         meters = body.get("meters")
         source = body["distanceSource"]
@@ -84,7 +94,11 @@ def present(row):
         }
     )
     return dict(
-        data, id=row["datetime"], version=int(row["version"]), deleted=row["deleted"]
+        data,
+        id=row["datetime"],
+        version=int(row["version"]),
+        deleted=row["deleted"],
+        **attribution(row.get("loggedBy")),
     )
 
 

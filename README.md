@@ -161,6 +161,12 @@ The timer uses elapsed time. GPS ignores inaccurate fixes, small movements and i
 
 All approved family members can manage each pet’s **Health** journal. Track medication names, dosage and schedule, symptoms, vaccinations, appointments, vet visits, grooming and other events. Edit, delete or restore an entry from the journal. Photos for the same date are linked through the existing gallery. Health records are separate from Memories and videos.
 
+### Family timeline
+
+Open **History → Family timeline** on a pet to see walks and other exercise, weigh-ins, gallery photos, milestones and non-medication journal entries. The dashboard shows the most recent walk based on the word “walk” or “walking” in its activity title. Use the refresh arrow to check for other family members’ changes. Filter the list by activity type, expand notes, or tap a photo to open the viewer.
+
+**Exercised with** defaults to the signed-in person when creating a session. Change it before saving if someone else took the walk. Timed sessions use the local start time, and manual entries can leave it blank. **Logged by** identifies the original signed-in recorder, even if another person edits the entry. Older entries without a known recorder or time stay unlabeled. Activities with no time follow timed entries on the same date. Photos use their gallery date and show a capture time only when the dates match. Deleted entries and future dates stay out of the timeline.
+
 ### Reminders
 
 Set a reminder date on any journal entry and optionally repeat every N days. The Health tab flags due items and lists reminders in date order. **Done** clears a one-off reminder or advances a repeat to the next scheduled date after today. This shared action does not create a treatment or dose log.

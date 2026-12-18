@@ -17,6 +17,7 @@ export type Fields = {
   note: string;
 };
 export type Milestone = Fields & {
+  loggedBy?: string;
   id: string;
   version: number;
   deleted: boolean;

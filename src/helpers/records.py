@@ -25,6 +25,7 @@ def present(row):
         "deleted": bool(row.get("removedAt")),
         "note": row.get("note", ""),
         "hasPhoto": bool(row.get("hasPhoto")),
+        **profiles.attribution(row.get("loggedBy")),
     }
 
 
@@ -130,9 +131,10 @@ def attachment(key, encoded, row):
     return {"Put": {"Item": {**photo_key(key), "jpeg": data}}}
 
 
-def new_row(name, values, request_id):
+def new_row(name, values, request_id, actor=None):
     return {
         "name": partition(name),
+        **profiles.attribution(actor if name not in PEOPLE else None),
         "datetime": values["measuredAt"],
         **values,
         "version": 1,
@@ -181,7 +183,7 @@ def conflict(row, request_id):
     )
 
 
-def change(table, body, profile=DOG):
+def change(table, body, profile=DOG, actor=None):
     try:
         action = body["action"]
         request_id = str(UUID(body["requestId"]))
@@ -191,7 +193,7 @@ def change(table, body, profile=DOG):
             raise ValueError
         if action == "add":
             values = fields(body)
-            row = new_row(profile, values, request_id)
+            row = new_row(profile, values, request_id, actor)
             key = {"name": row["name"], "datetime": row["datetime"]}
             writes = [create(row)]
             if "pair" in body:
@@ -202,6 +204,7 @@ def change(table, body, profile=DOG):
                             other,
                             {"weight": value, "measuredAt": values["measuredAt"]},
                             request_id,
+                            actor,
                         )
                     )
                 )
@@ -245,7 +248,14 @@ def change(table, body, profile=DOG):
         if "galleryPhoto" in body:
             if action not in ("add", "edit") or "photo" in body:
                 raise ValueError
-            writes.extend(album.create(profile, request_id, body["galleryPhoto"]))
+            writes.extend(
+                album.create(
+                    profile,
+                    request_id,
+                    body["galleryPhoto"],
+                    actor if profile not in PEOPLE else None,
+                )
+            )
         if "photo" in body:
             writes.append(attachment(key, body["photo"], row))
         # The photo lives separately so history never reads image bytes.

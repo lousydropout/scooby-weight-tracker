@@ -592,6 +592,95 @@ class PrivateTests(unittest.TestCase):
         self.gallery_request(add, status=409)
         self.assertEqual(history()["activityGoals"], {**default, "version": 2})
 
+    def test_timeline_keeps_the_original_logger_and_validates_the_participant(self):
+        walk = {
+            "action": "addCare",
+            "kind": "exercise",
+            "title": "Walk",
+            "day": "2026-12-17",
+            "startTime": "08:04",
+            "withPerson": "jackie",
+            "loggedBy": "fiona",
+            "seconds": 123,
+            "distanceSource": "none",
+            "requestId": str(uuid4()),
+        }
+        for bad in (
+            {"startTime": "24:00"},
+            {"startTime": "08:60"},
+            {"withPerson": "scooby"},
+            {"withPerson": "stranger"},
+            {"startTime": None},
+        ):
+            self.gallery_request(walk | bad, status=400)
+        entry = self.gallery_request(walk)["care"]
+        self.assertEqual(entry["loggedBy"], "vincent")
+        self.assertEqual(entry["withPerson"], "jackie")
+        self.assertEqual(entry["startTime"], "08:04")
+        with patch.dict(GOOD, sub="other"):
+            legacy = self.modify(
+                entry,
+                "editCare",
+                title="Morning walk",
+                kind="exercise",
+                day=entry["day"],
+                seconds=150,
+                distanceSource="none",
+            )
+            edited = self.gallery_request(legacy)["care"]
+            self.assertEqual(edited["withPerson"], "jackie")
+            self.assertEqual(edited["startTime"], "08:04")
+            cleared = self.gallery_request(
+                legacy | self.modify(edited, "editCare", withPerson="", startTime="")
+            )["care"]
+            self.assertNotIn("withPerson", cleared)
+            self.assertNotIn("startTime", cleared)
+            deleted = self.gallery_request(self.modify(cleared, "deleteCare"))["care"]
+            restored = self.gallery_request(self.modify(deleted, "restoreCare"))["care"]
+            self.assertEqual(restored["loggedBy"], "vincent")
+            self.assertEqual(
+                self.gallery_request(walk | {"requestId": str(uuid4())})["care"][
+                    "loggedBy"
+                ],
+                "jackie",
+            )
+
+    def test_timeline_uses_pet_side_of_pairs_and_server_attribution(self):
+        pair = sample(
+            weight="140",
+            pair={"person": "vincent", "human": "140", "combined": "175"},
+            loggedBy="fiona",
+        )
+        self.assertNotIn("loggedBy", self.gallery_request(pair, "vincent")["record"])
+        history = self.gallery_request(fmt="history", pets="1", details="1")
+        self.assertEqual(history["records"][0]["loggedBy"], "vincent")
+        with patch.dict(GOOD, sub="other"):
+            self.gallery_request(
+                sample(
+                    at="2026-01-02T00:00:00Z",
+                    galleryPhoto=self.picture(loggedBy="vincent"),
+                )
+            )
+            self.gallery_request(self.picture(loggedBy="vincent"))
+            self.gallery_request(
+                {
+                    "action": "addMilestone",
+                    "day": "2026-01-01",
+                    "title": "Beach",
+                    "kind": "other",
+                    "loggedBy": "vincent",
+                    "requestId": str(uuid4()),
+                }
+            )
+        data = self.gallery_request(fmt="history", pets="1", details="1")
+        self.assertEqual(len(data["images"]), 2)
+        self.assertEqual(
+            {i["loggedBy"] for i in data["images"] + data["milestones"]}, {"jackie"}
+        )
+        self.assertEqual(
+            {i["loggedBy"] for i in data["records"]}, {"vincent", "jackie"}
+        )
+
     def test_care_validation(self):
         body = {
             "action": "addCare",

@@ -34,6 +34,7 @@ import { Sheet } from "./Sheet";
 import * as api from "./api";
 import "./gallery.css";
 import "./activity.css";
+import { exerciseInfo } from "./timeline";
 
 type Shared = {
   data: Activity;
@@ -299,6 +300,8 @@ export function Dashboard(
     rows: Reading[];
     edit: (p: PhotoMeta) => void;
     analytics: () => void;
+    timeline?: () => void;
+    walk?: string;
   },
 ) {
   const { data, today, goals, entries, health, analytics } = props;
@@ -354,6 +357,19 @@ export function Dashboard(
           </span>
         </button>
       </div>
+      {props.timeline && (
+        <button
+          className="family-open"
+          onClick={props.timeline}
+          aria-label="Family timeline"
+        >
+          <span>
+            Family timeline
+            {props.walk && <small>Last walk · {props.walk}</small>}
+          </span>
+          <CaretRightIcon />
+        </button>
+      )}
       {!!due.length && (
         <div className="dash-due">
           <div className="row spread">
@@ -569,6 +585,7 @@ export function ActivityPanel(props: Shared) {
             <b>{e.title}</b>
             <span>{short(e.day)}</span>
             <small>{exerciseSummary(e)}</small>
+            {exerciseInfo(e) && <small>{exerciseInfo(e)}</small>}
           </div>
         ))
       ) : (

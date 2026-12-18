@@ -17,7 +17,7 @@ import {
   type Entry,
   type CareFields,
 } from "./care";
-import { formatDay, type Reading } from "./data";
+import { nameOf, formatDay, type Reading } from "./data";
 import { dayDate, byDay, type PhotoMeta } from "./gallery";
 import type { PetDetails } from "./pets";
 import type { Milestone } from "./memoryData";
@@ -26,12 +26,15 @@ import * as api from "./api";
 import { Exercise } from "./Exercise";
 import Push from "./Push";
 import "./health.css";
+import { exerciseInfo } from "./timeline";
 
 const Report = lazy(() => import("./Report"));
 const date = (d: string) => formatDay(dayDate(d));
 type Props = {
   profile: string;
   title: string;
+  family?: string[];
+  viewer?: string;
   today: string;
   pet?: PetDetails;
   visits: Milestone[];
@@ -53,17 +56,24 @@ type Draft = {
 
 function Editor({
   draft,
+  viewer,
+  family = [],
   close,
   profile,
   today,
   updated,
   authFailed,
-}: Pick<Props, "profile" | "today" | "updated" | "authFailed"> & {
+}: Pick<
+  Props,
+  "viewer" | "family" | "profile" | "today" | "updated" | "authFailed"
+> & {
   draft: Draft;
   close: () => void;
 }) {
   const { value, entry, recorded } = draft;
-  const [fields, set] = useState(value);
+  const [fields, set] = useState<CareFields>(() =>
+    entry ? value : { ...value, withPerson: viewer },
+  );
   const [mode, confirm] = useState(draft.mode);
   const [busy, wait] = useState(false);
   const [error, report] = useState("");
@@ -228,6 +238,30 @@ function Editor({
           </label>
           {exercise && (
             <>
+              <div className="care-split">
+                <label>
+                  Start time
+                  <input
+                    type="time"
+                    value={fields.startTime ?? ""}
+                    onChange={(e) => patch({ startTime: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Exercised with
+                  <select
+                    value={fields.withPerson ?? ""}
+                    onChange={(e) => patch({ withPerson: e.target.value })}
+                  >
+                    <option value="">Unspecified</option>
+                    {family.map((person) => (
+                      <option key={person} value={person}>
+                        {nameOf(person)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
               <div className="care-split">
                 <label>
                   Minutes
@@ -505,7 +539,12 @@ export default function Health(props: Props) {
             </button>
           </div>
           <h4>{e.title}</h4>
-          {e.kind === "exercise" && <strong>{exerciseSummary(e)}</strong>}
+          {e.kind === "exercise" && (
+            <>
+              <strong>{exerciseSummary(e)}</strong>
+              {exerciseInfo(e) && <small>{exerciseInfo(e)}</small>}
+            </>
+          )}
           {e.kind === "medication" && (
             <p>
               {e.active ? "Current" : "Stopped"}

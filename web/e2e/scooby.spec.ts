@@ -1343,6 +1343,8 @@ test("records a simulated walk on just the selected pet and releases location on
   await button(page, "Save exercise").click();
   const body = (await saved).postDataJSON();
   expect(body.meters).toBe(11);
+  expect(body.startTime).toMatch(/^\d{2}:\d{2}$/);
+  expect(body.withPerson).toBe("vincent");
   expect(body.seconds).toBeGreaterThan(0);
   expect(JSON.stringify(body)).not.toMatch(
     /latitude|longitude|coords|47\.0001|-122\.1/,
@@ -1485,4 +1487,53 @@ test("two Walk sessions on one day survive reload and can be edited and deleted 
   await expect(page.getByLabel("miles goal 50%")).toBeVisible();
   await button(page, "View exercise analytics").click();
   await expect(page.getByText("1 session · 1 active day")).toBeVisible();
+});
+
+test("family timeline keeps walks in time order with separate participant and recorder", async ({
+  page,
+}) => {
+  await login(page);
+  await expect(button(page, "Family timeline")).toHaveCount(0);
+  await addPet(page, "Willow");
+  await button(page, "Health").click();
+  for (const [time, person] of [
+    ["09:10", "jackie"],
+    ["07:00", "vincent"],
+  ]) {
+    await button(page, "Add entry").click();
+    await sheet(page).getByLabel("Type").selectOption("exercise");
+    await sheet(page).getByLabel("Activity").fill("Walk");
+    await sheet(page).getByLabel("Date", { exact: true }).fill("2025-03-01");
+    await sheet(page).getByLabel("Start time").fill(time);
+    await expect(sheet(page).getByLabel("Exercised with")).toHaveValue(
+      "vincent",
+    );
+    await sheet(page).getByLabel("Exercised with").selectOption(person);
+    await sheet(page).getByLabel("Minutes").fill("18");
+    await sheet(page).getByLabel("Distance (mi)").fill("0.75");
+    await button(page, "Save exercise").click();
+    await expect(sheet(page)).toHaveCount(0);
+  }
+  await page.reload();
+  await switchTo(page, "Willow");
+  await expect(button(page, "Family timeline")).toContainText(
+    "9:10 AM · With Jackie",
+  );
+  await button(page, "Family timeline").click();
+  const feed = page.getByRole("region", { name: "Family timeline" });
+  const entries = feed.getByRole("article");
+  await expect(entries).toHaveCount(2);
+  await expect(entries.first()).toContainText("Walk with Jackie");
+  await expect(entries.first()).toContainText("00:18:00 · 0.75 mi");
+  await expect(entries.first()).toContainText("Logged by Vincent");
+  await expect(entries.last()).toContainText("7:00 AM");
+  await feed.getByLabel("Filter timeline").selectOption("Photo");
+  await expect(entries).toHaveCount(0);
+  await feed.getByLabel("Filter timeline").selectOption("Exercise");
+  await button(page, "Refresh timeline").click();
+  await expect(entries).toHaveCount(2);
+  await button(page, "Back to dashboard").click();
+  await switchTo(page, "Scooby");
+  await button(page, "Family timeline").click();
+  await expect(feed.getByText("Walk with Jackie")).toHaveCount(0);
 });

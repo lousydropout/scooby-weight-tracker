@@ -1,0 +1,94 @@
+.family-feed > .row:first-child {
+  margin: 12px 0;
+}
+.family-feed h2 {
+  font-size: clamp(21px, 6vw, 26px);
+}
+.family-feed .row .link {
+  width: 44px;
+  font-size: 22px;
+}
+.feed-toolbar select {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  font-size: 16px;
+  font-weight: 650;
+  border-radius: 12px;
+  min-height: 44px;
+  padding: 0 10px;
+  max-width: 70%;
+}
+.family-feed small {
+  font-size: 14px;
+  color: var(--muted);
+}
+.family-feed h3 {
+  margin: 20px 0 8px;
+}
+.feed-item {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 12px;
+  position: relative;
+  padding: 10px 0 12px;
+  overflow-wrap: anywhere;
+}
+.feed-item:before {
+  content: "";
+  width: 1px;
+  background: var(--line);
+  position: absolute;
+  top: 50px;
+  bottom: 0;
+  left: 20px;
+}
+.feed-icon {
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  background: var(--selected);
+  color: var(--mint);
+  font-size: 23px;
+}
+.feed-item h4 {
+  font-size: 19px;
+  font-weight: 750;
+  margin: 3px 0;
+}
+.feed-item p {
+  font-size: 16px;
+  margin: 2px 0 5px;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+.feed-item summary {
+  cursor: pointer;
+  padding: 11px 0;
+  color: var(--mint);
+  font-size: 16px;
+}
+.feed-item small:last-child {
+  display: block;
+  margin-top: 4px;
+}
+.feed-photo {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr) 20px;
+  text-align: left;
+  margin: 5px 0;
+  color: var(--text);
+  font-size: 17px;
+}
+.feed-photo img {
+  width: 60px;
+  height: 60px;
+  object-fit: cover;
+  border-radius: 10px;
+}
+.feed-photo svg {
+  color: var(--mint);
+}

@@ -1,6 +1,7 @@
 import { formatDay } from "./data.ts";
 import { dayInput, dayNumber, parseDay } from "./dates.ts";
 export type PhotoMeta = {
+  loggedBy?: string;
   id: string;
   day: string;
   captured: string;
