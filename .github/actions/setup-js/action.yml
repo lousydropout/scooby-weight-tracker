@@ -1,0 +1,26 @@
+name: Set up Scooby JS tools
+description: Install Node for CLI compatibility and the pinned Linux Bun release
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      with:
+        node-version: 24
+        package-manager-cache: false
+    - name: Verify and install Bun for the Ubuntu x64 runner
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd "$GITHUB_WORKSPACE"
+        version=1.4.5
+        sha256=94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb
+        for manifest in package.json web/package.json; do
+          test "$(node -p "require('./$manifest').packageManager")" = "bun@$version"
+        done
+        cd "$RUNNER_TEMP"
+        curl -fsSL --retry 3 "https://github.com/oven-sh/bun/releases/download/bun-v$version/bun-linux-x64.zip" -o bun.zip
+        echo "$sha256  bun.zip" | sha256sum --check -
+        unzip -q bun.zip
+        ln -s bun bun-linux-x64/bunx
+        test "$(bun-linux-x64/bun --version)" = "$version"
+        echo "$RUNNER_TEMP/bun-linux-x64" >> "$GITHUB_PATH"

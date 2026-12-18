@@ -20,7 +20,7 @@ export default defineConfig({
   ],
   webServer: {
     command:
-      'npm run build:e2e && "' +
+      'bun run build:e2e && "' +
       (process.env.PYTHON || "python3") +
       '" -B e2e/server.py',
     url: baseURL + "/__test/ready",

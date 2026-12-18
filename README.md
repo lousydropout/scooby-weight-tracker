@@ -54,14 +54,16 @@ Scooby keeps the original DynamoDB partition. New pets use the `pet#` prefix wit
 
 ## Local verification
 
-GitHub Actions runs four checks on pushes and pull requests. Use Python 3.13 and Node 24 to run the same checks locally. They need no AWS credentials, live user accounts or Terraform workspace access.
+GitHub Actions runs four checks on pushes and pull requests. Use Python 3.13, Bun 1.4.5 and Node 24 to run the same checks locally. They need no AWS credentials, live user accounts or Terraform workspace access.
 
 - Lambda tests use Moto and a simulated Cognito client. Both line and branch coverage must reach 90% across `src/`.
-- Vitest checks the AWS CDK v2 stack, including the staged Python files, API authorization, table keys, regional domain, certificate reference and retention policies. CI also synthesizes the stack and fails on high or critical npm advisories in either project.
+- Vitest checks the AWS CDK v2 stack, including the staged Python files, API authorization, table keys, regional domain, certificate reference and retention policies. CI also synthesizes the stack and fails on high or critical dependency advisories in either project.
 - Vitest and React Testing Library cover the PWA and service worker. Line, statement, branch and function coverage must each reach 80% overall.
 - Playwright exercises the production build configuration with a local API in desktop Chromium and mobile WebKit. The server on `127.0.0.1:4281` uses the Python handlers with a fresh in-memory DynamoDB table per test. Login uses a fake code. Tests never send email or write to the live tracker.
 
 The [Scooby tests workflow](https://github.com/lousydropout/scooby-weight-tracker/actions/workflows/tests.yml) has read-only access to repository contents. Scooby's Actions settings allow external actions only at the pinned commits for `actions/checkout`, `actions/setup-node` and `actions/setup-python`. When upgrading one, add the reviewed commit SHA to **Settings → Actions → General** before updating `.github/workflows/tests.yml`. Remove the old entry after the new run passes.
+
+Bun manages the root project and `web/` separately. Commit each `bun.lock` with its corresponding package changes. Use `bun run test` to run Vitest with the project settings. The shorter `bun test` invokes Bun's own runner. Keep Node 24 installed for the CDK CLI and other Node-based tools. When upgrading Bun, update both `packageManager` fields and the version and SHA-256 in `.github/actions/setup-js/action.yml`.
 
 From the repository root, run the Lambda tests and the infrastructure checks.
 
@@ -72,24 +74,24 @@ python -m pip install -r tests/requirements.txt
 AWS_ACCESS_KEY_ID=testing AWS_SECRET_ACCESS_KEY=testing AWS_DEFAULT_REGION=us-west-2 \
   AWS_EC2_METADATA_DISABLED=true PYTHONPATH=src python -B -m coverage run -m unittest discover -s tests -v
 python tests/check_coverage.py
-npm ci --ignore-scripts
-npm audit --audit-level=high
-npm run build
-npm test
-npm run synth
+bun install --frozen-lockfile --ignore-scripts
+bun audit --audit-level=high
+bun run build
+bun run test
+bun run synth
 ```
 
 Keep the virtual environment active for the browser tests. Install the browser binaries on first use and after Playwright upgrades. On Linux, add `--with-deps` to the install command if system libraries are missing.
 
 ```sh
 cd web
-npm ci
-npm audit --audit-level=high
-npm run typecheck
-npm test
-npm run build
-npx playwright install chromium webkit
-npm run test:e2e
+bun install --frozen-lockfile --ignore-scripts
+bun audit --audit-level=high
+bun run typecheck
+bun run test
+bun run build
+bunx --no-install playwright install chromium webkit
+bun run test:e2e
 ```
 
 Backend coverage is in `coverage/python.json`. Open `web/coverage/index.html` for frontend coverage. Playwright keeps failed traces in `web/test-results/`. The browser test build goes to `web/.e2e-dist/` so it stays separate from the release in `web/dist/`.
@@ -100,8 +102,8 @@ For local UI work point `VITE_API_URL` at a mock API. The production API permits
 
 The private release was deployed directly to AWS in the personal account in us-west-2. The PWA bucket and CloudFront distribution are managed separately. Keep the private Cognito state and membership files outside the repository. `ops/provision_auth.py` is for initial provisioning or adding approved members with the **existing** state file. It suppresses invitations. Removing someone from the input alone does not revoke access. Remove their subject from both the allowlist and the profile mapping on both Lambdas and disable the account in Cognito.
 
-**AWS CDK adoption is pending.** The TypeScript stack models the API, both Lambdas and the existing table. `npm run synth` builds a local CloudFormation template and stages the Lambda source in `cdk.out/`. Follow the [resource adoption guide](infra/README.md) before any deployment. A normal first deploy could collide with existing resources. Keep the old Terraform Cloud workspace frozen during the handoff.
+**AWS CDK manages the live API.** The `ScoobyApi` CloudFormation stack in the personal account in `us-west-2` owns the two functions, their invocation permissions, the table and API Gateway resources. `bun run synth` produces the local template and stages the Python files in `cdk.out/`. Review the [stack inventory and release checks](infra/README.md) before future changes. The legacy Terraform workspace was not modified. Avoid applying its old configuration to CDK-managed resources.
 
-For a direct release, verify the account and current revisions and save private copies of both Lambda packages, configuration, site and data. Deploy the contents of `src/` at the root of the Lambda archive to both handlers. Keep JWT protection on the data routes throughout. Upload built assets before the HTML and worker, revalidate both entry points, then invalidate the Scooby CloudFront cache. Check anonymous reads and writes return 401, test the session endpoint and verify the history against the backup without making test writes.
+For an emergency direct release, verify the account and current revisions and save private copies of both Lambda packages, configuration, site and data. Deploy the contents of `src/` at the root of the Lambda archive to both handlers. Keep JWT protection on the data routes throughout. Upload built assets before the HTML and worker, revalidate both entry points, then invalidate the Scooby CloudFront cache. Check anonymous reads and writes return 401, test the session endpoint and verify the history against the backup without making test writes.
 
 For recovery, use a known working private release of both functions and the PWA. Never revert to the public PIN build or remove the gateway authorizer. Do not restore an old table snapshot over newer readings.
