@@ -2,7 +2,7 @@
 
 Scooby tracks family and pet weights, notes and photos. Use the [web app](https://scooby.doingcloudstuff.com/) or try the [React Native and Expo prototype](mobile/README.md).
 
-[Run locally](#run-locally) · [Run tests](#local-verification) · [Prepare for TestFlight](mobile/README.md#release-configuration) · [Deploy to AWS](#deployment-and-recovery)
+[Run locally](#run-locally) · [Run tests](#local-verification) · [PWA usability audit](docs/pwa-ux-audit-2026-12-18.md) · [Prepare for TestFlight](mobile/README.md#release-configuration) · [Deploy to AWS](#deployment-and-recovery)
 
 ## Appearance
 
