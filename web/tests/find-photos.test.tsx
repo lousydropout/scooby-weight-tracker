@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "./render";
 import { it, expect, vi } from "vitest";
 import FindPhotos, { matchWindow } from "../src/FindPhotos";
 import { parseDay } from "../src/dates";
@@ -42,14 +42,14 @@ function setup() {
       static revokeObjectURL = revoke;
     },
   );
-  const view = render(
+  const view = render(() => (
     <FindPhotos
       dates={["2025-03-09"]}
       title="Mochi"
       review={review}
       close={close}
-    />,
-  );
+    />
+  ));
   const search = (files: File[]) =>
     fireEvent.change(screen.getByLabelText("Photos to search"), {
       target: { files },
@@ -65,8 +65,10 @@ it("skips non-images, oversize files, missing camera dates and out-of-range phot
     .mockResolvedValueOnce("2025-03-12T00:00:00Z");
   search([]);
   search([big, new File(["x"], "notes.txt"), photoFile(), photoFile()]);
-  expect(await screen.findByRole("status")).toHaveTextContent(
-    /No matches.*1 outside.*1 without.*2 non-images/,
+  await waitFor(() =>
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /No matches.*1 outside.*1 without.*2 non-images/,
+    ),
   );
   expect(taken).toHaveBeenCalledTimes(2);
   click("Search again");

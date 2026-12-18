@@ -46,22 +46,28 @@ function handle(path, mode = "cors", method = "GET") {
 it("precaches just the shell and distinct local assets, then retires only older Scooby caches", async () => {
   fetch.mockResolvedValueOnce(
     new Response(
-      '<script src="/assets/a.js"></script><link href="/assets/b.css"><link href="/assets/b.css"><img src="/api/private">',
+      '<script src="/assets/a.js"></script><link rel="modulepreload" crossorigin href="/assets/vendor-hash.js"><link href="/assets/b.css"><link href="/assets/b.css"><img src="/api/private">',
     ),
   );
   await lifecycle("install");
-  expect(cache.addAll).toHaveBeenCalledWith(["/assets/a.js", "/assets/b.css"]);
+  expect(cache.addAll).toHaveBeenCalledWith([
+    "/assets/a.js",
+    "/assets/vendor-hash.js",
+    "/assets/b.css",
+  ]);
   expect(worker.skipWaiting).toHaveBeenCalledOnce();
   const current = store.open.mock.calls[0][0];
   store.keys.mockResolvedValueOnce([
     "unrelated",
     current,
     "scooby-shell-obsolete",
+    "scooby-shell-v8",
     "startPage",
   ]);
   await lifecycle("activate");
   expect(store.delete.mock.calls.flat()).toEqual([
     "scooby-shell-obsolete",
+    "scooby-shell-v8",
     "startPage",
   ]);
   expect(worker.clients.claim).toHaveBeenCalledOnce();

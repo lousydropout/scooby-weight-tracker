@@ -1,69 +1,81 @@
-import { useEffect, useState } from "react";
+import { createSignal, createEffect, createMemo } from "solid-js";
+import { watch } from "./reactive";
 import {
   CaretRightIcon,
   ExportIcon,
   PlusSquareIcon,
   ToggleRightIcon,
   XIcon,
-} from "@phosphor-icons/react";
+} from "./icons";
 import {
   dismissalKey,
   isIOSBrowser,
   promptDismissed,
   rememberDismissal,
 } from "./install";
-
 export function useInstallGuide() {
-  const [eligible] = useState(() =>
-    isIOSBrowser(
-      navigator,
-      window.matchMedia("(display-mode: standalone)").matches,
-    ),
+  const eligible = isIOSBrowser(
+    navigator,
+    window.matchMedia("(display-mode: standalone)").matches,
   );
-  const [hidden, setHidden] = useState(() => !eligible || promptDismissed());
-  const [open, setOpen] = useState(false);
-
+  const [hidden, setHidden] = createSignal(!eligible || promptDismissed());
+  const [open, setOpen] = createSignal(false);
   function dismiss() {
     setOpen(false);
     setHidden(true);
     rememberDismissal();
   }
-  useEffect(() => {
-    if (!eligible) return;
-    function onStorage(e: StorageEvent) {
-      if (e.key === dismissalKey && e.newValue === "1") setHidden(true);
-    }
-    window.addEventListener("storage", onStorage);
-    window.addEventListener("appinstalled", dismiss);
-    return () => {
-      window.removeEventListener("storage", onStorage);
-      window.removeEventListener("appinstalled", dismiss);
-    };
-  }, [eligible]);
-
-  const show = eligible ? () => setOpen(true) : undefined;
-  const banner = !hidden && show && (
-    <aside className="install-banner" aria-label="Install Scooby">
-      <button className="install-link" onClick={show} aria-haspopup="dialog">
-        <PlusSquareIcon size={22} />
-        Add to Home Screen
-        <CaretRightIcon weight="bold" size={14} />
-      </button>
-      <button
-        className="install-dismiss"
-        onClick={dismiss}
-        aria-label="Dismiss install prompt"
-      >
-        <XIcon size={17} weight="bold" />
-      </button>
-    </aside>
+  createEffect(
+    watch(() => [eligible]),
+    () => {
+      if (!eligible) return;
+      function onStorage(e: StorageEvent) {
+        if (e.key === dismissalKey && e.newValue === "1") setHidden(true);
+      }
+      window.addEventListener("storage", onStorage);
+      window.addEventListener("appinstalled", dismiss);
+      return () => {
+        window.removeEventListener("storage", onStorage);
+        window.removeEventListener("appinstalled", dismiss);
+      };
+    },
   );
-  return { banner, show, open, close: () => setOpen(false), dismiss };
+  const show = eligible ? () => setOpen(true) : undefined;
+  const banner = createMemo(
+    () =>
+      !hidden() &&
+      show && (
+        <aside class="install-banner" aria-label="Install Scooby">
+          <button class="install-link" onClick={show} aria-haspopup="dialog">
+            <PlusSquareIcon size={22} />
+            Add to Home Screen
+            <CaretRightIcon weight="bold" size={14} />
+          </button>
+          <button
+            class="install-dismiss"
+            onClick={dismiss}
+            aria-label="Dismiss install prompt"
+          >
+            <XIcon size={17} weight="bold" />
+          </button>
+        </aside>
+      ),
+  );
+  return {
+    get banner() {
+      return banner();
+    },
+    show,
+    get open() {
+      return open();
+    },
+    close: () => setOpen(false),
+    dismiss,
+  };
 }
-
-export function InstallSteps({ done }: { done: () => void }) {
+export function InstallSteps(props: { done: () => void }) {
   return (
-    <div className="install-guide">
+    <div class="install-guide">
       <ol>
         <li>
           <ExportIcon />
@@ -90,7 +102,7 @@ export function InstallSteps({ done }: { done: () => void }) {
         Missing the option? Open Scooby in Safari and check Share → Edit
         Actions.
       </small>
-      <button className="primary" onClick={done}>
+      <button class="primary" onClick={props.done}>
         Got it
       </button>
     </div>

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "./render";
 import { it, expect, vi, beforeEach } from "vitest";
 import { activity, noGoals } from "../src/activity";
 import { Dashboard, ActivityPanel } from "../src/ActivityPanel";
@@ -63,7 +63,7 @@ it("opens analytics and reminders, loads four recent photos by assigned date and
     ...image("p" + d, "2026-12-0" + d),
     deleted: d === 6,
   }));
-  render(<Dashboard {...props} images={images} entries={[due]} />);
+  render(() => <Dashboard {...props} images={images} entries={[due]} />);
   expect(screen.getAllByRole("button", { name: /View photo/ })).toHaveLength(4);
   expect(vi.mocked(api.galleryPhoto).mock.calls.map((c) => c[1])).toEqual([
     "p2",
@@ -79,7 +79,7 @@ it("opens analytics and reminders, loads four recent photos by assigned date and
   expect(await screen.findByRole("dialog")).toBeVisible();
 });
 it("retries with the same request ID and saves fractional mile targets", async () => {
-  render(<Dashboard {...props} />);
+  render(() => <Dashboard {...props} />);
   click("Set goals");
   expect(button("Save goals")).toBeDisabled();
   input("Distance (miles)", "1.15");
@@ -99,7 +99,7 @@ it("retries with the same request ID and saves fractional mile targets", async (
 });
 it("allows clearing either goal or both without losing the version", async () => {
   const goals = { minutes: 20, hundredths: 200, version: 7 };
-  render(<Dashboard {...props} goals={goals} />);
+  render(() => <Dashboard {...props} goals={goals} />);
   expect(screen.getByLabelText("miles goal 50%")).toBeVisible();
   expect(screen.getByLabelText("min goal 100%")).toBeVisible();
   click("Edit goals");
@@ -116,7 +116,7 @@ it("allows clearing either goal or both without losing the version", async () =>
   );
 });
 it("navigates week, calendar and record details with time-only distances", () => {
-  render(<ActivityPanel {...props} />);
+  render(() => <ActivityPanel {...props} />);
   expect(button("Next period")).toBeDisabled();
   click("Previous period");
   expect(button("Previous period")).toBeDisabled();
@@ -139,9 +139,9 @@ it("navigates week, calendar and record details with time-only distances", () =>
   expect(props.health).toHaveBeenCalledOnce();
 });
 it("distinguishes non-recorded distances from a zero-distance session", () => {
-  render(
-    <Dashboard {...props} data={activity([play], play.day)} today={play.day} />,
-  );
+  render(() => (
+    <Dashboard {...props} data={activity([play], play.day)} today={play.day} />
+  ));
   expect(screen.getByText("No distance recorded today")).toBeVisible();
   expect(screen.getByText(/1 min this week/)).toBeVisible();
 });
@@ -166,7 +166,7 @@ it("shows the newest four left to right by assigned day, then by capture time", 
     { ...image("older", "2026-11-30"), caption: "Oldest" },
     { ...image("middle", "2026-12-17"), caption: "Yesterday" },
   ];
-  render(<Dashboard {...props} images={images} />);
+  render(() => <Dashboard {...props} images={images} />);
   const tiles = screen.getAllByRole("button", { name: /View photo/ });
   await waitFor(() =>
     expect(tiles.map((el) => el.textContent)).toEqual([

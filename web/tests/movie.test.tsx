@@ -1,11 +1,5 @@
 // @vitest-environment jsdom
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "./render";
 import { expect, it, beforeEach, vi } from "vitest";
 import { samples, timeline } from "../src/playback";
 import * as api from "../src/api";
@@ -84,7 +78,7 @@ beforeEach(() => {
 function open(isPet = true, review = true, images = pictures) {
   const close = vi.fn();
   const show = timeline(all, "2024-01-01", images);
-  const view = render(
+  const view = render(() => (
     <Movie
       {...{
         isPet,
@@ -97,8 +91,8 @@ function open(isPet = true, review = true, images = pictures) {
         review,
         close,
       }}
-    />,
-  );
+    />
+  ));
   return { ...view, close };
 }
 it("includes exact dates, excludes notes, and clears previous frames on privacy changes", async () => {
@@ -194,7 +188,7 @@ it("resets milestone consent each year and blocks an export after an event chang
     day: "2024-01-01",
     kind: "other" as const,
   };
-  render(
+  render(() => (
     <Movie
       profile="scooby"
       title="Scout"
@@ -205,8 +199,8 @@ it("resets milestone consent each year and blocks an export after an event chang
       events={[event, { ...event, id: "old", day: "2023-05-05" }]}
       speed={1}
       close={vi.fn()}
-    />,
-  );
+    />
+  ));
   expect(button("Milestones")).toHaveAttribute("aria-pressed", "false");
   click("Milestones");
   click("Next card");

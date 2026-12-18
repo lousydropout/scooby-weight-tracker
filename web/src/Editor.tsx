@@ -1,6 +1,6 @@
-import { useMachine } from "@xstate/react";
+import { untrack, createSignal, createMemo } from "solid-js";
+import { cell, createMachineActor } from "./reactive";
 import { draftMachine } from "./flows/weights";
-import { useRef, useState, type FormEvent } from "react";
 import {
   type Reading,
   type Change,
@@ -22,26 +22,27 @@ import {
   startingSelection,
   type Method,
 } from "./weigh";
-
-export function AddPet({
-  busy,
-  error,
-  create,
-}: {
+export function AddPet(props: {
   busy: boolean;
   error: string;
   create: (name: string, token: string) => void;
 }) {
-  const [name, setName] = useState("");
-  useUnsavedChanges(!!name.trim());
-  const request = useRef<{ name: string; token: string } | null>(null);
-  function submit(event: FormEvent) {
+  const [name, setName] = createSignal("");
+  useUnsavedChanges(() => !!name().trim());
+  const request = cell<{
+    name: string;
+    token: string;
+  } | null>(null);
+  function submit(event: SubmitEvent) {
     event.preventDefault();
-    const trimmed = name.trim();
-    if (!trimmed || busy) return;
+    const trimmed = name().trim();
+    if (!trimmed || props.busy) return;
     if (request.current?.name !== trimmed)
-      request.current = { name: trimmed, token: crypto.randomUUID() };
-    create(trimmed, request.current.token);
+      request.current = {
+        name: trimmed,
+        token: crypto.randomUUID(),
+      };
+    props.create(trimmed, request.current.token);
   }
   return (
     <form onSubmit={submit}>
@@ -50,34 +51,26 @@ export function AddPet({
         <input
           required
           placeholder="Enter a name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
+          value={name()}
+          onInput={(e) => setName(e.target.value)}
           data-pet-name
-          disabled={busy}
-          autoComplete="off"
-          maxLength={32}
+          disabled={props.busy}
+          autocomplete="off"
+          maxlength={32}
         />
       </label>
       <small>
         Each pet has its own history, chart and photos. All three members can
         view and manage them.
       </small>
-      {error && <p role="alert">{error}</p>}
-      <button className="primary" disabled={!name.trim() || busy}>
-        {busy ? "Adding…" : "Add pet"}
+      {props.error && <p role="alert">{props.error}</p>}
+      <button class="primary" disabled={!name().trim() || props.busy}>
+        {props.busy ? "Adding…" : "Add pet"}
       </button>
     </form>
   );
 }
-
-export function Editor({
-  initialDay,
-  page,
-  row,
-  commit,
-  busy,
-  error,
-}: {
+export function Editor(props: {
   page: HistoryPage;
   initialDay?: string;
   row?: Reading;
@@ -85,94 +78,122 @@ export function Editor({
   busy: boolean;
   error: string;
 }) {
-  const { profile, viewer, pets } = page;
-  const [selection, select] = useState(() =>
-    startingSelection(page, profile, viewer),
+  // Seed the draft once per opened editor. Background refreshes must not overwrite edits.
+  const { page, row, initialDay } = untrack(() => ({
+    page: props.page,
+    row: props.row,
+    initialDay: props.initialDay,
+  }));
+  const [selection, select] = createSignal(
+    startingSelection(page, page.profile, page.viewer),
   );
-  const { method, person, pet } = selection;
-  const paired = method === "together";
-  const target = destination(selection);
-  const label = (id: string) => nameOf(id, pets);
-  const [human, setHuman] = useState("");
-  const [combined, setCombined] = useState("");
-  const [photo, setPhoto] = useState<Prepared | null>();
-  const [draft, send] = useMachine(
+  const paired = createMemo(() => selection().method === "together");
+  const target = createMemo(() => destination(selection()));
+  const label = (id: string) => nameOf(id, props.page.pets);
+  const [human, setHuman] = createSignal("");
+  const [combined, setCombined] = createSignal("");
+  const [photo, setPhoto] = createSignal<Prepared | null>();
+  const [draft, send] = createMachineActor(
     draftMachine.provide({
-      actions: { commit: (_, { change, target }) => commit(change, target) },
+      actions: {
+        commit: (_, { change, target }) => props.commit(change, target),
+      },
     }),
   );
-  const processing = draft.matches("preparing");
+  const processing = createMemo(() => draft().matches("preparing"));
   function setProcessing(value: boolean) {
-    send({ type: value ? "PREPARE" : "PREPARED" });
+    send({
+      type: value ? "PREPARE" : "PREPARED",
+    });
   }
-  const validation = draft.context.validation;
+  const validation = createMemo(() => draft().context.validation);
   function setValidation(message: string) {
-    send({ type: "VALIDATION", message });
+    send({
+      type: "VALIDATION",
+      message,
+    });
   }
-  const [weights, setWeights] = useState<Record<string, string>>(() =>
-    row ? { [profile]: weightText(Number(row.weight)) } : {},
+  const [weights, setWeights] = createSignal<Record<string, string>>(
+    row
+      ? {
+          [page.profile]: weightText(Number(row.weight)),
+        }
+      : {},
   );
-  const weight = weights[target] ?? "";
-  const [opened] = useState(() => new Date());
-  const [initialTime] = useState(() =>
-    initialDay
-      ? initialDay + localInput(opened).slice(10)
-      : localInput(row ? dateOf(row) : opened),
-  );
-  const [at, setAt] = useState(initialTime);
-  const [note, setNote] = useState(row?.note ?? "");
+  const weight = createMemo(() => weights()[target()] ?? "");
+  const opened = new Date();
+  const initialTime = initialDay
+    ? initialDay + localInput(opened).slice(10)
+    : localInput(row ? dateOf(row) : opened);
+  const [at, setAt] = createSignal(initialTime);
+  const [note, setNote] = createSignal(row?.note ?? "");
   useUnsavedChanges(
-    note !== (row?.note ?? "") ||
-      at !== initialTime ||
-      processing ||
-      !!photo ||
-      (photo === null && !!row?.hasPhoto) ||
-      !!combined ||
-      !!human ||
-      (row
-        ? weight !== weightText(Number(row.weight))
-        : Object.values(weights).some(Boolean)),
+    () =>
+      note() !== (props.row?.note ?? "") ||
+      at() !== initialTime ||
+      processing() ||
+      !!photo() ||
+      (photo() === null && !!props.row?.hasPhoto) ||
+      !!combined() ||
+      !!human() ||
+      (props.row
+        ? weight() !== weightText(Number(props.row.weight))
+        : Object.values(weights()).some(Boolean)),
   );
-  let result = "",
-    problem = "";
-  if (paired && combined && human) {
-    try {
-      result = pairedWeights(combined, human).pet;
-    } catch (e) {
-      problem = (e as Error).message;
+  const resultData = createMemo(() => {
+    let result = "",
+      problem = "";
+    if (paired() && combined() && human()) {
+      try {
+        result = pairedWeights(combined(), human()).pet;
+      } catch (e) {
+        problem = (e as Error).message;
+      }
     }
-  }
+    return {
+      result,
+      problem,
+    };
+  });
   function choose(method: Method) {
     setValidation("");
-    select({ ...selection, method });
+    select({
+      ...selection(),
+      method,
+    });
   }
-  function submit(e: FormEvent) {
+  function submit(e: SubmitEvent) {
     e.preventDefault();
-    if (processing || busy) return;
+    if (processing() || props.busy) return;
     try {
-      const entry = measurement(selection, weight, combined, human);
-      const v = fields(entry.weight, at, note, row);
+      const entry = measurement(selection(), weight(), combined(), human());
+      const v = fields(entry.weight, at(), note(), props.row);
       // Keep second precision for quick successive weigh-ins, but preserve the
       // displayed minute and the same timestamp if a save has to be retried.
-      if (!row && at === localInput(opened)) v.at = opened.toISOString();
+      if (!props.row && at() === localInput(opened))
+        v.at = opened.toISOString();
       const payload = {
         ...v,
-        galleryPhoto: photo
-          ? { ...photo, day: at.slice(0, 10), caption: "" }
+        galleryPhoto: photo()
+          ? {
+              ...photo()!,
+              day: at().slice(0, 10),
+              caption: "",
+            }
           : undefined,
-        photo: row?.hasPhoto && photo === null ? null : undefined,
+        photo: props.row?.hasPhoto && photo() === null ? null : undefined,
         pair: entry.pair,
       };
       send({
         type: "VALID",
         submission: {
-          target,
+          target: target(),
           change: {
             ...payload,
             requestId: crypto.randomUUID(),
-            action: row ? "edit" : "add",
-            id: row?.id,
-            version: row?.version,
+            action: props.row ? "edit" : "add",
+            id: props.row?.id,
+            version: props.row?.version,
           },
         },
       });
@@ -181,14 +202,10 @@ export function Editor({
     }
   }
   return (
-    <form className="weight-form" onSubmit={submit}>
-      {!row && (
+    <form class="weight-form" onSubmit={submit}>
+      {!props.row && (
         <>
-          <div
-            className="mode-switch"
-            role="group"
-            aria-label="Weighing method"
-          >
+          <div class="mode-switch" role="group" aria-label="Weighing method">
             {(
               [
                 ["pet", "Pet only"],
@@ -199,56 +216,60 @@ export function Editor({
               <button
                 type="button"
                 disabled={
-                  busy || (key !== "person" && !Object.keys(pets).length)
+                  props.busy ||
+                  (key !== "person" && !Object.keys(props.page.pets).length)
                 }
-                key={key}
-                aria-pressed={method === key}
+                aria-pressed={selection().method === key ? "true" : "false"}
                 onClick={() => choose(key)}
               >
                 {text}
               </button>
             ))}
           </div>
-          <div className={paired ? "pair-inputs" : "single-profile"}>
-            {method !== "person" && (
+          <div class={paired() ? "pair-inputs" : "single-profile"}>
+            {selection().method !== "person" && (
               <label>
                 Pet
                 <select
                   aria-label="Pet"
-                  value={pet}
-                  disabled={busy}
+                  value={selection().pet}
+                  disabled={props.busy}
                   onChange={(e) => {
-                    select({ ...selection, pet: e.target.value });
+                    select({
+                      ...selection(),
+                      pet: e.target.value,
+                    });
                     setCombined("");
                     setValidation("");
                   }}
                 >
-                  {Object.entries(pets).map(([id, name]) => (
-                    <option value={id} key={id}>
-                      {name}
-                    </option>
+                  {Object.entries(props.page.pets).map(([id, name]) => (
+                    <option value={id}>{name}</option>
                   ))}
                 </select>
               </label>
             )}
-            {method !== "pet" && (
+            {selection().method !== "pet" && (
               <label>
                 Person
                 <select
                   aria-label="Person"
-                  value={person}
-                  disabled={busy}
+                  value={selection().person}
+                  disabled={props.busy}
                   onChange={(e) => {
-                    select({ ...selection, person: e.target.value });
+                    select({
+                      ...selection(),
+                      person: e.target.value,
+                    });
                     setHuman("");
                     setCombined("");
                     setValidation("");
                   }}
                 >
-                  {people(page).map((id) => (
-                    <option value={id} key={id}>
+                  {people(props.page).map((id) => (
+                    <option value={id}>
                       {label(id)}
-                      {viewer === id ? " (me)" : ""}
+                      {props.page.viewer === id ? " (me)" : ""}
                     </option>
                   ))}
                 </select>
@@ -257,64 +278,71 @@ export function Editor({
           </div>
         </>
       )}
-      {paired ? (
-        <div className="together">
-          <div className="pair-inputs">
+      {paired() ? (
+        <div class="together">
+          <div class="pair-inputs">
             <label>
               Together (lb)
               <input
-                inputMode="decimal"
-                disabled={busy}
+                inputmode="decimal"
+                disabled={props.busy}
                 required
                 placeholder="0.0"
-                value={combined}
-                onChange={(e) => {
+                value={combined()}
+                onInput={(e) => {
                   setCombined(e.target.value);
                   setValidation("");
                 }}
               />
             </label>
             <label>
-              {label(person)} alone (lb)
+              {label(selection().person)} alone (lb)
               <input
-                inputMode="decimal"
-                disabled={busy}
+                inputmode="decimal"
+                disabled={props.busy}
                 required
                 placeholder="0.0"
-                value={human}
-                onChange={(e) => {
+                value={human()}
+                onInput={(e) => {
                   setHuman(e.target.value);
                   setValidation("");
                 }}
               />
             </label>
           </div>
-          <div className="pair-result row spread" role="status">
+          <div class="pair-result row spread" role="status">
             <span>
-              {label(pet)}
-              <small>Together − {label(person)}</small>
+              {label(selection().pet)}
+              <small>Together − {label(selection().person)}</small>
             </span>
-            <strong>{result ? weightText(Number(result)) + " lb" : "—"}</strong>
+            <strong>
+              {resultData().result
+                ? weightText(Number(resultData().result)) + " lb"
+                : "—"}
+            </strong>
           </div>
-          {problem && (
-            <small className="danger" role="alert">
-              {problem}
+          {resultData().problem && (
+            <small class="danger" role="alert">
+              {resultData().problem}
             </small>
           )}
           <small>Both weights will be saved.</small>
         </div>
       ) : (
         <label>
-          {label(target)}’s weight (lb)
+          {label(target())}’s weight (lb)
           <input
             required
-            inputMode="decimal"
-            disabled={busy}
+            inputmode="decimal"
+            disabled={props.busy}
             type="text"
             placeholder="0.0"
-            value={weight}
-            onChange={(e) => {
-              setWeights({ ...weights, [target]: e.target.value });
+            value={weight()}
+            onInput={(e) => {
+              setWeights({
+                ...weights(),
+                [target()]: e.target.value,
+              });
               setValidation("");
             }}
           />
@@ -325,67 +353,79 @@ export function Editor({
         <input
           type="datetime-local"
           required
-          value={at}
-          disabled={busy}
+          value={at()}
+          disabled={props.busy}
           max={localInput(new Date())}
-          onChange={(e) => setAt(e.target.value)}
+          onInput={(e) => setAt(e.target.value)}
         />
       </label>
-      {paired && (
-        <fieldset className="attachment-owner">
+      {paired() && (
+        <fieldset class="attachment-owner">
           <legend>Attach note and photo to</legend>
-          <div className="mode-switch">
+          <div class="mode-switch">
             {(["pet", "person"] as const).map((recipient) => (
               <button
-                key={recipient}
                 type="button"
-                aria-pressed={target === selection[recipient]}
-                disabled={busy}
-                onClick={() => select({ ...selection, recipient })}
+                aria-pressed={
+                  target() === selection()[recipient] ? "true" : "false"
+                }
+                disabled={props.busy}
+                onClick={() =>
+                  select({
+                    ...selection(),
+                    recipient,
+                  })
+                }
               >
-                {label(selection[recipient])}
+                {label(selection()[recipient])}
               </button>
             ))}
           </div>
         </fieldset>
       )}
       <label>
-        Note{paired ? " for " + label(target) : ""} <small>Optional</small>
+        Note{paired() ? " for " + label(target()) : ""} <small>Optional</small>
         <textarea
           placeholder="At home, after a walk…"
           rows={2}
-          value={note}
-          disabled={busy}
-          maxLength={500}
-          onChange={(e) => setNote(e.target.value)}
+          value={note()}
+          disabled={props.busy}
+          maxlength={500}
+          onInput={(e) => setNote(e.target.value)}
         />
       </label>
       <PhotoInput
-        owner={paired ? label(target) : undefined}
-        profile={target}
-        row={row}
-        photo={photo}
+        owner={paired() ? label(target()) : undefined}
+        profile={target()}
+        row={props.row}
+        photo={photo()}
         setPhoto={setPhoto}
-        processing={processing}
+        processing={processing()}
         setProcessing={setProcessing}
-        disabled={busy}
+        disabled={props.busy}
       />
       <small>
         All three members can view and edit weights, notes and photos.
       </small>
-      <div className="save-weight">
-        {(validation || error) && <p role="alert">{validation || error}</p>}
-        {paired && result && (
-          <span className="compact-result" aria-hidden="true">
-            {label(pet)} · {weightText(Number(result))} lb
+      <div class="save-weight">
+        {(validation() || props.error) && (
+          <p role="alert">{validation() || props.error}</p>
+        )}
+        {paired() && resultData().result && (
+          <span class="compact-result" aria-hidden="true">
+            {label(selection().pet)} · {weightText(Number(resultData().result))}{" "}
+            lb
           </span>
         )}
-        <button className="primary" disabled={busy || processing || !!problem}>
-          {busy
+        <button
+          class="primary"
+          disabled={props.busy || processing() || !!resultData().problem}
+        >
+          {props.busy
             ? "Saving…"
-            : row
+            : props.row
               ? "Save changes"
-              : paired
+              : paired()
                 ? "Save both weights"
                 : "Save weight"}
         </button>

@@ -1,6 +1,6 @@
-import { useMachine } from "@xstate/react";
+import { createMemo, createSignal, lazy, Loading } from "solid-js";
+import { createMachineActor } from "./reactive";
 import { careSaveMachine } from "./flows/exercise";
-import { lazy, Suspense, useState } from "react";
 import {
   PlusIcon,
   PersonSimpleWalkIcon,
@@ -9,7 +9,7 @@ import {
   PencilSimpleIcon,
   ImagesIcon,
   BellIcon,
-} from "@phosphor-icons/react";
+} from "./icons";
 import {
   categories,
   complete,
@@ -29,7 +29,6 @@ import { Exercise } from "./Exercise";
 import Push from "./Push";
 import "./health.css";
 import { exerciseInfo } from "./timeline";
-
 const Report = lazy(() => import("./Report"));
 const date = (d: string) => formatDay(dayDate(d));
 type Props = {
@@ -55,85 +54,96 @@ type Draft = {
   recorded?: boolean;
   mode?: "complete" | "restore" | "delete";
 };
+function Editor(
+  props: Pick<
+    Props,
+    "viewer" | "family" | "profile" | "today" | "updated" | "authFailed"
+  > & {
+    draft: Draft;
+    close: () => void;
+  },
+) {
+  const family = createMemo(() => props.family ?? []);
 
-function Editor({
-  draft,
-  viewer,
-  family = [],
-  close,
-  profile,
-  today,
-  updated,
-  authFailed,
-}: Pick<
-  Props,
-  "viewer" | "family" | "profile" | "today" | "updated" | "authFailed"
-> & {
-  draft: Draft;
-  close: () => void;
-}) {
-  const { value, entry, recorded } = draft;
-  const [fields, set] = useState<CareFields>(() =>
-    entry ? value : { ...value, withPerson: viewer },
+  const [fields, set] = createSignal<CareFields>(
+    props.draft.entry
+      ? props.draft.value
+      : {
+          ...props.draft.value,
+          withPerson: props.viewer,
+        },
   );
-  const [mode, confirm] = useState(draft.mode);
-  const [saveState, sendSave] = useMachine(
+  const [mode, confirm] = createSignal(props.draft.mode);
+  const [saveState, sendSave] = createMachineActor(
     careSaveMachine.provide({
       actions: {
         saved: (_, result) => {
-          updated(result);
-          close();
+          props.updated(result);
+          props.close();
         },
         failed: (_, { cause }) => {
-          authFailed(cause);
+          props.authFailed(cause);
         },
       },
     }),
   );
-  const busy = saveState.matches("saving"),
-    error = saveState.context.error;
-  const [requestId] = useState(() => crypto.randomUUID());
+  const busy = createMemo(() => saveState().matches("saving")),
+    error = createMemo(() => saveState().context.error);
+  const requestId = crypto.randomUUID();
   const patch = (changes: Partial<CareFields>) =>
-    set((old) => ({ ...old, ...changes }));
-  const exercise = fields.kind === "exercise";
-  const [distance, editDistance] = useState(
-    value.meters == null ? "" : miles(value.meters),
+    set((old) => ({
+      ...old,
+      ...changes,
+    }));
+  const exercise = createMemo(() => fields().kind === "exercise");
+  const [distance, editDistance] = createSignal(
+    props.draft.value.meters == null ? "" : miles(props.draft.value.meters),
   );
-  const [minutes, setMinutes] = useState(
-    value.seconds ? String(Math.floor(value.seconds / 60)) : "",
+  const [minutes, setMinutes] = createSignal(
+    props.draft.value.seconds
+      ? String(Math.floor(props.draft.value.seconds / 60))
+      : "",
   );
-  const [seconds, setSeconds] = useState(String((value.seconds ?? 0) % 60));
-  const elapsed = Number(minutes) * 60 + Number(seconds);
-  const [changed, setChanged] = useState(false);
-  const keepSplits =
-    !changed &&
-    elapsed === value.seconds &&
-    value.startTime === fields.startTime;
+  const [seconds, setSeconds] = createSignal(
+    String((props.draft.value.seconds ?? 0) % 60),
+  );
+  const elapsed = createMemo(() => Number(minutes()) * 60 + Number(seconds()));
+  const [changed, setChanged] = createSignal(false);
+  const keepSplits = createMemo(
+    () =>
+      !changed() &&
+      elapsed() === props.draft.value.seconds &&
+      props.draft.value.startTime === fields().startTime,
+  );
   function submit() {
-    if (busy) return;
+    if (busy()) return;
     const action =
-      mode === "delete"
+      mode() === "delete"
         ? "deleteCare"
-        : mode === "restore"
+        : mode() === "restore"
           ? "restoreCare"
-          : entry
+          : props.draft.entry
             ? "editCare"
             : "addCare";
     const data =
-      mode === "complete" ? complete(entry!, today) : mode ? entry! : fields;
+      mode() === "complete"
+        ? complete(props.draft.entry!, props.today)
+        : mode()
+          ? props.draft.entry!
+          : fields();
     const activity =
-      exercise && !mode
+      exercise() && !mode()
         ? {
-            seconds: elapsed,
-            splits: keepSplits ? value.splits : undefined,
-            ...(changed || (!recorded && !entry)
+            seconds: elapsed(),
+            splits: keepSplits() ? props.draft.value.splits : undefined,
+            ...(changed() || (!props.draft.recorded && !props.draft.entry)
               ? {
                   meters:
-                    distance === ""
+                    distance() === ""
                       ? null
-                      : Math.round(Number(distance) * 1609.344),
+                      : Math.round(Number(distance()) * 1609.344),
                   distanceSource:
-                    distance === "" ? ("none" as const) : ("manual" as const),
+                    distance() === "" ? ("none" as const) : ("manual" as const),
                 }
               : {}),
           }
@@ -141,63 +151,66 @@ function Editor({
     sendSave({
       type: "SAVE",
       request: {
-        profile,
+        profile: props.profile,
         body: {
           ...data,
           ...activity,
           action,
-          requestId: entry ? crypto.randomUUID() : requestId,
-          id: entry?.id,
-          version: entry?.version,
+          requestId: props.draft.entry ? crypto.randomUUID() : requestId,
+          id: props.draft.entry?.id,
+          version: props.draft.entry?.version,
         },
       },
     });
   }
-  const [dirty, mark] = useState(!!recorded);
+  const [dirty, mark] = createSignal(!!props.draft.recorded);
   return (
     <Sheet
       title={
-        mode === "complete"
+        mode() === "complete"
           ? "Complete reminder?"
-          : mode === "delete"
+          : mode() === "delete"
             ? "Delete entry?"
-            : mode === "restore"
+            : mode() === "restore"
               ? "Restore entry?"
-              : recorded
+              : props.draft.recorded
                 ? "Review exercise"
-                : entry
+                : props.draft.entry
                   ? "Edit health entry"
                   : "Add health entry"
       }
-      close={close}
-      busy={busy}
-      dirty={dirty}
+      close={props.close}
+      busy={busy()}
+      dirty={dirty()}
     >
-      {mode ? (
+      {mode() ? (
         <>
           <p>
-            {value.title} · {date(value.day)}
+            {props.draft.value.title} · {date(props.draft.value.day)}
           </p>
           <p>
-            {mode === "complete"
-              ? value.repeatDays
-                ? "Next reminder · " + date(complete(entry!, today).due)
+            {mode() === "complete"
+              ? props.draft.value.repeatDays
+                ? "Next reminder · " +
+                  date(complete(props.draft.entry!, props.today).due)
                 : "This clears the reminder and keeps the journal entry."
-              : mode === "delete"
+              : mode() === "delete"
                 ? "You can restore this entry later. Photos stay in the gallery."
                 : "This also restores any reminder on the entry."}
           </p>
-          <div className="actions">
+          <div class="actions">
             <button
-              disabled={busy}
-              onClick={mode === "delete" ? () => confirm(undefined) : close}
+              disabled={busy()}
+              onClick={
+                mode() === "delete" ? () => confirm(undefined) : props.close
+              }
             >
               Cancel
             </button>
-            <button className="primary" onClick={submit} disabled={busy}>
-              {mode === "complete"
+            <button class="primary" onClick={submit} disabled={busy()}>
+              {mode() === "complete"
                 ? "Complete"
-                : mode === "delete"
+                : mode() === "delete"
                   ? "Delete"
                   : "Restore"}
             </button>
@@ -205,19 +218,19 @@ function Editor({
         </>
       ) : (
         <form
-          className={exercise ? "care-form exercise-form" : "care-form"}
+          class={exercise() ? "care-form exercise-form" : "care-form"}
           onChange={() => mark(true)}
           onSubmit={(e) => {
             e.preventDefault();
             void submit();
           }}
         >
-          {!recorded && (
+          {!props.draft.recorded && (
             <label>
               Type
               <select
-                disabled={!!entry}
-                value={fields.kind}
+                disabled={!!props.draft.entry}
+                value={fields().kind}
                 onChange={(e) =>
                   patch({
                     kind: e.target.value as CareFields["kind"],
@@ -226,20 +239,22 @@ function Editor({
                 }
               >
                 {Object.entries(categories).map(([k, name]) => (
-                  <option value={k} key={k}>
-                    {name}
-                  </option>
+                  <option value={k}>{name}</option>
                 ))}
               </select>
             </label>
           )}
           <label>
-            {exercise ? "Activity" : "Title"}
+            {exercise() ? "Activity" : "Title"}
             <input
               required
-              maxLength={80}
-              value={fields.title}
-              onChange={(e) => patch({ title: e.target.value })}
+              maxlength={80}
+              value={fields().title}
+              onInput={(e) =>
+                patch({
+                  title: e.target.value,
+                })
+              }
             />
           </label>
           <label>
@@ -247,56 +262,66 @@ function Editor({
             <input
               type="date"
               min="1900-01-01"
-              max={exercise ? today : "9999-12-31"}
+              max={exercise() ? props.today : "9999-12-31"}
               required
-              value={fields.day}
-              onChange={(e) => patch({ day: e.target.value })}
+              value={fields().day}
+              onInput={(e) =>
+                patch({
+                  day: e.target.value,
+                })
+              }
             />
           </label>
-          {exercise && (
+          {exercise() && (
             <>
-              {value.splits &&
-                (keepSplits ? (
-                  <Splits entry={fields} />
+              {props.draft.value.splits &&
+                (keepSplits() ? (
+                  <Splits entry={fields()} />
                 ) : (
                   <small>
                     Changing the time or distance removes the recorded splits.
                   </small>
                 ))}
-              <div className="care-split">
+              <div class="care-split">
                 <label>
                   Start time
                   <input
                     type="time"
-                    value={fields.startTime ?? ""}
-                    onChange={(e) => patch({ startTime: e.target.value })}
+                    value={fields().startTime ?? ""}
+                    onInput={(e) =>
+                      patch({
+                        startTime: e.target.value,
+                      })
+                    }
                   />
                 </label>
                 <label>
                   Exercised with
                   <select
-                    value={fields.withPerson ?? ""}
-                    onChange={(e) => patch({ withPerson: e.target.value })}
+                    value={fields().withPerson ?? ""}
+                    onChange={(e) =>
+                      patch({
+                        withPerson: e.target.value,
+                      })
+                    }
                   >
                     <option value="">Unspecified</option>
-                    {family.map((person) => (
-                      <option key={person} value={person}>
-                        {nameOf(person)}
-                      </option>
+                    {family().map((person) => (
+                      <option value={person}>{nameOf(person)}</option>
                     ))}
                   </select>
                 </label>
               </div>
-              <div className="care-split">
+              <div class="care-split">
                 <label>
                   Minutes
                   <input
                     type="number"
                     min="0"
                     max="10080"
-                    inputMode="numeric"
-                    value={minutes}
-                    onChange={(e) => setMinutes(e.target.value)}
+                    inputmode="numeric"
+                    value={minutes()}
+                    onInput={(e) => setMinutes(e.target.value)}
                   />
                 </label>
                 <label>
@@ -305,9 +330,9 @@ function Editor({
                     type="number"
                     min="0"
                     max="59"
-                    inputMode="numeric"
-                    value={seconds}
-                    onChange={(e) => setSeconds(e.target.value)}
+                    inputmode="numeric"
+                    value={seconds()}
+                    onInput={(e) => setSeconds(e.target.value)}
                   />
                 </label>
               </div>
@@ -315,118 +340,135 @@ function Editor({
                 Distance (mi)
                 <input
                   type="number"
-                  inputMode="decimal"
+                  inputmode="decimal"
                   data-optional-distance=""
                   min="0"
                   max="621"
                   step="0.01"
-                  value={distance}
+                  value={distance()}
                   placeholder="Optional"
-                  onChange={(e) => {
+                  onInput={(e) => {
                     editDistance(e.target.value);
                     setChanged(true);
                   }}
                 />
               </label>
               <small>
-                {changed
+                {changed()
                   ? "Your distance will be marked as manual if provided."
-                  : value.distanceSource === "partial"
+                  : props.draft.value.distanceSource === "partial"
                     ? "Partial GPS distance. Correct it or clear it to save time only."
-                    : value.distanceSource === "gps"
+                    : props.draft.value.distanceSource === "gps"
                       ? "GPS estimate. You can adjust it before saving."
-                      : value.distanceSource === "none"
+                      : props.draft.value.distanceSource === "none"
                         ? "Time only. Enter miles if you know the distance."
                         : "Leave distance blank to save time only."}
               </small>
             </>
           )}
-          {fields.kind === "medication" && (
+          {fields().kind === "medication" && (
             <>
               <label>
                 Dosage and schedule
                 <input
-                  maxLength={120}
-                  value={fields.dosage ?? ""}
-                  onChange={(e) => patch({ dosage: e.target.value })}
+                  maxlength={120}
+                  value={fields().dosage ?? ""}
+                  onInput={(e) =>
+                    patch({
+                      dosage: e.target.value,
+                    })
+                  }
                 />
               </label>
               <button
-                className="care-toggle"
+                class="care-toggle"
                 type="button"
-                aria-pressed={fields.active ?? true}
+                aria-pressed={(fields().active ?? true) ? "true" : "false"}
                 onClick={() => {
                   mark(true);
                   patch({
-                    active: !fields.active,
-                    ...(fields.active ? { due: "", repeatDays: 0 } : {}),
+                    active: !fields().active,
+                    ...(fields().active
+                      ? {
+                          due: "",
+                          repeatDays: 0,
+                        }
+                      : {}),
                   });
                 }}
               >
-                Currently taking <strong>{fields.active ? "Yes" : "No"}</strong>
+                Currently taking{" "}
+                <strong>{fields().active ? "Yes" : "No"}</strong>
               </button>
             </>
           )}
           <label>
             Note <small>Optional</small>
             <textarea
-              maxLength={500}
+              maxlength={500}
               rows={2}
-              value={fields.note}
-              onChange={(e) => patch({ note: e.target.value })}
+              value={fields().note}
+              onInput={(e) =>
+                patch({
+                  note: e.target.value,
+                })
+              }
             />
           </label>
-          {!recorded && !(fields.kind === "medication" && !fields.active) && (
-            <>
-              <label>
-                Reminder date <small>Optional</small>
-                <input
-                  type="date"
-                  min="1900-01-01"
-                  max="9900-12-31"
-                  value={fields.due}
-                  onChange={(e) =>
-                    patch({
-                      due: e.target.value,
-                      repeatDays: e.target.value ? fields.repeatDays : 0,
-                    })
-                  }
-                />
-              </label>
-              {fields.due && (
+          {!props.draft.recorded &&
+            !(fields().kind === "medication" && !fields().active) && (
+              <>
                 <label>
-                  Repeat every (days)
+                  Reminder date <small>Optional</small>
                   <input
-                    type="number"
-                    inputMode="numeric"
-                    min="0"
-                    max="3650"
-                    value={fields.repeatDays || ""}
-                    placeholder="Once"
-                    onChange={(e) =>
-                      patch({ repeatDays: Number(e.target.value) })
+                    type="date"
+                    min="1900-01-01"
+                    max="9900-12-31"
+                    value={fields().due}
+                    onInput={(e) =>
+                      patch({
+                        due: e.target.value,
+                        repeatDays: e.target.value ? fields().repeatDays : 0,
+                      })
                     }
                   />
                 </label>
-              )}
-            </>
-          )}
+                {fields().due && (
+                  <label>
+                    Repeat every (days)
+                    <input
+                      type="number"
+                      inputmode="numeric"
+                      min="0"
+                      max="3650"
+                      value={fields().repeatDays || ""}
+                      placeholder="Once"
+                      onInput={(e) =>
+                        patch({
+                          repeatDays: Number(e.target.value),
+                        })
+                      }
+                    />
+                  </label>
+                )}
+              </>
+            )}
           <small>Shared with all three members.</small>
           <button
-            className="primary"
+            class="primary"
             disabled={
-              busy ||
-              !fields.title.trim() ||
-              (exercise && (!elapsed || elapsed > 604800))
+              busy() ||
+              !fields().title.trim() ||
+              (exercise() && (!elapsed() || elapsed() > 604800))
             }
           >
-            {busy ? "Saving…" : exercise ? "Save exercise" : "Save entry"}
+            {busy() ? "Saving…" : exercise() ? "Save exercise" : "Save entry"}
           </button>
-          {entry && (
+          {props.draft.entry && (
             <button
               type="button"
-              className="danger"
-              disabled={busy}
+              class="danger"
+              disabled={busy()}
               onClick={() => confirm("delete")}
             >
               Delete entry
@@ -434,31 +476,35 @@ function Editor({
           )}
         </form>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error() && <p role="alert">{error()}</p>}
     </Sheet>
   );
 }
-
 export default function Health(props: Props) {
-  const { entries, today, title, exercise, startExercise, gallery } = props;
-  const [draft, open] = useState<Draft>();
-  const [report, show] = useState(false);
-  const [filter, filterBy] = useState("");
-  const [limit, more] = useState(16);
-  const pending = reminders(entries);
-  const history = entries
-    .filter((e) => !e.deleted && (!filter || e.kind === filter))
-    .sort((a, b) => b.day.localeCompare(a.day));
-  const trash = entries.filter((e) => e.deleted);
-  const photos = byDay(props.images);
+  const [draft, open] = createSignal<Draft>();
+  const [report, show] = createSignal(false);
+  const [filter, filterBy] = createSignal("");
+  const [limit, more] = createSignal(16);
+  const pending = createMemo(() => reminders(props.entries));
+  const history = createMemo(() =>
+    props.entries
+      .filter((e) => !e.deleted && (!filter() || e.kind === filter()))
+      .sort((a, b) => b.day.localeCompare(a.day)),
+  );
+  const trash = createMemo(() => props.entries.filter((e) => e.deleted));
+  const photos = createMemo(() => byDay(props.images));
   const pick = (entry: Entry, mode?: Draft["mode"]) =>
-    open({ entry, value: entry, mode });
+    open({
+      entry,
+      value: entry,
+      mode,
+    });
   function add() {
     open({
       value: {
         kind: "vet",
         title: "",
-        day: today,
+        day: props.today,
         note: "",
         due: "",
         repeatDays: 0,
@@ -466,42 +512,42 @@ export default function Health(props: Props) {
     });
   }
   return (
-    <div className="health">
-      <div className="row spread">
+    <div class="health">
+      <div class="row spread">
         <h2>Health</h2>
-        <button className="link" onClick={() => show(true)}>
+        <button class="link" onClick={() => show(true)}>
           <FilePdfIcon /> Vet report
         </button>
       </div>
-      <div className="care-split">
-        <button className="primary" onClick={() => startExercise(true)}>
+      <div class="care-split">
+        <button class="primary" onClick={() => props.startExercise(true)}>
           <PersonSimpleWalkIcon />
           Exercise
         </button>
-        <button className="care-action" onClick={add}>
+        <button class="care-action" onClick={add}>
           <PlusIcon />
           Add entry
         </button>
       </div>
-      <section className="care-reminders">
+      <section class="care-reminders">
         <h3>
           <BellIcon />
           Reminders
         </h3>
-        {!pending.length && (
+        {!pending().length && (
           <p>Set a reminder date on an entry to see it here.</p>
         )}
-        {pending.map((e) => (
-          <div key={e.id} className="row spread">
+        {pending().map((e) => (
+          <div class="row spread">
             <button
-              className="care-description"
+              class="care-description"
               aria-label={"Schedule " + e.title}
               onClick={() => pick(e)}
             >
-              <small className={e.due < today ? "overdue" : ""}>
-                {e.due < today
+              <small class={e.due < props.today ? "overdue" : ""}>
+                {e.due < props.today
                   ? "Overdue · "
-                  : e.due === today
+                  : e.due === props.today
                     ? "Today · "
                     : "Upcoming · "}
                 {date(e.due)}
@@ -516,7 +562,7 @@ export default function Health(props: Props) {
               )}
             </button>
             <button
-              className="link"
+              class="link"
               onClick={() => pick(e, "complete")}
               aria-label={"Mark " + e.title + " done"}
             >
@@ -527,11 +573,11 @@ export default function Health(props: Props) {
         ))}
         <Push />
       </section>
-      <div className="row spread">
+      <div class="row spread">
         <h3>Journal</h3>
         <select
           aria-label="Filter journal"
-          value={filter}
+          value={filter()}
           onChange={(e) => {
             filterBy(e.target.value);
             more(16);
@@ -539,96 +585,96 @@ export default function Health(props: Props) {
         >
           <option value="">All entries</option>
           {Object.entries(categories).map(([k, name]) => (
-            <option key={k} value={k}>
-              {name}
-            </option>
+            <option value={k}>{name}</option>
           ))}
         </select>
       </div>
-      {!history.length && (
+      {!history().length && (
         <p>
           No{" "}
-          {filter
-            ? categories[filter as keyof typeof categories].toLowerCase() + " "
+          {filter()
+            ? categories[filter() as keyof typeof categories].toLowerCase() +
+              " "
             : ""}
-          entries for {title} yet.
+          entries for {props.title} yet.
         </p>
       )}
-      {history.slice(0, limit).map((e) => (
-        <article key={e.id}>
-          <div className="row spread">
-            <small>
-              {date(e.day)} · {categories[e.kind]}
-            </small>
-            <button
-              aria-label={"Edit " + e.title}
-              aria-description={
-                e.kind === "exercise"
-                  ? [date(e.day), exerciseInfo(e), exerciseSummary(e)]
-                      .filter(Boolean)
-                      .join(" · ")
-                  : undefined
-              }
-              onClick={() => pick(e)}
-            >
-              <PencilSimpleIcon />
+      {history()
+        .slice(0, limit())
+        .map((e) => (
+          <article>
+            <div class="row spread">
+              <small>
+                {date(e.day)} · {categories[e.kind]}
+              </small>
+              <button
+                aria-label={"Edit " + e.title}
+                aria-description={
+                  e.kind === "exercise"
+                    ? [date(e.day), exerciseInfo(e), exerciseSummary(e)]
+                        .filter(Boolean)
+                        .join(" · ")
+                    : undefined
+                }
+                onClick={() => pick(e)}
+              >
+                <PencilSimpleIcon />
+              </button>
+            </div>
+            <h4>{e.title}</h4>
+            {e.kind === "exercise" && (
+              <>
+                <strong class="journal-exercise">{exerciseSummary(e)}</strong>
+                <Splits entry={e} />
+                {exerciseInfo(e) && <small>{exerciseInfo(e)}</small>}
+              </>
+            )}
+            {e.kind === "medication" && (
+              <p>
+                {e.active ? "Current" : "Stopped"}
+                {e.dosage && " · " + e.dosage}
+              </p>
+            )}
+            {e.note && <p>{e.note}</p>}
+            <button class="link" onClick={() => props.gallery(e.day)}>
+              <ImagesIcon />
+              {photos().has(e.day) ? "View photos" : "Add photos"}
             </button>
-          </div>
-          <h4>{e.title}</h4>
-          {e.kind === "exercise" && (
-            <>
-              <strong className="journal-exercise">{exerciseSummary(e)}</strong>
-              <Splits entry={e} />
-              {exerciseInfo(e) && <small>{exerciseInfo(e)}</small>}
-            </>
-          )}
-          {e.kind === "medication" && (
-            <p>
-              {e.active ? "Current" : "Stopped"}
-              {e.dosage && " · " + e.dosage}
-            </p>
-          )}
-          {e.note && <p>{e.note}</p>}
-          <button className="link" onClick={() => gallery(e.day)}>
-            <ImagesIcon />
-            {photos.has(e.day) ? "View photos" : "Add photos"}
-          </button>
-        </article>
-      ))}
-      {history.length > limit && (
-        <button className="link" onClick={() => more(limit + 20)}>
+          </article>
+        ))}
+      {history().length > limit() && (
+        <button class="link" onClick={() => more(limit() + 20)}>
           Older entries
         </button>
       )}
-      {!!trash.length && (
+      {!!trash().length && (
         <details>
-          <summary>Deleted entries ({trash.length})</summary>
-          {trash.map((e) => (
-            <button
-              key={e.id}
-              className="link"
-              onClick={() => pick(e, "restore")}
-            >
+          <summary>Deleted entries ({trash().length})</summary>
+          {trash().map((e) => (
+            <button class="link" onClick={() => pick(e, "restore")}>
               Restore {e.title} · {date(e.day)}
             </button>
           ))}
         </details>
       )}
-      {exercise && (
+      {props.exercise && (
         <Exercise
-          title={title}
-          close={() => startExercise(false)}
+          title={props.title}
+          close={() => props.startExercise(false)}
           finish={(value) => {
-            startExercise(false);
+            props.startExercise(false);
             filterBy("");
-            open({ value, recorded: true });
+            open({
+              value,
+              recorded: true,
+            });
           }}
         />
       )}
-      {draft && (
+      {draft() && (
         <Editor
           {...props}
-          draft={draft}
+          draft={draft()!}
           close={() => open(undefined)}
           updated={(item) => {
             props.updated(item);
@@ -636,10 +682,10 @@ export default function Health(props: Props) {
           }}
         />
       )}
-      {report && (
-        <Suspense fallback={<p role="status">Opening report…</p>}>
+      {report() && (
+        <Loading fallback={<p role="status">Opening report…</p>}>
           <Report {...props} close={() => show(false)} />
-        </Suspense>
+        </Loading>
       )}
     </div>
   );

@@ -1,5 +1,6 @@
+import { createSignal, createEffect, createMemo } from "solid-js";
+import { watch } from "./reactive";
 import { useDownload } from "./flows/job";
-import { useEffect, useMemo, useState } from "react";
 import { dayInput, parseDay, preset } from "./dates";
 import { type Reading, dateOf, formatDay } from "./data";
 import { type PhotoMeta, dayOf, dayDate } from "./gallery";
@@ -9,34 +10,26 @@ import type { Milestone } from "./memoryData";
 import type { PetDetails } from "./pets";
 import { Sheet } from "./Sheet";
 import * as api from "./api";
-
-function Picture({
-  image,
-  load,
-}: {
+function Picture(props: {
   image: PhotoMeta;
   load: ReturnType<typeof thumbnailCache>;
 }) {
-  const [src, set] = useState<string | null>();
-  useEffect(() => load(image, set), [image, load]);
-  return src ? (
-    <img src={src} alt="" />
-  ) : (
-    <span>{src === null ? "Unavailable" : "…"}</span>
+  const [src, set] = createSignal<string | null>();
+  createEffect(
+    watch(() => [props.image, props.load]),
+    ([image, load]) => load(image, set),
+  );
+  return (
+    <>
+      {src() ? (
+        <img src={src()!} alt="" />
+      ) : (
+        <span aria-hidden="true">{src() === null ? "Unavailable" : "…"}</span>
+      )}
+    </>
   );
 }
-export default function Report({
-  title,
-  profile,
-  today,
-  entries,
-  images,
-  rows,
-  pet,
-  visits,
-  close,
-  authFailed,
-}: {
+export default function Report(props: {
   title: string;
   profile: string;
   today: string;
@@ -48,83 +41,108 @@ export default function Report({
   close: () => void;
   authFailed: (e: unknown) => boolean;
 }) {
-  const [from, start] = useState(() =>
+  const [from, start] = createSignal(
     dayInput(
-      preset({ start: parseDay("1900-01-01"), end: parseDay(today) }, 6).start,
+      preset(
+        {
+          start: parseDay("1900-01-01"),
+          end: parseDay(props.today),
+        },
+        6,
+      ).start,
     ),
   );
-  const [to, end] = useState(today);
-  const [notes, include] = useState(false);
-  const [chosen, select] = useState<string[]>([]);
-  const [limit, more] = useState(12);
-  const { busy, error, result, send, progress: done } = useDownload(authFailed);
-  const [url, setUrl] = useState("");
-  const load = useMemo(() => thumbnailCache(profile), [profile]);
-  useEffect(() => {
-    if (!result) {
-      setUrl("");
-      return;
-    }
-    const href = URL.createObjectURL(result);
-    setUrl(href);
-    return () => URL.revokeObjectURL(href);
-  }, [result]);
-  const inRange = (s: string) => s >= from && s <= to;
-  const history = rows
-    .filter((r) => !r.deleted && inRange(dayOf(dateOf(r))))
-    .sort((a, b) => +dateOf(a) - +dateOf(b));
-  const care = entries.filter(
-    (e) =>
-      !e.deleted && (inRange(e.day) || (e.kind === "medication" && e.active)),
+  const [to, end] = createSignal(props.today);
+  const [notes, include] = createSignal(false);
+  const [chosen, select] = createSignal<string[]>([]);
+  const [limit, more] = createSignal(12);
+  const download = useDownload(props.authFailed);
+  const [url, setUrl] = createSignal("");
+  const load = createMemo(() => thumbnailCache(props.profile));
+  createEffect(
+    watch(() => [download.result]),
+    ([file]) => {
+      if (!file) {
+        setUrl("");
+        return;
+      }
+      const href = URL.createObjectURL(file);
+      setUrl(href);
+      return () => URL.revokeObjectURL(href);
+    },
   );
-  const vet = visits.filter((e) => inRange(e.day));
-  const gallery = images
-    .filter((i) => !i.deleted && inRange(i.day))
-    .sort((a, b) => b.day.localeCompare(a.day));
+  const inRange = (s: string) => s >= from() && s <= to();
+  const history = createMemo(() =>
+    props.rows
+      .filter((r) => !r.deleted && inRange(dayOf(dateOf(r))))
+      .sort((a, b) => +dateOf(a) - +dateOf(b)),
+  );
+  const care = createMemo(() =>
+    props.entries.filter(
+      (e) =>
+        !e.deleted && (inRange(e.day) || (e.kind === "medication" && e.active)),
+    ),
+  );
+  const vet = createMemo(() => props.visits.filter((e) => inRange(e.day)));
+  const gallery = createMemo(() =>
+    props.images
+      .filter((i) => !i.deleted && inRange(i.day))
+      .sort((a, b) => b.day.localeCompare(a.day)),
+  );
   function reset() {
     select([]);
     more(12);
-    send({ type: "RESET" });
+    download.send({
+      type: "RESET",
+    });
   }
   function prepare() {
-    send({
+    download.send({
       type: "START",
       async run(signal, progress) {
         const { vetPdf } = await import("./vetPdf");
         signal.throwIfAborted();
         const photos = [];
-        const selected = gallery.filter((i) => chosen.includes(i.id));
+        const selected = gallery().filter((i) => chosen().includes(i.id));
         for (const p of selected) {
           signal.throwIfAborted();
           photos.push({
-            jpeg: await api.galleryPhoto(profile, p.id),
+            jpeg: await api.galleryPhoto(props.profile, p.id),
             day: p.day,
           });
           progress(photos.length);
         }
         signal.throwIfAborted();
         const file = await vetPdf({
-          from,
-          to,
-          title,
+          from: from(),
+          to: to(),
+          title: props.title,
           details: [
-            pet?.breed,
-            pet?.birthday && "Born " + formatDay(dayDate(pet.birthday)),
+            props.pet?.breed,
+            props.pet?.birthday &&
+              "Born " + formatDay(dayDate(props.pet.birthday)),
           ]
             .filter(Boolean)
             .join("   ·   "),
-          rows: history,
-          care,
-          visits: vet,
+          rows: history(),
+          care: care(),
+          visits: vet(),
           photos,
-          notes,
+          notes: notes(),
         });
         signal.throwIfAborted();
-        const fresh = await api.history(profile);
+        const fresh = await api.history(props.profile);
         signal.throwIfAborted();
         const stale = (
-          list: { id: string; version: number }[],
-          current: { id: string; version: number; deleted: boolean }[] = [],
+          list: {
+            id: string;
+            version: number;
+          }[],
+          current: {
+            id: string;
+            version: number;
+            deleted: boolean;
+          }[] = [],
         ) =>
           list.some(
             (e) =>
@@ -133,11 +151,11 @@ export default function Report({
               ),
           );
         if (
-          stale(history, fresh.records) ||
-          stale(care, fresh.care) ||
-          stale(vet, fresh.milestones) ||
+          stale(history(), fresh.records) ||
+          stale(care(), fresh.care) ||
+          stale(vet(), fresh.milestones) ||
           stale(selected, fresh.images) ||
-          pet?.version !== fresh.petDetails?.[profile]?.version
+          props.pet?.version !== fresh.petDetails?.[props.profile]?.version
         )
           throw Error(
             "Records changed. Refresh before preparing another report.",
@@ -147,44 +165,51 @@ export default function Report({
     });
   }
   return (
-    <Sheet title="Vet report" busy={busy} close={close}>
+    <Sheet title="Vet report" busy={download.busy} close={props.close}>
       <p>
-        {title} · Weight history, health entries, vet milestones and all current
-        medications including dosage. The PDF is created on this device.
+        {props.title} · Weight history, health entries, vet milestones and all
+        current medications including dosage. The PDF is created on this device.
       </p>
-      {url ? (
-        <div className="vet-download">
+      {url() ? (
+        <div class="vet-download">
           <p>Keep the downloaded copy private.</p>
           <a
-            className="primary"
-            href={url}
-            download={"Pet-health-" + to + ".pdf"}
+            class="primary"
+            href={url()}
+            download={"Pet-health-" + to() + ".pdf"}
           >
             Download PDF
           </a>
-          <button className="link" onClick={() => send({ type: "RESET" })}>
+          <button
+            class="link"
+            onClick={() =>
+              download.send({
+                type: "RESET",
+              })
+            }
+          >
             Change report
           </button>
         </div>
       ) : (
         <form
-          className="care-form"
+          class="care-form"
           onSubmit={(e) => {
             e.preventDefault();
             void prepare();
           }}
         >
-          <fieldset disabled={busy}>
-            <div className="care-split">
+          <fieldset disabled={download.busy}>
+            <div class="care-split">
               <label>
                 From
                 <input
                   type="date"
                   min="1900-01-01"
-                  max={to}
-                  value={from}
+                  max={to()}
+                  value={from()}
                   required
-                  onChange={(e) => {
+                  onInput={(e) => {
                     reset();
                     start(e.target.value);
                   }}
@@ -194,11 +219,11 @@ export default function Report({
                 Through
                 <input
                   type="date"
-                  min={from}
+                  min={from()}
                   max="9999-12-31"
-                  value={to}
+                  value={to()}
                   required
-                  onChange={(e) => {
+                  onInput={(e) => {
                     reset();
                     end(e.target.value);
                   }}
@@ -206,46 +231,52 @@ export default function Report({
               </label>
             </div>
             <small>
-              {history.length} {history.length === 1 ? "weigh-in" : "weigh-ins"}{" "}
-              · {care.length + vet.length} health{" "}
-              {care.length + vet.length === 1 ? "record" : "records"}
+              {history().length}{" "}
+              {history().length === 1 ? "weigh-in" : "weigh-ins"} ·{" "}
+              {care().length + vet().length} health{" "}
+              {care().length + vet().length === 1 ? "record" : "records"}
             </small>
             <button
               type="button"
-              className="care-toggle"
-              aria-pressed={notes}
-              onClick={() => include(!notes)}
+              class="care-toggle"
+              aria-pressed={notes() ? "true" : "false"}
+              onClick={() => include(!notes())}
             >
-              Include notes <strong>{notes ? "On" : "Off"}</strong>
+              Include notes <strong>{notes() ? "On" : "Off"}</strong>
             </button>
-            {!!gallery.length && (
+            {!!gallery().length && (
               <details>
-                <summary>Choose photos ({chosen.length}/6)</summary>
-                <div className="vet-grid">
-                  {gallery.slice(0, limit).map((p) => (
-                    <button
-                      type="button"
-                      key={p.id}
-                      disabled={!chosen.includes(p.id) && chosen.length >= 6}
-                      aria-pressed={chosen.includes(p.id)}
-                      onClick={() =>
-                        select(
-                          chosen.includes(p.id)
-                            ? chosen.filter((id) => id !== p.id)
-                            : [...chosen, p.id],
-                        )
-                      }
-                    >
-                      <Picture load={load} image={p} />
-                      {formatDay(dayDate(p.day))}
-                    </button>
-                  ))}
+                <summary>Choose photos ({chosen().length}/6)</summary>
+                <div class="vet-grid">
+                  {gallery()
+                    .slice(0, limit())
+                    .map((p) => (
+                      <button
+                        type="button"
+                        disabled={
+                          !chosen().includes(p.id) && chosen().length >= 6
+                        }
+                        aria-pressed={
+                          chosen().includes(p.id) ? "true" : "false"
+                        }
+                        onClick={() =>
+                          select(
+                            chosen().includes(p.id)
+                              ? chosen().filter((id) => id !== p.id)
+                              : [...chosen(), p.id],
+                          )
+                        }
+                      >
+                        <Picture load={load()} image={p} />
+                        {formatDay(dayDate(p.day))}
+                      </button>
+                    ))}
                 </div>
-                {gallery.length > limit && (
+                {gallery().length > limit() && (
                   <button
                     type="button"
-                    className="link"
-                    onClick={() => more(limit + 12)}
+                    class="link"
+                    onClick={() => more(limit() + 12)}
                   >
                     More photos
                   </button>
@@ -253,25 +284,37 @@ export default function Report({
               </details>
             )}
           </fieldset>
-          {error && <p role="alert">{error}</p>}
+          {download.error && <p role="alert">{download.error}</p>}
           <button
-            className="primary"
+            class="primary"
             disabled={
-              busy ||
-              !(history.length + care.length + vet.length + chosen.length)
+              download.busy ||
+              !(
+                history().length +
+                care().length +
+                vet().length +
+                chosen().length
+              )
             }
           >
-            {busy
-              ? chosen.length && done < chosen.length
-                ? "Preparing photos · " + done + " / " + chosen.length
+            {download.busy
+              ? chosen().length && download.progress < chosen().length
+                ? "Preparing photos · " +
+                  download.progress +
+                  " / " +
+                  chosen().length
                 : "Preparing…"
               : "Prepare PDF"}
           </button>
-          {busy && (
+          {download.busy && (
             <button
               type="button"
-              className="link"
-              onClick={() => send({ type: "CANCEL" })}
+              class="link"
+              onClick={() =>
+                download.send({
+                  type: "CANCEL",
+                })
+              }
             >
               Cancel report
             </button>

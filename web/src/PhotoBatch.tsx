@@ -1,22 +1,12 @@
-import { useMachine } from "@xstate/react";
+import { createSignal, createMemo } from "solid-js";
+import { createMachineActor } from "./reactive";
 import { photoMachine } from "./flows/photos";
-import { useState } from "react";
 import * as api from "./api";
 import { Sheet } from "./Sheet";
 import PhotoDate, { type WeighIns } from "./PhotoDate";
 import { dayDate, type PhotoMeta } from "./gallery";
 import { formatDay } from "./data";
-
-export default function PhotoBatch({
-  mode,
-  images,
-  profile,
-  history,
-  close,
-  authFailed,
-  sync,
-  done,
-}: {
+export default function PhotoBatch(props: {
   mode: "move" | "delete";
   images: PhotoMeta[];
   profile: string;
@@ -26,50 +16,63 @@ export default function PhotoBatch({
   sync: () => Promise<void>;
   done: (failed: string[]) => void;
 }) {
-  const [day, setDay] = useState("");
-  const [state, send] = useMachine(photoMachine);
-  const progress = state.matches("writing")
-    ? state.context.index + 1 + " / " + state.context.batch!.jobs.length
-    : state.matches("refreshing")
-      ? "Refreshing photos…"
-      : "";
-  const moving = mode === "move";
-  const affected = images.filter((i) => !moving || i.day !== day);
-  const label =
-    affected.length + (affected.length === 1 ? " photo" : " photos");
+  const [day, setDay] = createSignal("");
+  const [state, send] = createMachineActor(photoMachine);
+  const progress = createMemo(() =>
+    state().matches("writing")
+      ? state().context.index + 1 + " / " + state().context.batch!.jobs.length
+      : state().matches("refreshing")
+        ? "Refreshing photos…"
+        : "",
+  );
+  const moving = createMemo(() => props.mode === "move");
+  const affected = createMemo(() =>
+    props.images.filter((i) => !moving() || i.day !== day()),
+  );
+  const label = createMemo(
+    () => affected().length + (affected().length === 1 ? " photo" : " photos"),
+  );
   function apply() {
-    if (moving && !day) return;
+    if (moving() && !day()) return;
     send({
       type: "SUBMIT",
       batch: {
-        sync,
-        authFailed,
-        jobs: affected.map((image) => ({
+        sync: props.sync,
+        authFailed: props.authFailed,
+        jobs: affected().map((image) => ({
           id: image.id,
           write: () =>
-            api.changePhoto(profile, {
+            api.changePhoto(props.profile, {
               id: image.id,
               version: image.version,
               requestId: crypto.randomUUID(),
-              ...(moving
-                ? { action: "editPhoto", day, caption: image.caption }
-                : { action: "deletePhoto" }),
+              ...(moving()
+                ? {
+                    action: "editPhoto",
+                    day: day(),
+                    caption: image.caption,
+                  }
+                : {
+                    action: "deletePhoto",
+                  }),
             }),
         })),
         complete: (saved) =>
-          done(
-            affected.map((image) => image.id).filter((id) => !saved.has(id)),
+          props.done(
+            affected()
+              .map((image) => image.id)
+              .filter((id) => !saved.has(id)),
           ),
       },
     });
   }
   return (
     <Sheet
-      title={moving ? "Change photo dates" : "Delete selected photos?"}
-      busy={!!progress}
-      close={close}
+      title={moving() ? "Change photo dates" : "Delete selected photos?"}
+      busy={!!progress()}
+      close={props.close}
     >
-      {moving ? (
+      {moving() ? (
         <>
           <p>
             Change the gallery date for the selected photos. Captions and
@@ -78,15 +81,15 @@ export default function PhotoBatch({
           </p>
           <PhotoDate
             name="New gallery date"
-            history={history}
-            day={day}
+            history={props.history}
+            day={day()}
             onChange={setDay}
-            disabled={!!progress}
+            disabled={!!progress()}
           />
-          {day && (
+          {day() && (
             <p>
-              {affected.length
-                ? "Move " + label + " to " + formatDay(dayDate(day)) + "?"
+              {affected().length
+                ? "Move " + label() + " to " + formatDay(dayDate(day())) + "?"
                 : "All selected photos already have this date."}
             </p>
           )}
@@ -97,16 +100,16 @@ export default function PhotoBatch({
           stay in history.
         </p>
       )}
-      <div className="actions">
-        <button onClick={close} disabled={!!progress}>
+      <div class="actions">
+        <button onClick={props.close} disabled={!!progress()}>
           Cancel
         </button>
         <button
-          className={moving ? "link" : "danger"}
-          disabled={!!progress || !affected.length || (moving && !day)}
+          class={moving() ? "link" : "danger"}
+          disabled={!!progress() || !affected().length || (moving() && !day())}
           onClick={apply}
         >
-          {progress || (moving ? "Move " : "Delete ") + label}
+          {progress() || (moving() ? "Move " : "Delete ") + label()}
         </button>
       </div>
     </Sheet>

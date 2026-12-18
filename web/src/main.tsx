@@ -1,6 +1,6 @@
-import { createRoot } from "react-dom/client";
+import { render } from "@solidjs/web";
 import { App } from "./App";
-createRoot(document.getElementById("root")!).render(<App />);
+render(() => <App />, document.getElementById("root")!);
 if (import.meta.env.PROD && "serviceWorker" in navigator)
   navigator.serviceWorker
     .register("/service-worker.js", { updateViaCache: "none" })

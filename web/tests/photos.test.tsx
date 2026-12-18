@@ -1,11 +1,5 @@
 // @vitest-environment jsdom
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "./render";
 import { beforeEach, it, expect, vi } from "vitest";
 import * as api from "../src/api";
 import { prepare } from "../src/prepare";
@@ -41,7 +35,7 @@ function open(images = [image()], initialDay = "") {
     authFailed: vi.fn(() => false),
     present: vi.fn(),
   };
-  render(
+  render(() => (
     <Gallery
       {...actions}
       title="Mochi"
@@ -49,8 +43,8 @@ function open(images = [image()], initialDay = "") {
       initialDay={initialDay}
       images={images}
       rows={[reading()]}
-    />,
-  );
+    />
+  ));
   return actions;
 }
 function upload(n: number, name = "Choose photos") {
@@ -254,7 +248,7 @@ it("loads, retries and closes a legacy weigh-in attachment", async () => {
   vi.mocked(api.photo)
     .mockRejectedValueOnce(new Error())
     .mockResolvedValueOnce("aW1hZ2U=");
-  render(<SavedPhoto profile="scooby" row={reading()} />);
+  render(() => <SavedPhoto profile="scooby" row={reading()} />);
   fireEvent.click(await btn("Retry photo"));
   fireEvent.click(await btn("View full photo"));
   expect(dialog()).toBeVisible();
@@ -263,21 +257,27 @@ it("loads, retries and closes a legacy weigh-in attachment", async () => {
 });
 it("defers thumbnail downloads until a tile enters the viewport and cleans up the observer", async () => {
   const disconnect = vi.fn();
-  let notify!: (entries: { isIntersecting: boolean }[]) => void;
+  let target!: Element;
+  let notify!: (
+    entries: { target: Element; isIntersecting: boolean }[],
+  ) => void;
   vi.stubGlobal(
     "IntersectionObserver",
     class {
       constructor(callback: typeof notify) {
         notify = callback;
       }
-      observe() {}
+      observe(el: Element) {
+        target = el;
+      }
+      unobserve() {}
       disconnect = disconnect;
     },
   );
   open();
-  notify([{ isIntersecting: false }]);
+  notify([{ target, isIntersecting: false }]);
   expect(preview).not.toHaveBeenCalled();
-  notify([{ isIntersecting: true }]);
+  notify([{ target, isIntersecting: true }]);
   await screen.findByAltText("Sunrise");
   expect(preview).toHaveBeenCalledWith("pet-1", "sun", true);
   click("Compact grid");
@@ -311,7 +311,7 @@ it("uses the selected date for a camera capture opened from a filtered gallery",
 });
 it("shows the old attachment as a preview while editing", async () => {
   vi.mocked(api.photo).mockResolvedValueOnce("aW1hZ2U=");
-  render(<SavedPhoto preview profile="scooby" row={reading()} />);
+  render(() => <SavedPhoto preview profile="scooby" row={reading()} />);
   expect(await screen.findByAltText("Current attachment")).toBeVisible();
   expect(screen.queryByRole("button", { name: "View full photo" })).toBeNull();
 });
@@ -472,7 +472,9 @@ it("zooms and pans without changing photos, resets on navigation and wraps", asy
   click("Previous photo");
   expect(modal).toHaveTextContent("2 / 2");
   await within(modal).findByRole("img");
-  expect(button("Reset zoom")).toHaveTextContent("100%");
+  expect(
+    await within(modal).findByRole("button", { name: "Reset zoom" }),
+  ).toHaveTextContent("100%");
   fireEvent.keyDown(modal, { key: "ArrowRight" });
   expect(modal).toHaveTextContent("1 / 2");
   click("Next photo");

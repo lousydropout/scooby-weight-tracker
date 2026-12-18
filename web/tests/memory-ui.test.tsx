@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "./render";
 import { it, expect, vi, beforeEach } from "vitest";
 import Memories from "../src/Memories";
 import { type Milestone } from "../src/memoryData";
@@ -34,7 +34,7 @@ function setup(
     updated: vi.fn(),
     authFailed: vi.fn(() => false),
   };
-  render(
+  render(() => (
     <Memories
       {...actions}
       title="Poppy"
@@ -46,8 +46,8 @@ function setup(
       upcoming={[]}
       rows={[]}
       images={images}
-    />,
-  );
+    />
+  ));
   return actions;
 }
 it("retries an interrupted save with the same ID and preserves the draft", async () => {

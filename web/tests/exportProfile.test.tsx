@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "./render";
 import { expect, it, vi, beforeEach } from "vitest";
 import ExportProfile from "../src/ExportProfile";
 import * as api from "../src/api";
@@ -22,15 +22,15 @@ function show(n: number) {
   const rows = n ? [reading()] : [];
   vi.mocked(api.history).mockResolvedValue({ ...page("scooby", rows), images });
   get.mockResolvedValue("YWJj");
-  return render(
+  return render(() => (
     <ExportProfile
       rows={rows}
       images={images}
       title="A/B"
       profile="scooby"
       authFailed={authFailed}
-    />,
-  );
+    />
+  ));
 }
 it("does not offer empty downloads", () => {
   show(0);

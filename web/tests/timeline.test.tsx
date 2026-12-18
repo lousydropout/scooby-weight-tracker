@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "./render";
 import { expect, it, vi } from "vitest";
 import Timeline from "../src/Timeline";
 import {
@@ -119,7 +119,7 @@ it("keeps last walk distinct from play and avoids guessing the order of untimed 
   expect(exerciseInfo(old)).toBe("");
 });
 it("filters the shared feed and opens a gallery photo", async () => {
-  render(<Timeline {...props} />);
+  render(() => <Timeline {...props} />);
   expect(screen.getAllByRole("article")).toHaveLength(5);
   input("Filter timeline", "Weight");
   expect(screen.getByText(/No entries match/)).toBeVisible();
@@ -133,7 +133,9 @@ it("loads older entries on request and handles refresh and return", async () => 
     ...walk,
     id: String(i),
   }));
-  render(<Timeline {...props} entries={entries} images={[]} saved={[]} />);
+  render(() => (
+    <Timeline {...props} entries={entries} images={[]} saved={[]} />
+  ));
   expect(screen.getAllByRole("article")).toHaveLength(24);
   click("Older activities");
   expect(screen.getAllByRole("article")).toHaveLength(26);

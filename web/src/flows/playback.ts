@@ -1,5 +1,5 @@
-import { useLayoutEffect } from "react";
-import { useMachine } from "@xstate/react";
+import { onSettled, createEffect, createMemo } from "solid-js";
+import { createMachineActor, watch } from "../reactive";
 import { assign, setup } from "xstate";
 
 type Frame = {
@@ -62,27 +62,50 @@ export const playbackMachine = setup({
 // Both the presentation and video preview report the next frame only when
 // their current image is ready. XState owns the timer and cancels it on exit.
 export function useTransport() {
-  const [state, send] = useMachine(playbackMachine);
-  useLayoutEffect(() => {
+  const [state, send] = createMachineActor(playbackMachine);
+  onSettled(() => {
     function visibility() {
       if (document.hidden) send({ type: "HIDE" });
     }
     document.addEventListener("visibilitychange", visibility);
     return () => document.removeEventListener("visibilitychange", visibility);
-  }, [send]);
+  });
   return {
-    position: state.context.position,
-    playing: !state.matches("paused"),
+    get position() {
+      return state().context.position;
+    },
+    get playing() {
+      return !state().matches("paused");
+    },
     send,
   };
 }
 export function useFrame(
-  { position, playing, send }: ReturnType<typeof useTransport>,
-  next: string | undefined,
-  delay: number,
-  waiting: boolean,
+  transport: ReturnType<typeof useTransport>,
+  frame: () => [string | undefined, number, boolean],
 ) {
-  useLayoutEffect(() => {
-    if (playing) send({ type: "FRAME", position, next, delay, waiting });
-  }, [playing, send, position, next, delay, waiting]);
+  const args = createMemo(frame);
+  const next = createMemo(() => args()[0]),
+    delay = createMemo(() => args()[1]),
+    waiting = createMemo(() => args()[2]);
+  createEffect(
+    watch(() => [
+      transport.playing,
+      transport.send,
+      transport.position,
+      next(),
+      delay(),
+      waiting(),
+    ]),
+    ([playing, send, position, nextId, ms, loading]) => {
+      if (playing)
+        send({
+          type: "FRAME",
+          position: position,
+          next: nextId,
+          delay: ms,
+          waiting: loading,
+        });
+    },
+  );
 }

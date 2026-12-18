@@ -1,19 +1,11 @@
-import { useRef, useState } from "react";
-import { PawPrintIcon, CameraIcon } from "@phosphor-icons/react";
+import { createSignal, createMemo } from "solid-js";
+import { cell, bindRef } from "./reactive";
+import { PawPrintIcon, CameraIcon } from "./icons";
 import { Sheet } from "./Sheet";
 import { dayOf, jpegUrl } from "./gallery";
 import { prepare } from "./prepare";
 import { ageAt, type PetDetails, type PetChange } from "./pets";
-
-export default function PetEditor({
-  id,
-  pet,
-  title,
-  busy,
-  error,
-  save,
-  close,
-}: {
+export default function PetEditor(props: {
   id: string;
   pet?: PetDetails;
   title: string;
@@ -22,25 +14,29 @@ export default function PetEditor({
   save: (body: PetChange) => void;
   close: () => void;
 }) {
-  const [name, setName] = useState(title),
-    [birthday, setBirthday] = useState(pet?.birthday || ""),
-    [breed, setBreed] = useState(pet?.breed || ""),
-    [adopted, setAdopted] = useState(pet?.adopted || ""),
-    [avatar, setAvatar] = useState(pet?.avatar || "");
-  const [processing, process] = useState(false),
-    [pictureError, setPictureError] = useState(""),
-    [confirm, setConfirm] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  const today = dayOf(new Date());
-  const invalid = birthday && adopted && birthday > adopted;
-  const changed =
-    name !== title ||
-    birthday !== (pet?.birthday || "") ||
-    breed !== (pet?.breed || "") ||
-    adopted !== (pet?.adopted || "") ||
-    avatar !== (pet?.avatar || "");
-  const dirty = changed || processing;
-  const version = pet?.version ?? 0;
+  const [name, setName] = createSignal(props.title),
+    [birthday, setBirthday] = createSignal(props.pet?.birthday || ""),
+    [breed, setBreed] = createSignal(props.pet?.breed || ""),
+    [adopted, setAdopted] = createSignal(props.pet?.adopted || ""),
+    [avatar, setAvatar] = createSignal(props.pet?.avatar || "");
+  const [processing, process] = createSignal(false),
+    [pictureError, setPictureError] = createSignal(""),
+    [confirm, setConfirm] = createSignal(false);
+  const input = cell<HTMLInputElement>(null);
+  const today = createMemo(() => dayOf(new Date()));
+  const invalid = createMemo(
+    () => birthday() && adopted() && birthday() > adopted(),
+  );
+  const changed = createMemo(
+    () =>
+      name() !== props.title ||
+      birthday() !== (props.pet?.birthday || "") ||
+      breed() !== (props.pet?.breed || "") ||
+      adopted() !== (props.pet?.adopted || "") ||
+      avatar() !== (props.pet?.avatar || ""),
+  );
+  const dirty = createMemo(() => changed() || processing());
+  const version = createMemo(() => props.pet?.version ?? 0);
   async function pick(file?: File) {
     if (!file) return;
     process(true);
@@ -55,29 +51,29 @@ export default function PetEditor({
   }
   return (
     <Sheet
-      title={confirm ? "Archive " + title + "?" : "Pet profile"}
-      busy={busy || processing}
-      dirty={dirty}
-      close={close}
+      title={confirm() ? "Archive " + props.title + "?" : "Pet profile"}
+      busy={props.busy || processing()}
+      dirty={dirty()}
+      close={props.close}
     >
-      {confirm ? (
+      {confirm() ? (
         <>
           <p>
-            This hides {title} from the profile picker and new weigh-ins for
-            everyone using this PWA. Weights and photos stay intact. Restore the
-            profile in Settings.
+            This hides {props.title} from the profile picker and new weigh-ins
+            for everyone using this PWA. Weights and photos stay intact. Restore
+            the profile in Settings.
           </p>
-          <div className="actions">
-            <button disabled={busy} onClick={() => setConfirm(false)}>
+          <div class="actions">
+            <button disabled={props.busy} onClick={() => setConfirm(false)}>
               Cancel
             </button>
             <button
-              disabled={busy}
-              className="danger"
+              disabled={props.busy}
+              class="danger"
               onClick={() =>
-                save({
-                  id,
-                  version,
+                props.save({
+                  id: props.id,
+                  version: version(),
                   requestId: crypto.randomUUID(),
                   action: "archivePet",
                 })
@@ -89,36 +85,36 @@ export default function PetEditor({
         </>
       ) : (
         <form
-          className="pet-form"
+          class="pet-form"
           onSubmit={(e) => {
             e.preventDefault();
-            if (changed && !invalid && !processing && !busy)
-              save({
-                id,
-                version,
-                name,
-                breed,
-                birthday,
-                adopted,
-                avatar,
+            if (changed() && !invalid() && !processing() && !props.busy)
+              props.save({
+                id: props.id,
+                version: version(),
+                name: name(),
+                breed: breed(),
+                birthday: birthday(),
+                adopted: adopted(),
+                avatar: avatar(),
                 requestId: crypto.randomUUID(),
                 action: "editPet",
               });
           }}
         >
-          <div className="row">
-            <span className="avatar">
-              {avatar || id === "scooby" ? (
+          <div class="row">
+            <span class="avatar">
+              {avatar() || props.id === "scooby" ? (
                 <img
                   alt="Pet portrait"
-                  src={avatar ? jpegUrl(avatar) : "/icons/icon-192x192.png"}
+                  src={avatar() ? jpegUrl(avatar()) : "/icons/icon-192x192.png"}
                 />
               ) : (
                 <PawPrintIcon size={32} />
               )}
             </span>
             <input
-              ref={input}
+              ref={bindRef(input)}
               type="file"
               accept="image/*"
               hidden
@@ -130,51 +126,51 @@ export default function PetEditor({
             />
             <button
               type="button"
-              className="link"
-              disabled={busy || processing}
+              class="link"
+              disabled={props.busy || processing()}
               onClick={() => input.current?.click()}
             >
-              <CameraIcon /> {processing ? "Preparing…" : "Choose picture"}
+              <CameraIcon /> {processing() ? "Preparing…" : "Choose picture"}
             </button>
-            {avatar && (
+            {avatar() && (
               <button
                 type="button"
-                disabled={busy || processing}
+                disabled={props.busy || processing()}
                 onClick={() => setAvatar("")}
               >
                 Remove
               </button>
             )}
           </div>
-          {pictureError && <p role="alert">{pictureError}</p>}
+          {pictureError() && <p role="alert">{pictureError()}</p>}
           <label>
             Pet name
             <input
               required
-              value={name}
-              maxLength={32}
-              disabled={busy}
-              onChange={(e) => setName(e.target.value)}
+              value={name()}
+              maxlength={32}
+              disabled={props.busy}
+              onInput={(e) => setName(e.target.value)}
             />
           </label>
           <label>
             Breed <small>Optional</small>
             <input
-              maxLength={80}
-              value={breed}
-              disabled={busy}
-              onChange={(e) => setBreed(e.target.value)}
+              maxlength={80}
+              value={breed()}
+              disabled={props.busy}
+              onInput={(e) => setBreed(e.target.value)}
             />
           </label>
           <label>
-            Birthday <small>{ageAt(birthday, today) || "Optional"}</small>
+            Birthday <small>{ageAt(birthday(), today()) || "Optional"}</small>
             <input
               type="date"
               min="1900-01-01"
-              max={today}
-              value={birthday}
-              disabled={busy}
-              onChange={(e) => setBirthday(e.target.value)}
+              max={today()}
+              value={birthday()}
+              disabled={props.busy}
+              onInput={(e) => setBirthday(e.target.value)}
             />
           </label>
           <label>
@@ -182,13 +178,13 @@ export default function PetEditor({
             <input
               type="date"
               min="1900-01-01"
-              max={today}
-              value={adopted}
-              disabled={busy}
-              onChange={(e) => setAdopted(e.target.value)}
+              max={today()}
+              value={adopted()}
+              disabled={props.busy}
+              onInput={(e) => setAdopted(e.target.value)}
             />
           </label>
-          {invalid && (
+          {invalid() && (
             <small role="alert">Adoption can’t be before birth.</small>
           )}
           <small>
@@ -197,25 +193,29 @@ export default function PetEditor({
           </small>
           <button
             type="button"
-            className="danger"
-            disabled={busy || dirty}
+            class="danger"
+            disabled={props.busy || dirty()}
             onClick={() => setConfirm(true)}
           >
             Archive pet
           </button>
-          <div className="save-weight">
+          <div class="save-weight">
             <button
               disabled={
-                busy || processing || !changed || !!invalid || !name.trim()
+                props.busy ||
+                processing() ||
+                !changed() ||
+                !!invalid() ||
+                !name().trim()
               }
-              className="primary"
+              class="primary"
             >
               Save profile
             </button>
           </div>
         </form>
       )}
-      {error && <p role="alert">{error}</p>}
+      {props.error && <p role="alert">{props.error}</p>}
     </Sheet>
   );
 }

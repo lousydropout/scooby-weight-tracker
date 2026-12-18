@@ -1,5 +1,5 @@
+import { createMemo } from "solid-js";
 import { duration, miles, type CareFields } from "./care";
-
 export function splitRows(
   time: string,
   seconds: number,
@@ -19,44 +19,53 @@ export function splitRows(
     };
   });
 }
-
-export default function Splits({
-  entry,
-}: {
+export default function Splits(props: {
   entry: Pick<
     CareFields,
     "splits" | "startTime" | "seconds" | "distanceSource"
   >;
 }) {
-  if (!entry.splits || !entry.startTime || !entry.seconds) return null;
-  const rows = splitRows(entry.startTime, entry.seconds, entry.splits);
+  const rows = createMemo(() => {
+    const { startTime, seconds, splits } = props.entry;
+    return startTime && seconds && splits
+      ? splitRows(startTime, seconds, splits)
+      : [];
+  });
   return (
-    <details className="walk-splits">
-      <summary>5-minute splits · {rows.length}</summary>
-      <table>
-        <thead>
-          <tr>
-            <th>Local time</th>
-            <th>Elapsed</th>
-            <th>Miles</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, i) => (
-            <tr key={i}>
-              <td>
-                {row.from}–{row.to}
-              </td>
-              <td>{duration(row.seconds).slice(3)}</td>
-              <td>{row.meters === null ? "—" : miles(row.meters)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <small>
-        {entry.distanceSource === "partial" ? "GPS was interrupted. " : ""}A
-        dash means no measured distance.
-      </small>
-    </details>
+    <>
+      {!props.entry.splits ||
+      !props.entry.startTime ||
+      !props.entry.seconds ? null : (
+        <details class="walk-splits">
+          <summary>5-minute splits · {rows().length}</summary>
+          <table>
+            <thead>
+              <tr>
+                <th>Local time</th>
+                <th>Elapsed</th>
+                <th>Miles</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows().map((row) => (
+                <tr>
+                  <td>
+                    {row.from}–{row.to}
+                  </td>
+                  <td>{duration(row.seconds).slice(3)}</td>
+                  <td>{row.meters === null ? "—" : miles(row.meters)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <small>
+            {props.entry.distanceSource === "partial"
+              ? "GPS was interrupted. "
+              : ""}
+            A dash means no measured distance.
+          </small>
+        </details>
+      )}
+    </>
   );
 }

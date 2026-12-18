@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent } from "./render";
 import { vi, beforeEach, it, expect } from "vitest";
-import { useState } from "react";
+import { createSignal } from "solid-js";
 import Health from "../src/Health";
 import { type Entry } from "../src/care";
 import { button, click, input, dialog } from "./ui";
@@ -47,14 +47,14 @@ const gallery = vi.fn(),
 const now = "2026-06-20";
 function open(entries = [entry, old]) {
   function Parent() {
-    const [exercise, startExercise] = useState(false);
+    const [exercise, startExercise] = createSignal(false);
     return (
       <Health
         {...{
           entries,
           images,
           rows,
-          exercise,
+          exercise: exercise(),
           startExercise,
           gallery,
           updated,
@@ -67,7 +67,7 @@ function open(entries = [entry, old]) {
       />
     );
   }
-  render(<Parent />);
+  render(() => <Parent />);
 }
 beforeEach(() => {
   change.mockResolvedValue(entry);

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { vi, it, expect, afterEach } from "vitest";
-import { render, act, screen } from "@testing-library/react";
+import { render, act, screen, waitFor } from "./render";
 import { click } from "./ui";
 import { Exercise } from "../src/Exercise";
 import Push from "../src/Push";
@@ -18,9 +18,9 @@ function mock(name: string, value: unknown) {
 function open() {
   const finish = vi.fn(),
     close = vi.fn();
-  const { unmount } = render(
-    <Exercise title="Peach" finish={finish} close={close} />,
-  );
+  const { unmount } = render(() => (
+    <Exercise title="Peach" finish={finish} close={close} />
+  ));
   return { finish, close, unmount };
 }
 it("only requests GPS after start and releases it on hide, stop and unmount", async () => {
@@ -125,13 +125,13 @@ it("enables notifications only from an explicit tap and unsubscribes on disable"
     requestPermission: vi.fn(async () => "granted"),
   });
   vi.mocked(device).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-  render(<Push />);
+  render(() => <Push />);
   expect(subscribe).not.toHaveBeenCalled();
   await act(async () => click(/Daily notifications/));
-  expect(device).toHaveBeenCalledWith("enablePush", sub);
+  await waitFor(() => expect(device).toHaveBeenCalledWith("enablePush", sub));
   await act(async () => click(/Daily notifications/));
-  expect(device).toHaveBeenCalledWith("disablePush", sub);
-  expect(sub.unsubscribe).toHaveBeenCalled();
+  await waitFor(() => expect(device).toHaveBeenCalledWith("disablePush", sub));
+  await waitFor(() => expect(sub.unsubscribe).toHaveBeenCalled());
 });
 it("explains denied push without recording an opt-in", async () => {
   mock("serviceWorker", {});
@@ -140,7 +140,7 @@ it("explains denied push without recording an opt-in", async () => {
     permission: "default",
     requestPermission: async () => "denied",
   });
-  render(<Push />);
+  render(() => <Push />);
   await act(async () => click(/Daily notifications/));
   expect(screen.getByRole("alert")).toHaveTextContent("device settings");
   expect(device).not.toHaveBeenCalled();

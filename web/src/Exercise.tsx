@@ -1,106 +1,122 @@
-import { useState } from "react";
-import { MapPinIcon, PlayIcon, StopIcon } from "@phosphor-icons/react";
+import { Show, createSignal, createMemo } from "solid-js";
+import { createMachineActor } from "./reactive";
+import { MapPinIcon, PlayIcon, StopIcon } from "./icons";
 import { localInput } from "./data";
-import { useMachine } from "@xstate/react";
 import { exerciseMachine } from "./flows/exercise";
 import { duration, miles, type CareFields } from "./care";
 import Splits from "./Splits";
 import { Sheet } from "./Sheet";
-
-export function Exercise({
-  title,
-  close,
-  finish,
-}: {
+export function Exercise(props: {
   title: string;
   close: () => void;
   finish: (draft: CareFields) => void;
 }) {
-  const [activity, choose] = useState("Walk");
-  const [gps, enable] = useState(true);
-  const [state, send] = useMachine(
+  const [activity, choose] = createSignal("Walk");
+  const [gps, enable] = createSignal(true);
+  const [state, send] = createMachineActor(
     exerciseMachine.provide({
-      actions: { review: (_, draft) => finish(draft) },
+      actions: {
+        review: (_, draft) => props.finish(draft),
+      },
     }),
   );
-  const { stats, signal, awake, session } = state.context;
-  const start = session?.start ?? 0;
+
+  const start = createMemo(() => state().context.session?.start ?? 0);
   function begin() {
-    send({ type: "START", start: Date.now(), activity, gps });
+    send({
+      type: "START",
+      start: Date.now(),
+      activity: activity(),
+      gps: gps(),
+    });
   }
   function stop() {
-    send({ type: "STOP", now: Date.now() });
+    send({
+      type: "STOP",
+      now: Date.now(),
+    });
   }
   return (
     <Sheet
-      title={title + " · Exercise"}
-      close={close}
-      dirty={!!start}
+      title={props.title + " · Exercise"}
+      close={props.close}
+      dirty={!!start()}
       busy={false}
     >
-      {!stats ? (
-        <div className="walk-prep">
-          <div className="walk-kinds">
-            {["Walk", "Run", "Play"].map((a) => (
-              <button
-                key={a}
-                aria-pressed={activity === a}
-                onClick={() => choose(a)}
-              >
-                {a}
-              </button>
-            ))}
+      <Show
+        when={state().context.stats}
+        fallback={
+          <div class="walk-prep">
+            <div class="walk-kinds">
+              {["Walk", "Run", "Play"].map((a) => (
+                <button
+                  aria-pressed={activity() === a ? "true" : "false"}
+                  onClick={() => choose(a)}
+                >
+                  {a}
+                </button>
+              ))}
+            </div>
+            <button
+              class="care-toggle"
+              aria-pressed={gps() ? "true" : "false"}
+              onClick={() => enable(!gps())}
+            >
+              <MapPinIcon /> GPS distance{" "}
+              <strong>{gps() ? "On" : "Off"}</strong>
+            </button>
+            <p>
+              {gps()
+                ? "Allow location when prompted. Keep Scooby open with the screen on. Locking your phone or switching apps can leave gaps in distance. Five-minute splits are saved without a route."
+                : "Time only. You can enter a distance when you stop."}
+            </p>
+            <button class="primary" onClick={begin}>
+              <PlayIcon weight="fill" />
+              Start exercise
+            </button>
           </div>
-          <button
-            className="care-toggle"
-            aria-pressed={gps}
-            onClick={() => enable(!gps)}
-          >
-            <MapPinIcon /> GPS distance <strong>{gps ? "On" : "Off"}</strong>
-          </button>
-          <p>
-            {gps
-              ? "Allow location when prompted. Keep Scooby open with the screen on. Locking your phone or switching apps can leave gaps in distance. Five-minute splits are saved without a route."
-              : "Time only. You can enter a distance when you stop."}
-          </p>
-          <button className="primary" onClick={begin}>
-            <PlayIcon weight="fill" />
-            Start exercise
-          </button>
-        </div>
-      ) : (
-        <div className="walk-live">
-          <small>{activity} · Elapsed time</small>
-          <strong role="timer">
-            {duration(Math.max(0, Math.floor((stats.now - start) / 1000)))}
-          </strong>
-          {gps && (
-            <>
-              <b>{stats.meters === null ? "—" : miles(stats.meters)} mi</b>
-              <div role="status">{signal}</div>
-              {stats.partial && (
-                <p>
-                  Distance may be incomplete. You can edit it when you stop.
-                </p>
+        }
+      >
+        {(stats) => (
+          <div class="walk-live">
+            <small>{activity()} · Elapsed time</small>
+            <strong role="timer">
+              {duration(
+                Math.max(0, Math.floor((stats().now - start()) / 1000)),
               )}
-            </>
-          )}
-          <p>
-            {awake ? "Screen kept awake" : "Keep the screen awake"} · Keep this
-            page open.
-          </p>
-          <button className="primary" onClick={stop}>
-            <StopIcon weight="fill" />
-            Stop exercise
-          </button>
-          <Splits
-            entry={{
-              startTime: localInput(new Date(start)).slice(11),
-              ...stats,
-            }}
-          />
-        </div>
-      )}
+            </strong>
+            {gps() && (
+              <>
+                <b>
+                  {stats().meters === null ? "—" : miles(stats().meters!)} mi
+                </b>
+                <div role="status">{state().context.signal}</div>
+                {stats().partial && (
+                  <p>
+                    Distance may be incomplete. You can edit it when you stop.
+                  </p>
+                )}
+              </>
+            )}
+            <p>
+              {state().context.awake
+                ? "Screen kept awake"
+                : "Keep the screen awake"}{" "}
+              · Keep this page open.
+            </p>
+            <button class="primary" onClick={stop}>
+              <StopIcon weight="fill" />
+              Stop exercise
+            </button>
+            <Splits
+              entry={{
+                startTime: localInput(new Date(start())).slice(11),
+                ...stats(),
+              }}
+            />
+          </div>
+        )}
+      </Show>
     </Sheet>
   );
 }

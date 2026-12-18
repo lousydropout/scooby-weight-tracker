@@ -1,40 +1,49 @@
-import { useEffect } from "react";
-import { useMachine } from "@xstate/react";
+import { createMemo, onSettled } from "solid-js";
+import { createMachineActor } from "./reactive";
 import { pushMachine } from "./flows/push";
 export default function Push() {
   const supported =
     "serviceWorker" in navigator &&
     "PushManager" in window &&
     "Notification" in window;
-  const [state, send] = useMachine(pushMachine, {
+  const [state, send] = createMachineActor(pushMachine, {
     input: {
-      supported,
+      supported: supported,
       granted: supported && Notification.permission === "granted",
     },
   });
-  const { enabled, error } = state.context;
-  const busy = !state.matches("ready");
-  useEffect(() => {
+
+  const busy = createMemo(() => !state().matches("ready"));
+  onSettled(() => {
     if (!supported) return;
     function check() {
       if (!document.hidden)
-        send({ type: "CHECK", granted: Notification.permission === "granted" });
+        send({
+          type: "CHECK",
+          granted: Notification.permission === "granted",
+        });
     }
     document.addEventListener("visibilitychange", check);
     return () => document.removeEventListener("visibilitychange", check);
-  }, [supported, send]);
+  });
   return (
-    <div className="push-settings">
+    <div class="push-settings">
       {supported ? (
         <>
           <button
-            className="care-toggle"
-            aria-pressed={enabled}
-            onClick={() => send({ type: "TOGGLE" })}
-            disabled={busy}
+            class="care-toggle"
+            aria-pressed={state().context.enabled ? "true" : "false"}
+            onClick={() =>
+              send({
+                type: "TOGGLE",
+              })
+            }
+            disabled={busy()}
           >
             Daily notifications
-            <strong>{busy ? "…" : enabled ? "On" : "Off"}</strong>
+            <strong>
+              {busy() ? "…" : state().context.enabled ? "On" : "Off"}
+            </strong>
           </button>
           <small>
             For all pets on this device. Checked daily at 9 AM Pacific. Alerts
@@ -47,7 +56,7 @@ export default function Push() {
           there. This browser doesn’t offer push notifications.
         </small>
       )}
-      {error && <p role="alert">{error}</p>}
+      {state().context.error && <p role="alert">{state().context.error}</p>}
     </div>
   );
 }

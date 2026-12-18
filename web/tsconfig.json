@@ -6,7 +6,8 @@
     "moduleResolution": "Bundler",
     "types": ["vite/client"],
     "strict": true,
-    "jsx": "react-jsx",
+    "jsx": "preserve",
+    "jsxImportSource": "@solidjs/web",
     "noEmit": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true

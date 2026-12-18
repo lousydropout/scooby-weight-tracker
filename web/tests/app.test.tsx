@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "./render";
 import { beforeEach, expect, it, vi } from "vitest";
 import * as api from "../src/api";
 import { App } from "../src/App";
@@ -30,13 +30,13 @@ const offline = new api.ApiError("Offline", 0);
 const heading = (name: string) => screen.findByRole("heading", { name });
 const ready = async (data = page()) => {
   history.mockResolvedValueOnce(data);
-  render(<App />);
+  render(() => <App />);
   await screen.findByLabelText("Choose profile");
   await act(async () => {}); // Let the profile's window listeners mount before simulating focus.
 };
 async function login() {
   history.mockRejectedValueOnce(blocked);
-  render(<App />);
+  render(() => <App />);
   await screen.findByLabelText("Email address");
   input("Email address", "member@example.org");
 }
@@ -66,6 +66,7 @@ it("signs in after a rejected code and signs back out", async () => {
   history.mockResolvedValueOnce({ ...page("scooby"), viewer: "jackie" });
   input("Email code", "987654");
   click("Sign in");
+  await screen.findByLabelText("Choose profile");
   await heading("Scooby");
   expect(history).toHaveBeenLastCalledWith("scooby");
   click("Settings");
@@ -92,7 +93,7 @@ it("supports retrying an email request and changing the email", async () => {
 });
 it("offers retry rather than a fresh login for an initial network outage", async () => {
   history.mockRejectedValueOnce(offline).mockResolvedValueOnce(page());
-  render(<App />);
+  render(() => <App />);
   await screen.findByRole("alert");
   click("Try again");
   await heading("Scooby");
@@ -464,6 +465,7 @@ it("keeps targets separate by profile, supports clearing them and forgets them o
   history.mockResolvedValueOnce(dog);
   input("Email code", "123456");
   click("Sign in");
+  await screen.findByLabelText("Choose profile");
   await heading("Scooby");
   click("Insights");
   expect(button("Compare with a target")).toBeVisible();
@@ -640,10 +642,20 @@ it("opens the viewer when Scooby is archived", async () => {
   history
     .mockResolvedValueOnce(data)
     .mockResolvedValueOnce({ ...page("vincent"), petDetails: data.petDetails });
-  render(<App />);
+  render(() => <App />);
   await heading("No weigh-ins for Vincent yet");
   expect(history.mock.calls).toEqual([["scooby"], ["vincent"]]);
   expect(
     screen.queryByRole("button", { name: "View Scooby’s history" }),
   ).toBeNull();
+});
+it("keeps focus on the current reading as it expands and collapses", async () => {
+  await ready(page("scooby", [reading()]));
+  const toggle = button(/12.5 lb/);
+  toggle.focus();
+  for (const expanded of ["false", "true"]) {
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", expanded);
+    expect(toggle).toHaveFocus();
+  }
 });

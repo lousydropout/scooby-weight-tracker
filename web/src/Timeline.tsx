@@ -1,4 +1,5 @@
-import { useState, useMemo, useEffect } from "react";
+import { createSignal, createEffect, createMemo } from "solid-js";
+import { watch } from "./reactive";
 import {
   ArrowLeftIcon,
   PersonSimpleWalkIcon,
@@ -8,7 +9,7 @@ import {
   HeartIcon,
   CaretRightIcon,
   ArrowClockwiseIcon,
-} from "@phosphor-icons/react";
+} from "./icons";
 import {
   type FamilyHistory,
   type EventKind,
@@ -21,7 +22,6 @@ import type { PhotoMeta } from "./gallery";
 import { thumbnailCache } from "./thumbnails";
 import { Viewer } from "./PhotoViewer";
 import "./timeline.css";
-
 const icons = {
   Exercise: PersonSimpleWalkIcon,
   Weight: ScalesIcon,
@@ -29,16 +29,16 @@ const icons = {
   Milestone: FlagPennantIcon,
   Care: HeartIcon,
 };
-function Preview({
-  photo,
-  load,
-}: {
+function Preview(props: {
   photo: PhotoMeta;
   load: ReturnType<typeof thumbnailCache>;
 }) {
-  const [url, set] = useState<string | null>();
-  useEffect(() => load(photo, set), [load, photo]);
-  return url ? <img alt="" src={url} /> : <CameraIcon />;
+  const [url, set] = createSignal<string | null>();
+  createEffect(
+    watch(() => [props.load, props.photo]),
+    ([load, photo]) => load(photo, set),
+  );
+  return <>{url() ? <img alt="" src={url()!} /> : <CameraIcon />}</>;
 }
 export default function Timeline(
   props: FamilyHistory & {
@@ -49,44 +49,45 @@ export default function Timeline(
     refresh: () => Promise<void>;
   },
 ) {
-  const {
-    today,
-    profile,
-    images,
-    rows,
-    birthday,
-    edit,
-    refresh,
-    back,
-    entries,
-    saved,
-  } = props;
-  const [filter, choose] = useState("All");
-  const [limit, more] = useState(24);
-  const [view, show] = useState<PhotoMeta>();
-  const [busy, wait] = useState(false);
-  const load = useMemo(() => thumbnailCache(profile), [profile]);
-  const events = useMemo(
-    () => familyEvents({ entries, saved, images, rows, today }),
-    [entries, saved, images, rows, today],
+  const [filter, choose] = createSignal("All");
+  const [limit, more] = createSignal(24);
+  const [view, show] = createSignal<PhotoMeta>();
+  const [busy, wait] = createSignal(false);
+  const load = createMemo(() => thumbnailCache(props.profile));
+  const events = createMemo(() =>
+    familyEvents({
+      entries: props.entries,
+      saved: props.saved,
+      images: props.images,
+      rows: props.rows,
+      today: props.today,
+    }),
   );
-  const visible = events.filter((e) => filter === "All" || filter === e.kind);
-  const current = images.find((i) => !i.deleted && i.id === view?.id);
+  const visible = createMemo(() =>
+    events().filter((e) => filter() === "All" || filter() === e.kind),
+  );
+  const current = createMemo(() =>
+    props.images.find((i) => !i.deleted && i.id === view()?.id),
+  );
   return (
-    <section className="family-feed" aria-label="Family timeline">
-      <div className="row spread">
-        <button className="link" onClick={back} aria-label="Back to dashboard">
+    <section class="family-feed" aria-label="Family timeline">
+      <div class="row spread">
+        <button
+          class="link"
+          onClick={props.back}
+          aria-label="Back to dashboard"
+        >
           <ArrowLeftIcon />
         </button>
         <h2>Family timeline</h2>
         <button
-          className="link"
+          class="link"
           aria-label="Refresh timeline"
-          disabled={busy}
+          disabled={busy()}
           onClick={async () => {
             wait(true);
             try {
-              await refresh();
+              await props.refresh();
             } finally {
               wait(false);
             }
@@ -95,10 +96,10 @@ export default function Timeline(
           <ArrowClockwiseIcon />
         </button>
       </div>
-      <div className="row spread feed-toolbar">
+      <div class="row spread feed-toolbar">
         <select
           aria-label="Filter timeline"
-          value={filter}
+          value={filter()}
           onChange={(e) => {
             choose(e.target.value);
             more(24);
@@ -106,7 +107,7 @@ export default function Timeline(
         >
           <option value="All">All activities</option>
           {(Object.keys(icons) as EventKind[]).map((k) => (
-            <option value={k} key={k}>
+            <option value={k}>
               {k === "Weight"
                 ? "Weigh-ins"
                 : k === "Photo"
@@ -118,81 +119,89 @@ export default function Timeline(
           ))}
         </select>
         <small role="status">
-          {busy
+          {busy()
             ? "Refreshing…"
-            : visible.length +
+            : visible().length +
               " " +
-              (visible.length === 1 ? "entry" : "entries")}
+              (visible().length === 1 ? "entry" : "entries")}
         </small>
       </div>
-      {!visible.length && (
+      {!visible().length && (
         <p>
-          {events.length
+          {events().length
             ? "No entries match this filter."
             : "Your family’s walks, weigh-ins, photos, milestones and care will appear here."}
         </p>
       )}
-      {visible.slice(0, limit).map((e, index) => {
-        const Icon = icons[e.kind];
-        const photo = e.photo;
-        return (
-          <div key={e.key}>
-            {e.day !== visible[index - 1]?.day && (
-              <h3>{dayLabel(e.day, today)}</h3>
-            )}
-            <article className="feed-item">
-              <div className="feed-icon">
-                <Icon weight="duotone" />
-              </div>
-              <div>
-                <small>
-                  {e.kind}
-                  {e.time && (
-                    <time dateTime={e.day + "T" + e.time}>
-                      {" "}
-                      · {clock(e.time)}
-                    </time>
-                  )}
-                </small>
-                {photo ? (
-                  <button
-                    className="feed-photo"
-                    onClick={() => show(photo)}
-                    aria-label={"Open photo · " + e.title}
-                  >
-                    <Preview photo={photo} load={load} />
-                    <b>{e.title}</b>
-                    <CaretRightIcon />
-                  </button>
-                ) : (
-                  <h4>{e.title}</h4>
-                )}
-                {e.detail && <p>{e.detail}</p>}
-                {e.note && (
-                  <details>
-                    <summary>Note</summary>
-                    <p>{e.note}</p>
-                  </details>
-                )}
-                {e.by && (
+      {visible()
+        .slice(0, limit())
+        .map((e, index) => {
+          const Icon = icons[e.kind];
+          const photo = e.photo;
+          return (
+            <div>
+              {e.day !== visible()[index - 1]?.day && (
+                <h3>{dayLabel(e.day, props.today)}</h3>
+              )}
+              <article class="feed-item">
+                <div class="feed-icon">
+                  <Icon weight="duotone" />
+                </div>
+                <div>
                   <small>
-                    {photo ? "Uploaded" : "Logged"} by {nameOf(e.by)}
+                    {e.kind}
+                    {e.time && (
+                      <time datetime={e.day + "T" + e.time}>
+                        {" "}
+                        · {clock(e.time)}
+                      </time>
+                    )}
                   </small>
-                )}
-              </div>
-            </article>
-          </div>
-        );
-      })}
-      {visible.length > limit && (
-        <button className="link" onClick={() => more(limit + 24)}>
+                  {photo ? (
+                    <button
+                      class="feed-photo"
+                      onClick={() => show(photo)}
+                      aria-label={"Open photo · " + e.title}
+                    >
+                      <Preview photo={photo} load={load()} />
+                      <b>{e.title}</b>
+                      <CaretRightIcon />
+                    </button>
+                  ) : (
+                    <h4>{e.title}</h4>
+                  )}
+                  {e.detail && <p>{e.detail}</p>}
+                  {e.note && (
+                    <details>
+                      <summary>Note</summary>
+                      <p>{e.note}</p>
+                    </details>
+                  )}
+                  {e.by && (
+                    <small>
+                      {photo ? "Uploaded" : "Logged"} by {nameOf(e.by)}
+                    </small>
+                  )}
+                </div>
+              </article>
+            </div>
+          );
+        })}
+      {visible().length > limit() && (
+        <button class="link" onClick={() => more(limit() + 24)}>
           Older activities
         </button>
       )}
-      {current && (
+      {current() && (
         <Viewer
-          {...{ profile, images, rows, birthday, edit }}
-          initial={current}
+          {...{
+            profile: props.profile,
+            images: props.images,
+            rows: props.rows,
+            birthday: props.birthday,
+            edit: props.edit,
+          }}
+          initial={current()!}
           close={() => show(undefined)}
         />
       )}

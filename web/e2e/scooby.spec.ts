@@ -221,7 +221,10 @@ async function uploadPair(page: Page) {
     .selectOption({ label: "May" });
   await button(page, /^May 5, 2024,/).click();
   await button(page, "Apply to 2 undated photos").click();
-  await page.getByLabel("Caption 1", { exact: true }).fill("Morning");
+  const caption = page.getByLabel("Caption 1", { exact: true });
+  await caption.pressSequentially("Morning");
+  await expect(caption).toBeFocused();
+  await expect(caption).toHaveValue("Morning");
   await page.getByLabel("Caption 2", { exact: true }).fill("Sunset");
   await button(page, "Upload 2 photos").click();
 }
@@ -579,7 +582,9 @@ test("shows dated photos on landscape history and full-screen graph, with manual
   await expect(sheet(page).getByRole("complementary")).toContainText(
     "May 5, 2024",
   );
-  await expect(page.locator(".graph-area")).toBeInViewport();
+  await expect(
+    sheet(page).getByRole("slider", { name: "Inspect weigh-ins" }),
+  ).toBeInViewport();
   await button(page, "Close full screen").click();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(panel).toHaveCount(0);
@@ -612,6 +617,7 @@ async function swipePhoto(panel: Locator, direction: "left" | "right") {
   const page = panel.page();
   const img = panel.locator("img");
   await expect(img).toBeVisible();
+  await expect(img).toHaveJSProperty("draggable", false);
   const box = (await img.boundingBox())!;
   const y = box.y + box.height / 2;
   const dx = ((direction === "left" ? -1 : 1) * box.width) / 2;

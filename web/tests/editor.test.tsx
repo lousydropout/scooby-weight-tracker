@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent } from "./render";
 import userEvent from "@testing-library/user-event";
 import { it, expect, vi } from "vitest";
 import { Editor, AddPet } from "../src/Editor";
@@ -11,15 +11,15 @@ import { button, click, input, photoFile } from "./ui";
 vi.mock("../src/prepare", () => ({ prepare: vi.fn() }));
 function setup(profile = "pet-1", row?: ReturnType<typeof reading>) {
   const commit = vi.fn();
-  render(
+  render(() => (
     <Editor
       page={page(profile)}
       row={row}
       commit={commit}
       busy={false}
       error=""
-    />,
-  );
+    />
+  ));
   return commit;
 }
 it("defaults to pet only and retains a different weight draft per pet", () => {
@@ -157,7 +157,7 @@ it("handles photo processing errors, reselection and removal", async () => {
 });
 it("trims the pet name, rejects spaces and reuses the token across retries", () => {
   const create = vi.fn();
-  render(<AddPet error="" create={create} busy={false} />);
+  render(() => <AddPet error="" create={create} busy={false} />);
   input("Pet name", "    ");
   expect(button("Add pet")).toBeDisabled();
   input("Pet name", "  Mochi  ");
@@ -174,11 +174,11 @@ it.each([true, false])(
   "guards close, escape and backdrop actions while busy=%s",
   (busy) => {
     const close = vi.fn();
-    render(
+    render(() => (
       <Sheet title="Confirm" busy={busy} close={close}>
         <p>Inside</p>
-      </Sheet>,
-    );
+      </Sheet>
+    ));
     const modal = screen.getByRole("dialog");
     fireEvent.click(screen.getByText("Inside"));
     expect(close).not.toHaveBeenCalled();
@@ -214,11 +214,11 @@ it("lets a pet-first pair attach the note and photo to the selected person", asy
 });
 it("retains a dirty form on cancel, then requires explicit discard on backdrop close", () => {
   const close = vi.fn();
-  render(
+  render(() => (
     <Sheet title="Log" busy={false} close={close}>
       <Editor page={page("pet-1")} commit={vi.fn()} busy={false} error="" />
-    </Sheet>,
-  );
+    </Sheet>
+  ));
   const modal = screen.getByRole("dialog");
   input(/Note/, "Test draft");
   fireEvent(modal, new Event("cancel", { cancelable: true }));

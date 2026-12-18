@@ -1,7 +1,7 @@
-import { useMachine } from "@xstate/react";
+import { For, createSignal, createMemo, createEffect } from "solid-js";
+import { createMachineActor, watch, cell } from "./reactive";
 import { photoMachine } from "./flows/photos";
-import { useEffect, useState, useRef } from "react";
-import { XIcon } from "@phosphor-icons/react";
+import { XIcon } from "./icons";
 import PhotoDate, { type WeighIns } from "./PhotoDate";
 import { Sheet } from "./Sheet";
 import { prepare } from "./prepare";
@@ -13,18 +13,12 @@ import {
   type Draft,
 } from "./gallery";
 import * as api from "./api";
-
-export type Selection = { file: File; day: string; captured?: string }[];
-export default function ImportPhotos({
-  history,
-  batch,
-  profile,
-  title,
-  close,
-  done,
-  sync,
-  authFailed,
-}: {
+export type Selection = {
+  file: File;
+  day: string;
+  captured?: string;
+}[];
+export default function ImportPhotos(props: {
   history: WeighIns;
   batch: Selection;
   profile: string;
@@ -34,65 +28,82 @@ export default function ImportPhotos({
   sync: () => Promise<void>;
   authFailed: (e: unknown) => boolean;
 }) {
-  const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [state, send] = useMachine(photoMachine);
-  const reading = state.matches("preparing");
-  const busy = state.matches("writing") || state.matches("refreshing");
-  const progress = state.matches("writing")
-    ? "Uploading " +
-      (state.context.index + 1) +
-      " of " +
-      state.context.batch!.jobs.length +
-      "…"
-    : state.matches("refreshing")
-      ? "Refreshing photos…"
-      : "";
-  const [fallback, setFallback] = useState("");
-  const [confirmation, setConfirmation] = useState(false);
-  const [saved, setSaved] = useState(0);
-  useEffect(() => {
-    send({
-      type: "PREPARE",
-      async run(signal) {
-        for (const { file, day, captured } of batch) {
-          const draft: Draft = {
-            id: crypto.randomUUID(),
-            name: file.name,
-            day: "",
-            caption: "",
-          };
-          try {
-            draft.photo = await prepare(file, captured);
-            draft.day = proposedDate(draft.photo.captured, day);
-          } catch {
-            draft.failure = "Can’t read this file. Try a smaller JPEG or PNG.";
+  const [drafts, setDrafts] = createSignal<Draft[]>([]);
+  const [state, send] = createMachineActor(photoMachine);
+  const reading = createMemo(() => state().matches("preparing"));
+  const busy = createMemo(
+    () => state().matches("writing") || state().matches("refreshing"),
+  );
+  const progress = createMemo(() =>
+    state().matches("writing")
+      ? "Uploading " +
+        (state().context.index + 1) +
+        " of " +
+        state().context.batch!.jobs.length +
+        "…"
+      : state().matches("refreshing")
+        ? "Refreshing photos…"
+        : "",
+  );
+  const [fallback, setFallback] = createSignal("");
+  const [confirmation, setConfirmation] = createSignal(false);
+  const [saved, setSaved] = createSignal(0);
+  createEffect(
+    watch(() => [props.batch, send]),
+    ([batch]) => {
+      send({
+        type: "PREPARE",
+        async run(signal) {
+          for (const { file, day, captured } of batch) {
+            const draft: Draft = {
+              id: crypto.randomUUID(),
+              name: file.name,
+              day: "",
+              caption: "",
+            };
+            try {
+              draft.photo = await prepare(file, captured);
+              draft.day = proposedDate(draft.photo.captured, day);
+            } catch {
+              draft.failure =
+                "Can’t read this file. Try a smaller JPEG or PNG.";
+            }
+            if (signal.aborted) return;
+            setDrafts((list) => [...list, draft]);
           }
-          if (signal.aborted) return;
-          setDrafts((list) => [...list, draft]);
-        }
-      },
-    });
-  }, [batch, send]);
-  const ready = drafts.filter((d) => d.photo);
-  const undated = ready.filter((d) => !d.day);
-  const nextDate = useRef<HTMLButtonElement>(null);
-  const missing = undated.length;
+        },
+      });
+    },
+  );
+  const ready = createMemo(() => drafts().filter((d) => d.photo));
+  const undated = createMemo(() => ready().filter((d) => !d.day));
+  const nextDate = cell<HTMLButtonElement>(null);
+  const missing = createMemo(() => undated().length);
   function patch(id: string, fields: Partial<Draft>) {
     setDrafts((list) =>
-      list.map((d) => (d.id === id ? { ...d, ...fields } : d)),
+      list.map((d) =>
+        d.id === id
+          ? {
+              ...d,
+              ...fields,
+            }
+          : d,
+      ),
     );
   }
   function upload() {
-    if (missing) return;
+    if (missing()) return;
+    const count = drafts().length,
+      prior = saved();
     send({
       type: "SUBMIT",
       batch: {
-        authFailed,
-        sync,
-        jobs: ready.map((d) => ({
+        authFailed: props.authFailed,
+        sync: props.sync,
+        jobs: ready().map((d) => ({
           id: d.id,
           write: () =>
-            api.changePhoto(profile, {
+            api.changePhoto(props.profile, {
               action: "addPhoto",
               requestId: d.id,
               day: d.day,
@@ -104,39 +115,42 @@ export default function ImportPhotos({
             setDrafts((list) => list.filter((x) => x.id !== d.id));
           },
           failed(error) {
-            patch(d.id, { attempted: true, failure: (error as Error).message });
+            patch(d.id, {
+              attempted: true,
+              failure: (error as Error).message,
+            });
           },
         })),
         complete(ids) {
-          if (ids.size === drafts.length) done(saved + ids.size);
+          if (ids.size === count) props.done(prior + ids.size);
         },
       },
     });
   }
   return (
     <Sheet
-      title={confirmation ? "Discard selection?" : "Review photos"}
+      title={confirmation() ? "Discard selection?" : "Review photos"}
       close={() =>
-        confirmation
+        confirmation()
           ? setConfirmation(false)
-          : drafts.length || reading
+          : drafts().length || reading()
             ? setConfirmation(true)
-            : close()
+            : props.close()
       }
-      busy={busy}
+      busy={busy()}
     >
-      {state.context.error && <p role="alert">{state.context.error}</p>}
-      {confirmation ? (
+      {state().context.error && <p role="alert">{state().context.error}</p>}
+      {confirmation() ? (
         <>
           <p>
             Photos already uploaded will stay in the gallery. Close without
             uploading the rest?
           </p>
-          <div className="row spread">
-            <button className="link" onClick={() => setConfirmation(false)}>
+          <div class="row spread">
+            <button class="link" onClick={() => setConfirmation(false)}>
               Keep reviewing
             </button>
-            <button className="danger" onClick={close}>
+            <button class="danger" onClick={props.close}>
               Discard
             </button>
           </div>
@@ -144,123 +158,141 @@ export default function ImportPhotos({
       ) : (
         <>
           <p>
-            {title}’s gallery · Shared with all three members. Check each date
-            before uploading. Original files may include GPS location. Previews
-            omit it.
+            {props.title}’s gallery · Shared with all three members. Check each
+            date before uploading. Original files may include GPS location.
+            Previews omit it.
           </p>
-          {missing > 1 && !reading && (
-            <div className="fallback">
+          {missing() > 1 && !reading() && (
+            <div class="fallback">
               <PhotoDate
                 name="Date for undated photos"
-                history={history}
-                day={fallback}
+                history={props.history}
+                day={fallback()}
                 onChange={setFallback}
-                disabled={busy}
+                disabled={busy()}
               />
               <button
-                className="link"
-                disabled={!fallback || busy}
-                onClick={() => setDrafts((list) => fillMissing(list, fallback))}
+                class="link"
+                disabled={!fallback() || busy()}
+                onClick={() =>
+                  setDrafts((list) => fillMissing(list, fallback()))
+                }
               >
-                Apply to {missing} undated photos
+                Apply to {missing()} undated photos
               </button>
             </div>
           )}
           <form
-            className="review"
+            class="review"
             onSubmit={(e) => {
               e.preventDefault();
               upload();
             }}
           >
-            {drafts.map((d, i) => (
-              <div className="draft" key={d.id}>
-                <div className="draft-top">
-                  {d.photo && (
-                    <img
-                      loading="lazy"
-                      alt={"Photo " + (i + 1)}
-                      src={jpegUrl(d.photo.thumb)}
-                    />
-                  )}
-                  <div>
-                    <strong>
-                      {d.photo ? captureLabel(d.photo.captured) : d.name}
-                    </strong>
-                    {d.photo && <small>{d.name}</small>}
+            <For each={drafts()} keyed={(draft) => draft.id}>
+              {(d, i) => (
+                <div class="draft">
+                  <div class="draft-top">
+                    {d().photo && (
+                      <img
+                        loading="lazy"
+                        alt={"Photo " + (i() + 1)}
+                        src={jpegUrl(d().photo!.thumb)}
+                      />
+                    )}
+                    <div>
+                      <strong>
+                        {d().photo
+                          ? captureLabel(d().photo!.captured)
+                          : d().name}
+                      </strong>
+                      {d().photo && <small>{d().name}</small>}
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={"Remove selection " + (i() + 1)}
+                      disabled={busy()}
+                      onClick={() =>
+                        drafts().length === 1 && !reading()
+                          ? props.close()
+                          : setDrafts((list) =>
+                              list.filter((x) => x.id !== d().id),
+                            )
+                      }
+                    >
+                      <XIcon size={20} />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    aria-label={"Remove selection " + (i + 1)}
-                    disabled={busy}
-                    onClick={() =>
-                      drafts.length === 1 && !reading
-                        ? close()
-                        : setDrafts((list) => list.filter((x) => x.id !== d.id))
-                    }
-                  >
-                    <XIcon size={20} />
-                  </button>
+                  {d().photo && (
+                    <>
+                      <PhotoDate
+                        index={i() + 1}
+                        triggerRef={undated()[0] === d() ? nextDate : undefined}
+                        history={props.history}
+                        captured={d().photo!.captured}
+                        day={d().day}
+                        disabled={busy() || d().attempted}
+                        onChange={(day) =>
+                          patch(d().id, {
+                            day,
+                          })
+                        }
+                      />
+                      <input
+                        placeholder="Add caption"
+                        aria-label={"Caption " + (i() + 1)}
+                        maxlength={500}
+                        disabled={busy() || d().attempted}
+                        value={d().caption}
+                        onInput={(e) =>
+                          patch(d().id, {
+                            caption: e.target.value,
+                          })
+                        }
+                      />
+                    </>
+                  )}
+                  {d().failure && <p role="alert">{d().failure}</p>}
                 </div>
-                {d.photo && (
-                  <>
-                    <PhotoDate
-                      index={i + 1}
-                      triggerRef={undated[0] === d ? nextDate : undefined}
-                      history={history}
-                      captured={d.photo.captured}
-                      day={d.day}
-                      disabled={busy || d.attempted}
-                      onChange={(day) => patch(d.id, { day })}
-                    />
-                    <input
-                      placeholder="Add caption"
-                      aria-label={"Caption " + (i + 1)}
-                      maxLength={500}
-                      disabled={busy || d.attempted}
-                      value={d.caption}
-                      onChange={(e) => patch(d.id, { caption: e.target.value })}
-                    />
-                  </>
-                )}
-                {d.failure && <p role="alert">{d.failure}</p>}
-              </div>
-            ))}
-            <div className="import-bar" aria-live="polite">
-              {saved > 0 && <small>{saved} uploaded</small>}
-              {ready.some((d) => d.failure) && !busy && (
+              )}
+            </For>
+            <div class="import-bar" aria-live="polite">
+              {saved() > 0 && <small>{saved()} uploaded</small>}
+              {ready().some((d) => d.failure) && !busy() && (
                 <small>
                   Check errors above. Retry keeps successful uploads.
                 </small>
               )}
-              {!reading && !busy && missing ? (
+              {!reading() && !busy() && missing() ? (
                 <button
                   type="button"
-                  className="primary"
+                  class="primary"
                   onClick={() => nextDate.current?.click()}
                 >
-                  {missing === 1
+                  {missing() === 1
                     ? "Choose missing date"
-                    : "Choose next date · " + missing + " left"}
+                    : "Choose next date · " + missing() + " left"}
                 </button>
-              ) : reading || busy || ready.length ? (
+              ) : reading() || busy() || ready().length ? (
                 <button
-                  className="primary"
-                  disabled={reading || busy || !ready.length}
+                  class="primary"
+                  disabled={reading() || busy() || !ready().length}
                 >
-                  {progress ||
-                    (reading
+                  {progress() ||
+                    (reading()
                       ? "Preparing " +
-                        drafts.length +
+                        drafts().length +
                         " of " +
-                        batch.length +
+                        props.batch.length +
                         "…"
-                      : (ready.some((d) => d.failure) ? "Retry " : "Upload ") +
-                        ready.length +
-                        (ready.length === 1 ? " photo" : " photos"))}
+                      : (ready().some((d) => d.failure)
+                          ? "Retry "
+                          : "Upload ") +
+                        ready().length +
+                        (ready().length === 1 ? " photo" : " photos"))}
                 </button>
               ) : (
-                <button type="button" className="primary" onClick={close}>
+                <button type="button" class="primary" onClick={props.close}>
                   Done
                 </button>
               )}

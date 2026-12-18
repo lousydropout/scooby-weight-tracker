@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from "vitest";
-import { renderHook, waitFor, act } from "@testing-library/react";
+import { renderHook, waitFor, act } from "./render";
 import { rankMatches } from "../src/RestoreOriginals";
 import { originalParts, exportPhotos } from "../src/exportData";
 import { image } from "./fixtures";
@@ -59,7 +59,16 @@ it("requests medium once in a small frame, buffers both neighbors, then upgrades
     ({ width, height: 210 }) as DOMRect;
   const [a, b, c] = [image("a"), image("b"), image("c")];
   const { result, rerender } = renderHook(
-    ({ row }) => usePictures("scooby", row, c, a, frame),
+    (props) =>
+      usePictures({
+        profile: "scooby",
+        get current() {
+          return props.row;
+        },
+        next: c,
+        previous: a,
+        frame,
+      }),
     { initialProps: { row: b } },
   );
   await waitFor(() => expect(result.current.src).toBeTruthy());
@@ -79,9 +88,38 @@ it("uses an existing thumbnail while a slow image is in flight", async () => {
   vi.spyOn(api, "galleryPhoto").mockReturnValue(
     new Promise((r) => (finish = r)),
   );
-  const { result } = renderHook(() => usePictures("scooby", row));
+  const { result } = renderHook(() =>
+    usePictures({ profile: "scooby", current: row }),
+  );
   expect(result.current.preview).toBe("preview");
   await act(async () => finish("abc"));
-  expect(result.current.src).toContain("abc");
+  await waitFor(() => expect(result.current.src).toContain("abc"));
   expect(result.current.preview).toBeUndefined();
+});
+
+it("ignores a late image from another profile even when the photo IDs match", async () => {
+  const row = image("same");
+  let finish!: (data: string) => void;
+  const late = new Promise<string>((resolve) => {
+    finish = resolve;
+  });
+  const fetch = vi
+    .spyOn(api, "galleryPhoto")
+    .mockReturnValueOnce(late)
+    .mockResolvedValueOnce("bmV3");
+  const { result, rerender } = renderHook((props) => usePictures(props), {
+    initialProps: { profile: "scooby", current: row },
+  });
+  expect(fetch).toHaveBeenCalledWith("scooby", "same");
+  rerender({ profile: "pet-1", current: row });
+  await waitFor(() =>
+    expect(result.current.src).toBe("data:image/jpeg;base64,bmV3"),
+  );
+  await act(async () => {
+    finish("b2xk");
+    await late;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(result.current.src).toBe("data:image/jpeg;base64,bmV3");
+  expect(fetch).toHaveBeenCalledTimes(2);
 });

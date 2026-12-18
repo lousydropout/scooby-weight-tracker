@@ -1,4 +1,4 @@
-import { useMachine } from "@xstate/react";
+import { createMachineActor } from "../reactive";
 import { assign, fromPromise, setup } from "xstate";
 
 // Searches and downloads use separate actors with the same lifecycle. The
@@ -110,20 +110,31 @@ export function createJob<T>() {
 export const downloadMachine = createJob<Blob>();
 
 export function useDownload(authFailed: (cause: unknown) => boolean) {
-  const [job, send] = useMachine(
+  const [job, send] = createMachineActor(
     downloadMachine.provide({
       actions: {
         failed: (_, { cause }) => {
-          if (authFailed(cause)) send({ type: "RESET" });
+          if (authFailed(cause))
+            send({
+              type: "RESET",
+            });
         },
       },
     }),
   );
   return {
     send,
-    busy: job.matches("running"),
-    error: job.context.error,
-    result: job.context.result,
-    progress: job.context.progress,
+    get busy() {
+      return job().matches("running");
+    },
+    get error() {
+      return job().context.error;
+    },
+    get result() {
+      return job().context.result;
+    },
+    get progress() {
+      return job().context.progress;
+    },
   };
 }

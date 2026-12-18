@@ -26,6 +26,6 @@ export function rememberDismissal() {
   try {
     window.localStorage.setItem(dismissalKey, "1");
   } catch {
-    // In restricted browsers React state still hides the prompt for this visit.
+    // In restricted browsers local state still hides the prompt for this visit.
   }
 }

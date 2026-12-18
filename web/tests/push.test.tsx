@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, waitFor, act } from "@testing-library/react";
+import { render, screen, waitFor, act } from "./render";
 import { it, expect, vi, beforeEach } from "vitest";
 import Push from "../src/Push";
 import { device } from "../src/api";
@@ -36,7 +36,7 @@ function browser(
   return { subscription, manager, getRegistration, requestPermission };
 }
 it("shows an installation hint without a push-capable browser", () => {
-  render(<Push />);
+  render(() => <Push />);
   expect(screen.getByText(/Home Screen/)).toBeVisible();
   expect(screen.queryByRole("button")).toBeNull();
   expect(update).not.toHaveBeenCalled();
@@ -47,7 +47,7 @@ it("creates a subscription only after a tap and removes it after server confirma
   manager.getSubscription
     .mockResolvedValueOnce(null)
     .mockResolvedValueOnce(subscription);
-  render(<Push />);
+  render(() => <Push />);
   expect(requestPermission).not.toHaveBeenCalled();
   click(label);
   await waitFor(() =>
@@ -70,7 +70,7 @@ it("checks existing consent and retains a subscription on a failed opt-out", asy
   update
     .mockResolvedValueOnce(true)
     .mockRejectedValueOnce(new Error("Offline"));
-  render(<Push />);
+  render(() => <Push />);
   await waitFor(() =>
     expect(button(label)).toHaveAttribute("aria-pressed", "true"),
   );
@@ -87,7 +87,7 @@ it("reports an unavailable status and retries with the existing subscription", a
     .mockRejectedValueOnce(new Error("Offline"))
     .mockResolvedValueOnce(false)
     .mockResolvedValueOnce(true);
-  render(<Push />);
+  render(() => <Push />);
   expect(await screen.findByRole("alert")).toHaveTextContent(
     /check notifications/,
   );
@@ -105,7 +105,7 @@ it("reports an unavailable status and retries with the existing subscription", a
 it("does not register after denial or when the worker is inactive", async () => {
   const { getRegistration, requestPermission, manager } = browser();
   requestPermission.mockResolvedValueOnce("denied");
-  render(<Push />);
+  render(() => <Push />);
   click(label);
   expect(await screen.findByRole("alert")).toHaveTextContent(/device settings/);
   expect(getRegistration).not.toHaveBeenCalled();
@@ -119,9 +119,8 @@ it("does not register after denial or when the worker is inactive", async () => 
 });
 it("does not assume permission means a subscription exists", async () => {
   browser("granted");
-  render(<Push />);
-  await act(async () => {});
-  expect(button(label)).toBeEnabled();
+  render(() => <Push />);
+  await waitFor(() => expect(button(label)).toBeEnabled());
   expect(button(label)).toHaveAttribute("aria-pressed", "false");
   expect(update).not.toHaveBeenCalled();
 });
@@ -129,7 +128,7 @@ it("does not assume permission means a subscription exists", async () => {
 it("keeps a local subscription when the server still reports enabled", async () => {
   const { subscription } = browser("granted", true);
   update.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
-  render(<Push />);
+  render(() => <Push />);
   await waitFor(() =>
     expect(button(label)).toHaveAttribute("aria-pressed", "true"),
   );
@@ -142,7 +141,7 @@ it("shows server opt-out even if local cleanup fails", async () => {
   const { subscription } = browser("granted", true);
   subscription.unsubscribe.mockRejectedValueOnce(Error("device offline"));
   update.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-  render(<Push />);
+  render(() => <Push />);
   await waitFor(() =>
     expect(button(label)).toHaveAttribute("aria-pressed", "true"),
   );
@@ -153,14 +152,16 @@ it("shows server opt-out even if local cleanup fails", async () => {
 it("rechecks consent after returning from settings without prompting", async () => {
   const { requestPermission } = browser("granted", true);
   update.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-  render(<Push />);
+  render(() => <Push />);
   await waitFor(() =>
     expect(button(label)).toHaveAttribute("aria-pressed", "true"),
   );
   await act(async () => {
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  expect(button(label)).toHaveAttribute("aria-pressed", "false");
+  await waitFor(() =>
+    expect(button(label)).toHaveAttribute("aria-pressed", "false"),
+  );
   vi.stubGlobal("Notification", { permission: "denied", requestPermission });
   await act(async () => {
     document.dispatchEvent(new Event("visibilitychange"));

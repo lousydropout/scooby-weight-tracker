@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { createSignal, createMemo, createEffect } from "solid-js";
+import { watch } from "./reactive";
 import {
   CaretLeftIcon,
   CaretRightIcon,
@@ -9,7 +10,7 @@ import {
   CheckIcon,
   CalendarDotsIcon,
   TrophyIcon,
-} from "@phosphor-icons/react";
+} from "./icons";
 import {
   type Activity,
   type Goals,
@@ -36,7 +37,6 @@ import * as api from "./api";
 import "./gallery.css";
 import "./activity.css";
 import { exerciseInfo } from "./timeline";
-
 type Shared = {
   data: Activity;
   today: string;
@@ -49,81 +49,96 @@ type Shared = {
 };
 const date = (day: string) => formatDay(dayDate(day));
 const short = (day: string) =>
-  dayDate(day).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  dayDate(day).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+  });
 const plural = (n: number, word: string) =>
   n + " " + word + (n === 1 ? "" : "s");
-
-function GoalsButton({ goals, profile, title, authFailed, onGoals }: Shared) {
-  const [edit, open] = useState(false);
+function GoalsButton(props: Shared) {
+  const [edit, open] = createSignal(false);
   return (
     <>
       <button
-        className="link goal-edit"
+        class="link goal-edit"
         aria-haspopup="dialog"
         onClick={() => open(true)}
       >
         <TargetIcon />
-        {goals.minutes || goals.hundredths ? "Edit goals" : "Set goals"}
+        {props.goals.minutes || props.goals.hundredths
+          ? "Edit goals"
+          : "Set goals"}
       </button>
-      {edit && (
+      {edit() && (
         <GoalForm
-          {...{ goals, profile, title, authFailed, onGoals }}
+          {...{
+            goals: props.goals,
+            profile: props.profile,
+            title: props.title,
+            authFailed: props.authFailed,
+            onGoals: props.onGoals,
+          }}
           close={() => open(false)}
         />
       )}
     </>
   );
 }
-function GoalForm({
-  goals,
-  profile,
-  title,
-  authFailed,
-  onGoals,
-  close,
-}: Pick<Shared, "goals" | "profile" | "title" | "authFailed" | "onGoals"> & {
-  close: () => void;
-}) {
-  const [original] = useState(goals);
-  const [distance, setDistance] = useState(
+function GoalForm(
+  props: Pick<
+    Shared,
+    "goals" | "profile" | "title" | "authFailed" | "onGoals"
+  > & {
+    close: () => void;
+  },
+) {
+  const original = props.goals;
+  const [distance, setDistance] = createSignal(
     original.hundredths ? String(original.hundredths / 100) : "",
   );
-  const [time, setTime] = useState(
+  const [time, setTime] = createSignal(
     original.minutes ? String(original.minutes) : "",
   );
-  const [busy, wait] = useState(false),
-    [error, report] = useState("");
-  const [id] = useState(() => crypto.randomUUID());
-  const hundredths = Math.round(Number(distance) * 100);
-  const changed =
-    original.hundredths !== hundredths || Number(time) !== original.minutes;
+  const [busy, wait] = createSignal(false),
+    [error, report] = createSignal("");
+  const id = crypto.randomUUID();
+  const hundredths = createMemo(() => Math.round(Number(distance()) * 100));
+  const changed = createMemo(
+    () =>
+      original.hundredths !== hundredths() ||
+      Number(time()) !== original.minutes,
+  );
   async function save() {
-    if (!changed || busy) return;
+    if (!changed() || busy()) return;
     wait(true);
     try {
-      onGoals(
+      props.onGoals(
         await api.setGoals(
-          profile,
-          { version: original.version, hundredths, minutes: Number(time) },
+          props.profile,
+          {
+            version: original.version,
+            hundredths: hundredths(),
+            minutes: Number(time()),
+          },
           id,
         ),
       );
-      close();
+      props.close();
     } catch (e) {
-      if (!authFailed(e)) report((e as Error).message);
+      if (!props.authFailed(e)) report((e as Error).message);
       wait(false);
     }
   }
   return (
     <Sheet
       title="Daily activity goals"
-      busy={busy}
-      dirty={changed}
-      close={close}
+      busy={busy()}
+      dirty={changed()}
+      close={props.close}
     >
       <p>
-        Everyone sees the same goals for {title}. Set either or both. Leave a
-        field blank to turn it off.
+        Everyone sees the same goals for {props.title}. Set either or both.
+        Leave a field blank to turn it off.
       </p>
       <form
         onSubmit={(e) => {
@@ -139,9 +154,9 @@ function GoalForm({
             max="621"
             step="0.01"
             placeholder="Optional"
-            inputMode="decimal"
-            value={distance}
-            onChange={(e) => setDistance(e.target.value)}
+            inputmode="decimal"
+            value={distance()}
+            onInput={(e) => setDistance(e.target.value)}
           />
         </label>
         <label>
@@ -152,20 +167,20 @@ function GoalForm({
             max="1440"
             step="1"
             placeholder="Optional"
-            inputMode="numeric"
-            value={time}
-            onChange={(e) => setTime(e.target.value)}
+            inputmode="numeric"
+            value={time()}
+            onInput={(e) => setTime(e.target.value)}
           />
         </label>
-        {error && <p role="alert">{error}</p>}
-        <button className="primary" disabled={!changed || busy}>
-          {busy ? "Saving…" : "Save goals"}
+        {error() && <p role="alert">{error()}</p>}
+        <button class="primary" disabled={!changed() || busy()}>
+          {busy() ? "Saving…" : "Save goals"}
         </button>
         {(original.hundredths > 0 || original.minutes > 0) && (
           <button
             type="button"
-            className="link"
-            disabled={busy}
+            class="link"
+            disabled={busy()}
             onClick={() => {
               setDistance("");
               setTime("");
@@ -178,34 +193,29 @@ function GoalForm({
     </Sheet>
   );
 }
-function Ring({
-  value,
-  label,
-  target,
-  ratio,
-  second = false,
-}: {
+function Ring(props: {
   value: string;
   label: string;
   target: number;
   ratio?: number;
   second?: boolean;
 }) {
-  const Icon = second ? TimerIcon : FootprintsIcon;
+  const second = createMemo(() => props.second ?? false);
+
   return (
-    <div className={"goal-stat" + (second ? " time-goal" : "")}>
+    <div class={"goal-stat" + (second() ? " time-goal" : "")}>
       <span
-        className="goal-ring"
+        class="goal-ring"
         role="img"
         aria-label={
-          ratio === undefined
-            ? label + " goal off"
-            : label + " goal " + Math.floor(ratio * 100) + "%"
+          props.ratio === undefined
+            ? props.label + " goal off"
+            : props.label + " goal " + Math.floor(props.ratio * 100) + "%"
         }
       >
         <svg viewBox="0 0 48 48" aria-hidden="true">
           <circle cx="24" cy="24" r="20" stroke="var(--line)" />
-          {!!ratio && (
+          {!!props.ratio && (
             <circle
               cx="24"
               cy="24"
@@ -213,83 +223,101 @@ function Ring({
               pathLength="100"
               transform="rotate(-90 24 24)"
               stroke="currentColor"
-              strokeLinecap="round"
-              strokeDasharray={ratio * 100 + " 100"}
+              stroke-linecap="round"
+              stroke-dasharray={props.ratio * 100 + " 100"}
             />
           )}
         </svg>
-        {ratio === 1 ? <CheckIcon weight="bold" /> : <Icon weight="duotone" />}
+        {props.ratio === 1 ? (
+          <CheckIcon weight="bold" />
+        ) : (
+          <>
+            {second() ? (
+              <TimerIcon weight="duotone" />
+            ) : (
+              <FootprintsIcon weight="duotone" />
+            )}
+          </>
+        )}
       </span>
       <span>
-        <strong>{value}</strong>
+        <strong>{props.value}</strong>
         <small>
-          {target ? "of " + target + " " : ""}
-          {label}
+          {props.target ? "of " + props.target + " " : ""}
+          {props.label}
         </small>
       </span>
     </div>
   );
 }
-function Photos({
-  images,
-  profile,
-  rows,
-  birthday,
-  edit,
-}: {
+function Photos(props: {
   images: PhotoMeta[];
   profile: string;
   rows: Reading[];
   birthday?: string;
   edit: (p: PhotoMeta) => void;
 }) {
-  const [view, show] = useState<PhotoMeta>();
-  const load = useMemo(() => thumbnailCache(profile), [profile]);
-  const latest = useMemo(() => ordered(images).slice(-4), [images]);
-  const [urls, set] = useState<Record<string, string | null>>({});
-  useEffect(() => {
-    const off = latest.map((i) =>
-      load(i, (src) =>
-        set((prev) => ({ ...prev, [i.id + "/" + i.version]: src })),
-      ),
-    );
-    return () => off.forEach((fn) => fn());
-  }, [latest, load]);
-  if (!latest.length) return null;
+  const [view, show] = createSignal<PhotoMeta>();
+  const load = createMemo(() => thumbnailCache(props.profile));
+  const latest = createMemo(() => ordered(props.images).slice(-4));
+  const [urls, set] = createSignal<Record<string, string | null>>({});
+  createEffect(
+    watch(() => [latest(), load()]),
+    ([images, fetchThumb]) => {
+      const off = images.map((i) =>
+        fetchThumb(i, (src) =>
+          set((prev) => ({
+            ...prev,
+            [i.id + "/" + i.version]: src,
+          })),
+        ),
+      );
+      return () => off.forEach((fn) => fn());
+    },
+  );
   return (
-    <div className="recent-shots">
-      <h3>Recent photos</h3>
-      <div>
-        {latest.map((i) => {
-          const src = urls[i.id + "/" + i.version];
-          return (
-            <button
-              key={i.id}
-              onClick={() => show(i)}
-              aria-label={
-                "View photo · " +
-                date(i.day) +
-                (i.caption ? " · " + i.caption : "")
-              }
-            >
-              {src ? (
-                <img alt="" src={src} />
-              ) : (
-                <small>{src === null ? "Retry" : "…"}</small>
-              )}
-              <span>{short(i.day)}</span>
-            </button>
-          );
-        })}
-      </div>
-      {view && (
-        <Viewer
-          {...{ profile, images, rows, birthday, edit }}
-          initial={view}
-          close={() => show(undefined)}
-        />
+    <>
+      {!latest().length ? null : (
+        <div class="recent-shots">
+          <h3>Recent photos</h3>
+          <div>
+            {latest().map((i) => {
+              const src = () => urls()[i.id + "/" + i.version];
+              return (
+                <button
+                  onClick={() => show(i)}
+                  aria-label={
+                    "View photo · " +
+                    date(i.day) +
+                    (i.caption ? " · " + i.caption : "")
+                  }
+                >
+                  {src() ? (
+                    <img alt="" src={src()!} />
+                  ) : (
+                    <small>{src() === null ? "Retry" : "…"}</small>
+                  )}
+                  <span>{short(i.day)}</span>
+                </button>
+              );
+            })}
+          </div>
+          {view() && (
+            <Viewer
+              {...{
+                profile: props.profile,
+                images: props.images,
+                rows: props.rows,
+                birthday: props.birthday,
+                edit: props.edit,
+              }}
+              initial={view()!}
+              close={() => show(undefined)}
+            />
+          )}
+        </div>
       )}
-    </div>
+    </>
   );
 }
 export function Dashboard(
@@ -304,62 +332,63 @@ export function Dashboard(
     walk?: string;
   },
 ) {
-  const { data, today, goals, entries, health, analytics } = props;
-  const day = periodData(data, today, "Day"),
-    week = periodData(data, today, "Week");
-  const ring = progress(goals, day.meters, day.seconds);
-  const due = reminders(entries);
+  const day = createMemo(() => periodData(props.data, props.today, "Day")),
+    week = createMemo(() => periodData(props.data, props.today, "Week"));
+  const ring = createMemo(() =>
+    progress(props.goals, day().meters, day().seconds),
+  );
+  const due = createMemo(() => reminders(props.entries));
   return (
-    <section className="pet-overview" aria-label="Pet dashboard">
-      <div className="daily-card">
-        <div className="row spread">
+    <section class="pet-overview" aria-label="Pet dashboard">
+      <div class="daily-card">
+        <div class="row spread">
           <h2>Today’s activity</h2>
           <GoalsButton {...props} />
         </div>
-        <div className="rings">
+        <div class="rings">
           <Ring
-            value={day.distance}
+            value={day().distance}
             label="miles"
-            target={goals.hundredths / 100}
-            ratio={ring.distance}
+            target={props.goals.hundredths / 100}
+            ratio={ring().distance}
           />
           <Ring
-            value={minutes(day.seconds)}
+            value={minutes(day().seconds)}
             label="min"
-            target={goals.minutes}
-            ratio={ring.time}
+            target={props.goals.minutes}
+            ratio={ring().time}
             second
           />
         </div>
-        {day.partial + day.missing > 0 && (
+        {day().partial + day().missing > 0 && (
           <small>
-            {day.missing === day.count
+            {day().missing === day().count
               ? "No distance recorded today"
               : "Some distances are missing or partial"}
           </small>
         )}
         <button
-          className="activity-more"
-          onClick={analytics}
+          class="activity-more"
+          onClick={props.analytics}
           aria-label="View exercise analytics"
         >
           <span>
             <FireIcon weight="fill" />
-            {data.streak
-              ? data.streak + "-day streak"
-              : plural(week.count, "session")}
+            {props.data.streak
+              ? props.data.streak + "-day streak"
+              : plural(week().count, "session")}
           </span>
           <span>
-            {week.distance === "—"
-              ? minutes(week.seconds) + " min"
-              : week.distance + " mi"}{" "}
+            {week().distance === "—"
+              ? minutes(week().seconds) + " min"
+              : week().distance + " mi"}{" "}
             this week <CaretRightIcon />
           </span>
         </button>
       </div>
       {props.timeline && (
         <button
-          className="family-open"
+          class="family-open"
           onClick={props.timeline}
           aria-label="Family timeline"
           aria-description={
@@ -373,23 +402,25 @@ export function Dashboard(
           <CaretRightIcon />
         </button>
       )}
-      {!!due.length && (
-        <div className="dash-due">
-          <div className="row spread">
+      {!!due().length && (
+        <div class="dash-due">
+          <div class="row spread">
             <h3>Reminders</h3>
-            <button className="link" onClick={health}>
-              See all ({due.length})
+            <button class="link" onClick={props.health}>
+              See all ({due().length})
             </button>
           </div>
-          {due.slice(0, 2).map((e) => (
-            <button key={e.id} onClick={health}>
-              <b>{e.title}</b>
-              <span className={e.due < today ? "late" : ""}>
-                {e.due < today ? "Overdue · " : ""}
-                {e.due === today ? "Today" : short(e.due)}
-              </span>
-            </button>
-          ))}
+          {due()
+            .slice(0, 2)
+            .map((e) => (
+              <button onClick={props.health}>
+                <b>{e.title}</b>
+                <span class={e.due < props.today ? "late" : ""}>
+                  {e.due < props.today ? "Overdue · " : ""}
+                  {e.due === props.today ? "Today" : short(e.due)}
+                </span>
+              </button>
+            ))}
         </div>
       )}
       <Photos {...props} />
@@ -397,67 +428,70 @@ export function Dashboard(
   );
 }
 export function ActivityPanel(props: Shared) {
-  const { today, data, health } = props;
-  const [period, setPeriod] = useState<Period>("Week");
-  const [chosen, select] = useState("");
-  const [metric, measure] = useState<"seconds" | "meters">("seconds");
-  const day = chosen || today;
-  const result = periodData(data, day, period);
-  const { start, end, daily } = result;
-  const maximum = Math.max(1, ...daily.map((d) => d[metric]));
-  const first = data.sessions.at(-1)?.day ?? today;
-  const caption =
-    period === "Day"
-      ? date(day)
-      : period === "Week"
-        ? short(start) + " – " + date(end)
-        : dayDate(day).toLocaleDateString("en-US", {
+  const [period, setPeriod] = createSignal<Period>("Week");
+  const [chosen, select] = createSignal("");
+  const [metric, measure] = createSignal<"seconds" | "meters">("seconds");
+  const day = createMemo(() => chosen() || props.today);
+  const result = createMemo(() => periodData(props.data, day(), period()));
+
+  const maximum = createMemo(() =>
+    Math.max(1, ...result().daily.map((d) => d[metric()])),
+  );
+  const first = createMemo(
+    () => props.data.sessions.at(-1)?.day ?? props.today,
+  );
+  const caption = createMemo(() =>
+    period() === "Day"
+      ? date(day())
+      : period() === "Week"
+        ? short(result().start) + " – " + date(result().end)
+        : dayDate(day()).toLocaleDateString("en-US", {
             month: "long",
             year: "numeric",
-          });
+          }),
+  );
   function inspect(d: string) {
     select(d);
     setPeriod("Day");
-    document
-      .querySelector(".activity-panel")
-      ?.scrollIntoView({ block: "start" });
+    document.querySelector(".activity-panel")?.scrollIntoView({
+      block: "start",
+    });
   }
-  const { longest, furthest } = data;
+
   return (
-    <section className="activity-panel" aria-label="Exercise analytics">
-      <div className="row spread">
+    <section class="activity-panel" aria-label="Exercise analytics">
+      <div class="row spread">
         <h2>Exercise</h2>
         <GoalsButton {...props} />
       </div>
-      <div className="activity-tabs" role="group" aria-label="Exercise period">
+      <div class="activity-tabs" role="group" aria-label="Exercise period">
         {(["Day", "Week", "Month"] as const).map((p) => (
           <button
-            key={p}
-            aria-pressed={period === p}
+            aria-pressed={period() === p ? "true" : "false"}
             onClick={() => setPeriod(p)}
           >
             {p}
           </button>
         ))}
       </div>
-      <div className="activity-dates">
+      <div class="activity-dates">
         <button
           aria-label="Previous period"
-          disabled={start <= first}
-          onClick={() => select(dayInput(parseDay(start) - 1))}
+          disabled={result().start <= first()}
+          onClick={() => select(dayInput(parseDay(result().start) - 1))}
         >
           <CaretLeftIcon />
         </button>
         <label>
           <CalendarDotsIcon />
-          {caption}
+          {caption()}
           <input
             type="date"
             aria-label="Exercise date"
-            value={day}
+            value={day()}
             min="1900-01-01"
-            max={today}
-            onChange={(e) => {
+            max={props.today}
+            onInput={(e) => {
               if (e.target.value && e.target.validity.valid)
                 select(e.target.value);
             }}
@@ -465,85 +499,92 @@ export function ActivityPanel(props: Shared) {
         </label>
         <button
           aria-label="Next period"
-          disabled={end >= today}
+          disabled={result().end >= props.today}
           onClick={() =>
-            select(dayInput(Math.min(parseDay(today), parseDay(end) + 1)))
+            select(
+              dayInput(
+                Math.min(parseDay(props.today), parseDay(result().end) + 1),
+              ),
+            )
           }
         >
           <CaretRightIcon />
         </button>
       </div>
-      {day !== today && (
-        <button className="link" onClick={() => select("")}>
+      {day() !== props.today && (
+        <button class="link" onClick={() => select("")}>
           Back to today
         </button>
       )}
-      <div className="activity-chart">
-        <div
-          className="activity-numbers"
-          role="group"
-          aria-label="Activity metric"
-        >
+      <div class="activity-chart">
+        <div class="activity-numbers" role="group" aria-label="Activity metric">
           <button
-            aria-pressed={metric === "meters"}
+            aria-pressed={metric() === "meters" ? "true" : "false"}
             onClick={() => measure("meters")}
           >
             <small>Distance</small>
-            <strong>{result.distance} mi</strong>
+            <strong>{result().distance} mi</strong>
           </button>
           <button
-            aria-pressed={metric === "seconds"}
+            aria-pressed={metric() === "seconds" ? "true" : "false"}
             onClick={() => measure("seconds")}
           >
             <small>Duration</small>
-            <strong>{duration(result.seconds)}</strong>
+            <strong>{duration(result().seconds)}</strong>
           </button>
         </div>
-        {period !== "Day" && (
-          <div className="activity-days">
-            {["M", "T", "W", "T", "F", "S", "S"].map((letter, i) => (
-              <small key={i}>{letter}</small>
+        {period() !== "Day" && (
+          <div class="activity-days">
+            {["M", "T", "W", "T", "F", "S", "S"].map((letter) => (
+              <small>{letter}</small>
             ))}
-            {daily.map((d, i) => {
-              const amount = d[metric] / maximum;
+            {result().daily.map((d, i) => {
+              const amount = d[metric()] / maximum();
               const label =
                 date(d.day) +
                 " · " +
                 plural(d.count, "session") +
                 " · " +
-                (metric === "seconds"
+                (metric() === "seconds"
                   ? duration(d.seconds)
                   : d.distance === "—"
                     ? "No distance"
                     : d.distance + " mi");
               return (
                 <button
-                  key={d.day}
                   aria-label={label}
                   title={label}
                   onClick={() => inspect(d.day)}
-                  disabled={d.day > today}
-                  className={
-                    (d.day === today ? "is-today " : "") +
-                    (period === "Week" ? "week-bar" : "month-cell")
+                  disabled={d.day > props.today}
+                  class={
+                    (d.day === props.today ? "is-today " : "") +
+                    (period() === "Week" ? "week-bar" : "month-cell")
                   }
                   style={{
-                    gridColumn:
+                    "grid-column":
                       i === 0
                         ? ((dayDate(d.day).getDay() + 6) % 7) + 1
                         : undefined,
                   }}
                 >
-                  {period === "Week" ? (
+                  {period() === "Week" ? (
                     <>
                       <span>
-                        <i style={{ height: 100 * amount + "%" }} />
+                        <i
+                          style={{
+                            height: 100 * amount + "%",
+                          }}
+                        />
                       </span>
                       {Number(d.day.slice(-2))}
                     </>
                   ) : (
                     <>
-                      <i style={{ width: amount * 100 + "%" }} />
+                      <i
+                        style={{
+                          width: amount * 100 + "%",
+                        }}
+                      />
                       {Number(d.day.slice(-2))}
                     </>
                   )}
@@ -552,39 +593,40 @@ export function ActivityPanel(props: Shared) {
             })}
           </div>
         )}
-        <div className="activity-counts">
-          {plural(result.count, "session")} ·{" "}
-          {plural(result.active, "active day")}
+        <div class="activity-counts">
+          {plural(result().count, "session")} ·{" "}
+          {plural(result().active, "active day")}
         </div>
-        {!!(result.partial + result.missing) && (
+        {!!(result().partial + result().missing) && (
           <small>
             Recorded distance only ·{" "}
             {[
-              result.partial && result.partial + " partial GPS",
-              result.missing && result.missing + " time only",
+              result().partial && result().partial + " partial GPS",
+              result().missing && result().missing + " time only",
             ]
               .filter(Boolean)
               .join(" · ")}
           </small>
         )}
-        {period !== "Day" && (
+        {period() !== "Day" && (
           <small>
-            {period === "Month"
+            {period() === "Month"
               ? "Longer bars show more "
               : "Bar height shows "}
-            {metric === "meters" ? "distance" : "time"}. Tap a day for details.
+            {metric() === "meters" ? "distance" : "time"}. Tap a day for
+            details.
           </small>
         )}
       </div>
-      <div className="row spread">
+      <div class="row spread">
         <h3>Sessions</h3>
-        <button className="link" onClick={health}>
+        <button class="link" onClick={props.health}>
           Open journal
         </button>
       </div>
-      {result.sessions.length ? (
-        result.sessions.map((e) => (
-          <div key={e.id} className="session">
+      {result().sessions.length ? (
+        result().sessions.map((e) => (
+          <div class="session">
             <b>{e.title}</b>
             <span>{short(e.day)}</span>
             <small>{exerciseSummary(e)}</small>
@@ -599,30 +641,30 @@ export function ActivityPanel(props: Shared) {
         <TrophyIcon />
         All-time records
       </h3>
-      <div className="records">
-        {longest && (
-          <button onClick={() => inspect(longest.day)}>
+      <div class="records">
+        {props.data.longest && (
+          <button onClick={() => inspect(props.data.longest!.day)}>
             <span>
-              Longest session<small>{date(longest.day)}</small>
+              Longest session<small>{date(props.data.longest.day)}</small>
             </span>
-            <b>{duration(longest.seconds!)}</b>
+            <b>{duration(props.data.longest.seconds!)}</b>
           </button>
         )}
-        {furthest && (
-          <button onClick={() => inspect(furthest.day)}>
+        {props.data.furthest && (
+          <button onClick={() => inspect(props.data.furthest!.day)}>
             <span>
-              Farthest session<small>{date(furthest.day)}</small>
+              Farthest session<small>{date(props.data.furthest.day)}</small>
             </span>
-            <b>{miles(furthest.meters!)} mi</b>
+            <b>{miles(props.data.furthest.meters!)} mi</b>
           </button>
         )}
         <div>
           <span>Current streak</span>
-          <b>{plural(data.streak, "day")}</b>
+          <b>{plural(props.data.streak, "day")}</b>
         </div>
         <div>
           <span>Best streak</span>
-          <b>{plural(data.best, "day")}</b>
+          <b>{plural(props.data.best, "day")}</b>
         </div>
       </div>
       <small>

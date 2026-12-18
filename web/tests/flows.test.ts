@@ -10,7 +10,7 @@ import { createSignIn, sessionMachine } from "../src/flows/auth";
 import * as api from "../src/api";
 import { page, reading } from "./fixtures";
 import { samples } from "../src/playback";
-import { renderHook, act } from "@testing-library/react";
+import { renderHook, act } from "./render";
 import { useTransport } from "../src/flows/playback";
 
 function pending<T>() {

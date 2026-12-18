@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent } from "./render";
 import { it, expect, vi } from "vitest";
 import { ageAt } from "../src/pets";
 import { button, click, input, photoFile } from "./ui";
@@ -23,7 +23,7 @@ it.each([
 function editor() {
   const save = vi.fn(),
     close = vi.fn();
-  render(
+  render(() => (
     <PetEditor
       id="pet-1"
       title="Luna"
@@ -31,8 +31,8 @@ function editor() {
       error=""
       save={save}
       close={close}
-    />,
-  );
+    />
+  ));
   return { save, close };
 }
 it("keeps a profile draft after failed picture decoding and sends just a resized portrait", async () => {

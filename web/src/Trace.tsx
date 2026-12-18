@@ -1,8 +1,7 @@
+import { createUniqueId } from "solid-js";
 import { markers, type Moment } from "./memoryData";
-import { useId } from "react";
 import { chartWeight, type ChartPoint, type Sample } from "./playback";
 import { days, type WindowDays } from "./dates";
-
 function label(day: number) {
   return new Date(day * 86400000).toLocaleDateString("en-US", {
     timeZone: "UTC",
@@ -11,34 +10,38 @@ function label(day: number) {
     year: "2-digit",
   });
 }
-
 export const horizontal = (p: Pick<Sample, "x">, w: WindowDays) =>
   ((p.x - w.start) / days(w)) * 100;
 
 // Both modes use the same scale. Keep all points in the domain during playback,
 // but only draw the prefix through the currently visible reading.
-export function Trace({
-  data,
-  events = [],
-  points = data,
-  w,
-  active,
-  through,
-  average = [],
-  baseline,
-  animate = false,
-}: {
-  data: Sample[];
-  events?: Moment[];
-  points?: Sample[];
-  w: WindowDays;
-  active?: ChartPoint;
-  through?: number;
-  average?: Pick<Sample, "x" | "y">[];
-  baseline?: ChartPoint;
-  animate?: boolean;
-}) {
-  const fill = useId();
+function draw(
+  propsFill: string,
+  {
+    data,
+    events = [],
+    points = data,
+    w,
+    active,
+    through,
+    average = [],
+    baseline,
+    animate = false,
+    compact = false,
+  }: {
+    data: Sample[];
+    events?: Moment[];
+    points?: Sample[];
+    w: WindowDays;
+    active?: ChartPoint;
+    through?: number;
+    average?: Pick<Sample, "x" | "y">[];
+    baseline?: ChartPoint;
+    animate?: boolean;
+    compact?: boolean;
+  },
+) {
+  const fill = propsFill;
   const shown = through === undefined ? data : data.slice(0, through + 1);
   const estimate = active && !active.row ? active : undefined;
   const path: Pick<Sample, "x" | "y">[] = [...shown];
@@ -52,7 +55,7 @@ export function Trace({
         before.y +
         ((after.y - before.y) * (x - before.x)) / (after.x - before.x),
     });
-    if (before.day < w.start) path.unshift(edge(w.start));
+    if (before.day < w.start) path.unshift(compact ? estimate : edge(w.start));
     if (through !== undefined) path.push(estimate);
     else if (after.day > w.end) path.push(edge(w.end + 1));
   }
@@ -70,25 +73,29 @@ export function Trace({
   const line = path.map((p) => x(p) + "," + y(p));
   const last = path[path.length - 1];
   const drawing = animate && line.length > 1;
+  const eventsInRange = markers(events, points).filter(
+    (p) => p.x >= w.start && p.x < w.end + 1,
+  );
   return (
     <>
-      {markers(events, points)
-        .filter((p) => p.x >= w.start && p.x < w.end + 1)
-        .map((p) => (
+      {!compact &&
+        eventsInRange.map((p) => (
           <span
-            key={p.day}
-            className="event-pin"
+            class="event-pin"
             aria-hidden="true"
-            style={{ left: x(p) + "%" }}
+            style={{
+              left: x(p) + "%",
+            }}
           />
         ))}
       {last && (
         <>
           {[2, 1, 0, -1, -2].map((i) => (
             <div
-              key={i}
-              className="gridline"
-              style={{ top: 50 - (i / 4.6) * 100 + "%" }}
+              class="gridline"
+              style={{
+                top: 50 - (i / 4.6) * 100 + "%",
+              }}
             >
               <span>{chartWeight(mid + step * i)}</span>
             </div>
@@ -100,8 +107,12 @@ export function Trace({
           >
             <defs>
               <linearGradient id={fill} x2="0%" y2="100%">
-                <stop stopColor="var(--mint)" stopOpacity=".24" />
-                <stop offset="100%" stopColor="var(--mint)" stopOpacity=".01" />
+                <stop stop-color="var(--mint)" stop-opacity=".24" />
+                <stop
+                  offset="100%"
+                  stop-color="var(--mint)"
+                  stop-opacity=".01"
+                />
               </linearGradient>
             </defs>
             <polygon
@@ -112,65 +123,96 @@ export function Trace({
             />
             <g
               stroke="var(--mint)"
-              strokeWidth="2"
-              strokeLinejoin="round"
-              strokeLinecap="round"
+              stroke-width="2"
+              stroke-linejoin="round"
+              stroke-linecap="round"
               fill="none"
             >
               <polyline
-                vectorEffect="non-scaling-stroke"
+                vector-effect="non-scaling-stroke"
                 points={(drawing ? line.slice(0, -1) : line).join(" ")}
               />
               {drawing && (
                 <polyline
-                  className="new-segment"
-                  key={active?.row?.id}
+                  class="new-segment"
                   pathLength="1"
-                  vectorEffect="non-scaling-stroke"
+                  vector-effect="non-scaling-stroke"
                   points={line.slice(-2).join(" ")}
                 />
               )}
             </g>
             {average.length > 1 && (
               <polyline
-                className="moving-average"
-                vectorEffect="non-scaling-stroke"
+                class="moving-average"
+                vector-effect="non-scaling-stroke"
                 fill="none"
                 stroke="var(--pale)"
-                strokeWidth="2.5"
-                strokeDasharray="6 4"
+                stroke-width="2.5"
+                stroke-dasharray="6 4"
                 points={average.map((p) => x(p) + "," + y(p)).join(" ")}
               />
             )}
+            {compact &&
+              eventsInRange.map((p) => (
+                <g class="event-line">
+                  <line
+                    x1={x(p)}
+                    x2={x(p)}
+                    y1="0"
+                    y2="100"
+                    stroke="var(--pale)"
+                    stroke-dasharray="4 3"
+                    vector-effect="non-scaling-stroke"
+                  />
+                </g>
+              ))}
           </svg>
           {start && (
             <span
-              className="graph-dot baseline-estimate"
-              style={{ left: x(start) + "%", top: y(start) + "%" }}
+              class="graph-dot baseline-estimate"
+              style={{
+                left: x(start) + "%",
+                top: y(start) + "%",
+              }}
             />
           )}
-          {data.length < 55 &&
+          {data.length < (compact ? 34 : 55) &&
             shown.map((p) => (
               <span
-                key={p.row.id}
-                className="graph-dot"
-                style={{ left: x(p) + "%", top: y(p) + "%" }}
+                class="graph-dot"
+                style={{
+                  left: x(p) + "%",
+                  top: y(p) + "%",
+                }}
               />
             ))}
           {active && (
             <div
-              className={estimate ? "graph-focus estimated" : "graph-focus"}
-              style={{ left: x(active) + "%" }}
+              class={estimate ? "graph-focus estimated" : "graph-focus"}
+              style={{
+                left: x(active) + "%",
+              }}
             >
-              <span className="graph-dot" style={{ top: y(active) + "%" }} />
+              <span
+                class={compact ? "graph-dot photo-point" : "graph-dot"}
+                style={{
+                  top: y(active) + "%",
+                }}
+              />
             </div>
           )}
         </>
       )}
-      <div className="row spread graph-labels">
-        <span>{label(w.start)}</span>
-        {w.end !== w.start && <span>{label(w.end)}</span>}
-      </div>
+      {!compact && (
+        <div class="row spread graph-labels">
+          <span>{label(w.start)}</span>
+          {w.end !== w.start && <span>{label(w.end)}</span>}
+        </div>
+      )}
     </>
   );
+}
+export function Trace(props: Parameters<typeof draw>[1]) {
+  const fill = createUniqueId();
+  return <>{draw(fill, props)}</>;
 }

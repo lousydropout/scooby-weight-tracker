@@ -1,14 +1,15 @@
+import {
+  createMemo,
+  createSignal,
+  onSettled,
+  lazy,
+  Loading,
+  ComponentProps,
+} from "solid-js";
+import { cell, bindRef } from "./reactive";
 import { useTransport, useFrame } from "./flows/playback";
 import { dayDate, type PhotoMeta } from "./gallery";
 import type { Mode } from "./playback";
-import {
-  lazy,
-  Suspense,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
 import {
   ArrowCounterClockwiseIcon,
   CameraIcon,
@@ -20,7 +21,7 @@ import {
   PauseIcon,
   PencilSimpleIcon,
   XIcon,
-} from "@phosphor-icons/react";
+} from "./icons";
 import type { Reading } from "./data";
 import { dateOf, formatDay, formatTime } from "./data";
 import { dayInput, dayNumber, type WindowDays } from "./dates";
@@ -33,28 +34,14 @@ import {
   frameDelay,
 } from "./playback";
 import { Trace } from "./Trace";
-import { pictureKey, usePictures } from "./usePictures";
+import { usePictures } from "./usePictures";
 import "./graph.css";
 import "./presentation.css";
 import { Sheet } from "./Sheet";
 import { ageAt } from "./pets";
 import { changeLabel } from "./story";
 const Movie = lazy(() => import("./Movie"));
-
-export default function Presentation({
-  rows,
-  images,
-  profile,
-  title,
-  edit,
-  notice,
-  add,
-  close,
-  chartRange,
-  birthday,
-  events,
-  isPet = false,
-}: {
+export default function Presentation(props: {
   events?: import("./memoryData").Moment[];
   chartRange?: WindowDays;
   birthday?: string;
@@ -68,160 +55,195 @@ export default function Presentation({
   add: (day: string) => void;
   close: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [start, setStart] = useState(() => defaultStart());
-  const [end, setEnd] = useState("");
-  const [settings, configure] = useState(false);
-  const [captions, setCaptions] = useState(true);
-  const [movie, openMovie] = useState<React.ComponentProps<typeof Movie>>();
+  const isPet = createMemo(() => props.isPet ?? false);
+  const dialog = cell<HTMLDialogElement>(null);
+  const [start, setStart] = createSignal(defaultStart());
+  const [end, setEnd] = createSignal("");
+  const [settings, configure] = createSignal(false);
+  const [captions, setCaptions] = createSignal(true);
+  const [movie, openMovie] = createSignal<ComponentProps<typeof Movie>>();
   const transport = useTransport();
-  const { position: selected, playing, send } = transport;
   function pause() {
-    send({ type: "PAUSE" });
+    transport.send({
+      type: "PAUSE",
+    });
   }
   function select(position: string) {
-    send({ type: "SEEK", position });
+    transport.send({
+      type: "SEEK",
+      position,
+    });
   }
-  const [speed, setSpeed] = useState(1);
-  const all = useMemo(() => samples(rows), [rows]);
+  const [speed, setSpeed] = createSignal(1);
+  const all = createMemo(() => samples(props.rows));
+  const [mode, setMode] = createSignal<Mode>("shuffle");
+  const [seed, setSeed] = createSignal(Math.floor(Math.random() * 4294967296));
+  const show = createMemo(() =>
+    timeline(all(), start(), props.images, mode(), seed(), end()),
+  );
 
-  const [mode, setMode] = useState<Mode>("shuffle");
-  const [seed, setSeed] = useState(() =>
-    Math.floor(Math.random() * 4294967296),
-  );
-  const show = useMemo(
-    () => timeline(all, start, images, mode, seed, end),
-    [all, start, images, mode, seed, end],
-  );
-  const { readings, frames, pictures, nextPhotos } = show;
   function preview(review: boolean) {
     pause();
     openMovie({
-      title,
-      profile,
-      isPet,
-      birthday,
-      all,
-      images,
-      show,
-      speed,
+      title: props.title,
+      profile: props.profile,
+      isPet: isPet(),
+      birthday: props.birthday,
+      all: all(),
+      images: props.images,
+      show: show(),
+      speed: speed(),
       review,
-      events,
+      events: props.events,
       close: () => openMovie(undefined),
     });
   }
-  const index = Math.max(
-    0,
-    // A new reading can take over the frame previously keyed by this photo.
-    frames.findIndex(
-      (p, i) =>
-        p.id === selected || (p.newPhoto && "p" + pictures[i]?.id === selected),
+  const index = createMemo(() =>
+    Math.max(
+      0,
+      // A new reading can take over the frame previously keyed by this photo.
+      show().frames.findIndex(
+        (p, i) =>
+          p.id === transport.position ||
+          (p.newPhoto && "p" + show().pictures[i]?.id === transport.position),
+      ),
     ),
   );
-  const step = frames[index],
-    current = step?.row
-      ? readings[step.through]
-      : step
-        ? pointOnDay(readings, step.day)
-        : undefined,
-    row = current?.row;
-  const atEnd = index === frames.length - 1;
-  const picture = pictures[index],
-    anyPhotos = !!pictures.at(-1);
-  const frameRef = useRef<HTMLElement>(null);
-  const previousPhoto = useMemo(() => {
-    for (let i = index - 1; i >= 0; i--)
-      if (pictures[i]?.id !== picture?.id) return pictures[i];
-  }, [pictures, index, picture]);
-  const {
-    src,
-    preview: placeholder,
-    retry,
-  } = usePictures(profile, picture, nextPhotos[index], previousPhoto, frameRef);
-  const loading = !!picture && src === undefined;
-  const active = playing && !atEnd && !!step;
-  const delay = step
-    ? frameDelay(
-        step.row,
-        readings.length,
-        speed,
-        step.newPhoto,
-        captions ? picture?.caption : undefined,
-      )
-    : 0;
-  const nextId = frames[index + 1]?.id;
-  useLayoutEffect(() => {
+  const step = createMemo(() => show().frames[index()]),
+    current = createMemo(() =>
+      step()?.row
+        ? show().readings[step().through]
+        : step()
+          ? pointOnDay(show().readings, step().day)
+          : undefined,
+    ),
+    row = createMemo(() => current()?.row);
+  const atEnd = createMemo(() => index() === show().frames.length - 1);
+  const picture = createMemo(() => show().pictures[index()]),
+    anyPhotos = createMemo(() => !!show().pictures.at(-1));
+  const frameRef = cell<HTMLElement>(null);
+  const previousPhoto = createMemo(() => {
+    for (let i = index() - 1; i >= 0; i--)
+      if (show().pictures[i]?.id !== picture()?.id) return show().pictures[i];
+  });
+  const photoView = usePictures({
+    get profile() {
+      return props.profile;
+    },
+    get current() {
+      return picture();
+    },
+    get next() {
+      return show().nextPhotos[index()];
+    },
+    get previous() {
+      return previousPhoto();
+    },
+    get frame() {
+      return frameRef;
+    },
+  });
+  const loading = createMemo(() => !!picture() && photoView.src === undefined);
+  const active = createMemo(() => transport.playing && !atEnd() && !!step());
+  const delay = createMemo(() =>
+    step()
+      ? frameDelay(
+          step().row,
+          show().readings.length,
+          speed(),
+          step().newPhoto,
+          captions() ? picture()?.caption : undefined,
+        )
+      : 0,
+  );
+  const nextId = createMemo(() => show().frames[index() + 1]?.id);
+  onSettled(() => {
     const modal = dialog.current!;
     modal.showModal();
     return () => modal.close();
-  }, []);
-  useFrame(transport, nextId, delay, loading);
+  });
+  useFrame(transport, () => [nextId(), delay(), loading()]);
   function seek(i: number) {
-    select(frames[i].id);
+    select(show().frames[i].id);
   }
   function toggle() {
-    if (atEnd) {
+    if (atEnd()) {
       setSeed(Math.floor(Math.random() * 4294967296));
-      send({ type: "REPLAY" });
-    } else send({ type: active ? "PAUSE" : "PLAY" });
+      transport.send({
+        type: "REPLAY",
+      });
+    } else
+      transport.send({
+        type: active() ? "PAUSE" : "PLAY",
+      });
   }
   function change(value: string, through = "") {
     setEnd(through);
     select("");
     setStart(value);
   }
-  const firstPhoto = [
-    ...images.filter((i) => !i.deleted).map((i) => i.day),
-    ...all.filter((p) => p.row.hasPhoto).map((p) => dayInput(p.day)),
-  ].sort()[0];
-  const age = step && ageAt(birthday, dayInput(step.day));
-  const delta = changeLabel(current, readings[0]);
-  const first = [
-    ...(all.length ? [dayInput(all[0].day)] : []),
-    ...images.filter((i) => !i.deleted).map((i) => i.day),
-  ].sort()[0];
+  const firstPhoto = createMemo(
+    () =>
+      [
+        ...props.images.filter((i) => !i.deleted).map((i) => i.day),
+        ...all()
+          .filter((p) => p.row.hasPhoto)
+          .map((p) => dayInput(p.day)),
+      ].sort()[0],
+  );
+  const age = createMemo(
+    () => step() && ageAt(props.birthday, dayInput(step().day)),
+  );
+  const delta = createMemo(() => changeLabel(current(), show().readings[0]));
+  const first = createMemo(
+    () =>
+      [
+        ...(all().length ? [dayInput(all()[0].day)] : []),
+        ...props.images.filter((i) => !i.deleted).map((i) => i.day),
+      ].sort()[0],
+  );
   return (
     <dialog
-      className="graph-view presentation"
-      aria-label={title + " presentation"}
-      ref={dialog}
+      class="graph-view presentation"
+      aria-label={props.title + " presentation"}
+      ref={bindRef(dialog)}
       onCancel={(e) => {
         e.preventDefault();
-        close();
+        props.close();
       }}
       onKeyDown={(e) => {
         if (
-          settings ||
-          movie ||
-          !step ||
+          settings() ||
+          movie() ||
+          !step() ||
           e.target instanceof HTMLInputElement ||
           e.target instanceof HTMLSelectElement
         )
           return;
-        if (e.key === "ArrowRight" && !atEnd) {
+        if (e.key === "ArrowRight" && !atEnd()) {
           e.preventDefault();
-          seek(index + 1);
+          seek(index() + 1);
         }
-        if (e.key === "ArrowLeft" && index) {
+        if (e.key === "ArrowLeft" && index()) {
           e.preventDefault();
-          seek(index - 1);
+          seek(index() - 1);
         }
       }}
     >
-      {notice && (
-        <div className="presentation-notice" role="status">
-          {notice}
+      {props.notice && (
+        <div class="presentation-notice" role="status">
+          {props.notice}
         </div>
       )}
-      <div className="show-layout">
-        <div className="row show-title">
-          <h2>{title}</h2>
+      <div class="show-layout">
+        <div class="row show-title">
+          <h2>{props.title}</h2>
           <select
-            className="show-mode"
+            class="show-mode"
             aria-label="Photo order"
-            value={mode}
+            value={mode()}
             onChange={(e) => {
-              change(start, end);
+              change(start(), end());
               setMode(e.target.value as Mode);
             }}
           >
@@ -229,7 +251,7 @@ export default function Presentation({
             <option value="chronological">Chronological</option>
           </select>
           <button
-            className="link review-link"
+            class="link review-link"
             onClick={() => preview(true)}
             aria-label="Year in Review"
           >
@@ -238,7 +260,7 @@ export default function Presentation({
           <button
             aria-label="Export video"
             title="Export video"
-            disabled={!step}
+            disabled={!step()}
             onClick={() => preview(false)}
           >
             <FilmSlateIcon />
@@ -255,13 +277,13 @@ export default function Presentation({
           </button>
           <button
             aria-label="Close presentation"
-            className="close"
-            onClick={close}
+            class="close"
+            onClick={props.close}
           >
             <XIcon />
           </button>
         </div>
-        <div className="show-dates">
+        <div class="show-dates">
           <label>
             <span>Start date</span>
             <input
@@ -269,122 +291,126 @@ export default function Presentation({
               type="date"
               min="1900-01-01"
               onFocus={() => pause()}
-              max={end || dayInput(dayNumber(new Date()))}
-              value={start}
-              onChange={(e) => change(e.target.value, end)}
+              max={end() || dayInput(dayNumber(new Date()))}
+              value={start()}
+              onInput={(e) => change(e.target.value, end())}
             />
           </label>
-          {end ? (
-            <button className="link end-date" onClick={() => configure(true)}>
-              Through {formatDay(dayDate(end))}
+          {end() ? (
+            <button class="link end-date" onClick={() => configure(true)}>
+              Through {formatDay(dayDate(end()))}
             </button>
           ) : (
-            <button className="link" onClick={() => change(defaultStart())}>
+            <button class="link" onClick={() => change(defaultStart())}>
               1 year
             </button>
           )}
-          <button className="link" onClick={() => change(first)}>
+          <button class="link" onClick={() => change(first())}>
             All time
           </button>
         </div>
-        {!step ? (
-          <div className="show-empty">
+        {!step() ? (
+          <div class="show-empty">
             <h2>
-              {start
+              {start()
                 ? "No photos or weigh-ins in this range"
                 : "Choose a start date"}
             </h2>
-            <button className="link" onClick={() => change(first)}>
+            <button class="link" onClick={() => change(first())}>
               Show all dates
             </button>
           </div>
         ) : (
           <>
             <div
-              className={
+              class={
                 "show-content" +
-                (!current ? " photos-only" : picture ? " has-images" : "")
+                (!current() ? " photos-only" : picture() ? " has-images" : "")
               }
             >
-              {current && (
-                <div className="show-info">
-                  <div className="row spread">
+              {current() && (
+                <div class="show-info">
+                  <div class="row spread">
                     <div>
-                      <div className="show-weight">
-                        {!row && "≈"}
-                        {chartWeight(current.y)} <span>lb</span>
+                      <div class="show-weight">
+                        {!row() && "≈"}
+                        {chartWeight(current()!.y)} <span>lb</span>
                       </div>
-                      <div className="show-date">
-                        {row
-                          ? formatDay(dateOf(row)) +
+                      <div class="show-date">
+                        {row()
+                          ? formatDay(dateOf(row()!)) +
                             " · " +
-                            formatTime(dateOf(row))
+                            formatTime(dateOf(row()!))
                           : "Estimated · " +
-                            formatDay(dayDate(dayInput(step.day)))}
+                            formatDay(dayDate(dayInput(step().day)))}
                       </div>
                     </div>
-                    {row && (
+                    {row() && (
                       <button
-                        className="edit-point"
+                        class="edit-point"
                         aria-haspopup="dialog"
                         onClick={() => {
                           pause();
-                          edit(row);
+                          props.edit(row()!);
                         }}
                       >
                         <PencilSimpleIcon />
                         Edit
                       </button>
                     )}
-                    {!row && (
+                    {!row() && (
                       <button
-                        className="edit-point"
+                        class="edit-point"
                         aria-haspopup="dialog"
                         onClick={() => {
                           pause();
-                          add(dayInput(step.day));
+                          props.add(dayInput(step().day));
                         }}
                       >
                         Add weigh-in
                       </button>
                     )}
                   </div>
-                  {(age || delta) && (
-                    <div className="show-facts">
-                      {[age && "Age " + age, delta].filter(Boolean).join(" · ")}
+                  {(age() || delta()) && (
+                    <div class="show-facts">
+                      {[age() && "Age " + age(), delta()]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </div>
                   )}
-                  {step.row && row?.note && (
-                    <div className="show-note" key={row.id}>
-                      {row.note}
-                    </div>
+                  {step().row && row()?.note && (
+                    <div class="show-note">{row()!.note}</div>
                   )}
                 </div>
               )}
-              {anyPhotos && !picture && (
-                <small className="first-photo">
-                  First photo on {formatDay(dayDate(nextPhotos[index]!.day))}
+              {anyPhotos() && !picture() && (
+                <small class="first-photo">
+                  First photo on{" "}
+                  {formatDay(dayDate(show().nextPhotos[index()]!.day))}
                 </small>
               )}
-              {picture && (
+              {picture() && (
                 <figure
-                  ref={frameRef}
-                  className={active ? "show-picture moving" : "show-picture"}
+                  ref={bindRef(frameRef)}
+                  class={active() ? "show-picture moving" : "show-picture"}
                 >
-                  {src || placeholder ? (
+                  {photoView.src || photoView.preview ? (
                     <img
-                      key={pictureKey(profile, picture)}
-                      alt={title + " on " + formatDay(dayDate(picture.day))}
-                      src={src || placeholder}
+                      alt={
+                        props.title +
+                        " on " +
+                        formatDay(dayDate(picture()!.day))
+                      }
+                      src={photoView.src || photoView.preview}
                     />
-                  ) : loading ? (
+                  ) : loading() ? (
                     <small>Loading photo…</small>
                   ) : (
                     <button
-                      className="link"
+                      class="link"
                       onClick={() => {
                         pause();
-                        retry();
+                        photoView.retry();
                       }}
                     >
                       Retry photo
@@ -392,79 +418,81 @@ export default function Presentation({
                   )}
                   <figcaption>
                     <CameraIcon />
-                    {formatDay(dayDate(picture.day))}
-                    {picture.day !== dayInput(step.day) && " · earlier"}
-                    {!current && age && " · Age " + age}
-                    {captions && picture.caption && " · " + picture.caption}
+                    {formatDay(dayDate(picture()!.day))}
+                    {picture()!.day !== dayInput(step()!.day) && " · earlier"}
+                    {!current() && age() && " · Age " + age()}
+                    {captions() &&
+                      picture()!.caption &&
+                      " · " + picture()!.caption}
                   </figcaption>
                 </figure>
               )}
-              {current && (
+              {current() && (
                 <div
-                  className={
-                    "graph-area show-graph" + (active ? " animating" : "")
+                  class={
+                    "graph-area show-graph" + (active() ? " animating" : "")
                   }
                   aria-label={
                     "Weight trend through " +
-                    formatDay(dayDate(dayInput(step.day)))
+                    formatDay(dayDate(dayInput(step().day)))
                   }
                 >
                   <Trace
-                    data={readings}
-                    active={current}
-                    through={step.through}
+                    data={show().readings}
+                    active={current()}
+                    through={step().through}
                     w={{
-                      start: frames[0].day,
-                      end: frames[frames.length - 1].day,
+                      start: show().frames[0].day,
+                      end: show().frames[show().frames.length - 1].day,
                     }}
-                    animate={!!step.row && active && delay >= 250}
+                    animate={!!step().row && active() && delay() >= 250}
                   />
                 </div>
               )}
             </div>
-            {frames.length === 1 ? (
-              <small className="single-reading">
+            {show().frames.length === 1 ? (
+              <small class="single-reading">
                 Only one moment in this range.
               </small>
             ) : (
-              <div className="transport">
-                <div className="row">
+              <div class="transport">
+                <div class="row">
                   <input
                     type="range"
                     min={0}
-                    max={frames.length - 1}
+                    max={show().frames.length - 1}
                     step={1}
-                    value={index}
+                    value={index()}
                     aria-label="Presentation position"
                     aria-valuetext={
-                      formatDay(dayDate(dayInput(step.day))) +
-                      (current
-                        ? (row ? ", " : ", estimated ") +
-                          chartWeight(current.y) +
+                      formatDay(dayDate(dayInput(step().day))) +
+                      (current()
+                        ? (row() ? ", " : ", estimated ") +
+                          chartWeight(current()!.y) +
                           " lb"
                         : "")
                     }
-                    onChange={(e) => seek(Number(e.target.value))}
+                    onInput={(e) => seek(Number(e.target.value))}
                   />
-                  <span className="show-count">
-                    {index + 1} / {frames.length}
+                  <span class="show-count">
+                    {index() + 1} / {show().frames.length}
                   </span>
                 </div>
-                <div className="transport-buttons">
+                <div class="transport-buttons">
                   <button
                     aria-label="Previous slide"
-                    disabled={!index}
-                    onClick={() => seek(index - 1)}
+                    disabled={!index()}
+                    onClick={() => seek(index() - 1)}
                   >
                     <CaretLeftIcon weight="bold" />
                   </button>
-                  <button className="primary" onClick={toggle}>
-                    {active ? (
+                  <button class="primary" onClick={toggle}>
+                    {active() ? (
                       <>
                         <PauseIcon weight="fill" />
                         Pause
                       </>
-                    ) : atEnd ? (
+                    ) : atEnd() ? (
                       <>
                         <ArrowCounterClockwiseIcon />
                         Replay
@@ -478,20 +506,18 @@ export default function Presentation({
                   </button>
                   <button
                     aria-label="Next slide"
-                    disabled={atEnd}
-                    onClick={() => seek(index + 1)}
+                    disabled={atEnd()}
+                    onClick={() => seek(index() + 1)}
                   >
                     <CaretRightIcon weight="bold" />
                   </button>
                   <select
                     aria-label="Playback speed"
-                    value={speed}
+                    value={speed()}
                     onChange={(e) => setSpeed(Number(e.target.value))}
                   >
                     {[0.5, 1, 2, 4].map((n) => (
-                      <option key={n} value={n}>
-                        {n}×
-                      </option>
+                      <option value={n}>{n}×</option>
                     ))}
                   </select>
                 </div>
@@ -500,67 +526,70 @@ export default function Presentation({
           </>
         )}
       </div>
-      {settings && (
+      {settings() && (
         <Sheet
           title="Presentation options"
           close={() => configure(false)}
           busy={false}
         >
-          <div className="options">
-            {chartRange && (
+          <div class="options">
+            {props.chartRange && (
               <button
                 onClick={() => {
-                  change(dayInput(chartRange.start), dayInput(chartRange.end));
+                  change(
+                    dayInput(props.chartRange!.start),
+                    dayInput(props.chartRange!.end),
+                  );
                   configure(false);
                 }}
               >
                 Use chart dates{" "}
                 <span>
-                  {formatDay(dayDate(dayInput(chartRange.start)))} –{" "}
-                  {formatDay(dayDate(dayInput(chartRange.end)))}
+                  {formatDay(dayDate(dayInput(props.chartRange.start)))} –{" "}
+                  {formatDay(dayDate(dayInput(props.chartRange.end)))}
                 </span>
               </button>
             )}
-            {firstPhoto && (
+            {firstPhoto() && (
               <button
                 onClick={() => {
-                  change(firstPhoto);
+                  change(firstPhoto());
                   configure(false);
                 }}
               >
                 Start at first photo{" "}
-                <span>{formatDay(dayDate(firstPhoto))}</span>
+                <span>{formatDay(dayDate(firstPhoto()))}</span>
               </button>
             )}
             <button
-              aria-pressed={captions}
-              onClick={() => setCaptions(!captions)}
+              aria-pressed={captions() ? "true" : "false"}
+              onClick={() => setCaptions(!captions())}
             >
-              Show captions <span>{captions ? "On" : "Off"}</span>
+              Show captions <span>{captions() ? "On" : "Off"}</span>
             </button>
           </div>
-          <label className="show-end">
+          <label class="show-end">
             Through date (optional)
             <input
               type="date"
-              min={start || "1900-01-01"}
+              min={start() || "1900-01-01"}
               max={dayInput(dayNumber(new Date()))}
-              value={end}
-              onChange={(e) => change(start, e.target.value)}
+              value={end()}
+              onInput={(e) => change(start(), e.target.value)}
             />
           </label>
-          <div className="actions">
+          <div class="actions">
             <button onClick={() => change(defaultStart())}>Past year</button>
-            <button className="primary" onClick={() => configure(false)}>
+            <button class="primary" onClick={() => configure(false)}>
               Done
             </button>
           </div>
         </Sheet>
       )}
-      {movie && (
-        <Suspense fallback={<div role="status">Opening preview…</div>}>
-          <Movie {...movie} />
-        </Suspense>
+      {movie() && (
+        <Loading fallback={<div role="status">Opening preview…</div>}>
+          <Movie {...movie()!} />
+        </Loading>
       )}
     </dialog>
   );

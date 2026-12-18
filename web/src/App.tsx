@@ -1,15 +1,24 @@
+import {
+  untrack,
+  createSignal,
+  createMemo,
+  onSettled,
+  createEffect,
+  Show,
+  lazy,
+  Loading,
+} from "solid-js";
+import { cell, createMachineActor, watch } from "./reactive";
+import type { JSX } from "@solidjs/web";
 import { waitFor } from "xstate";
 import { profileMachine } from "./flows/profile";
 import { noticeMachine } from "./flows/weights";
-import { useMachine } from "@xstate/react";
 import {
   createSignIn,
   denied,
   sessionMachine,
   type TrackerPage,
 } from "./flows/auth";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -34,7 +43,7 @@ import {
   SignOutIcon,
   TrashIcon,
   ClockCounterClockwiseIcon,
-} from "@phosphor-icons/react";
+} from "./icons";
 import "@fontsource-variable/dm-sans";
 import { milestones } from "./memoryData";
 import { latestWalk } from "./timeline";
@@ -67,56 +76,76 @@ import {
   newest,
   keyMonth,
 } from "./data";
+// History and Photos are the two common entry views. Avoid waiting for a
+// separate chunk and a Loading fallback when opening either one.
+import Gallery from "./Gallery";
+import Trend from "./Trend";
 import "./style.css";
-
 function Avatar() {
   return (
-    <div className="avatar">
+    <div class="avatar">
       <img src="/icons/icon-192x192.png" alt="" />
     </div>
   );
 }
-function SignIn({ done, banner }: { done: () => void; banner: ReactNode }) {
-  const [email, setEmail] = useState(""),
-    [code, setCode] = useState("");
-  const challengeId = useRef("");
-  const fields = useRef({ email: "", code: "" });
-  const [logic] = useState(() =>
-    createSignIn({
-      async request() {
-        challengeId.current = await api.sendCode(fields.current.email);
-        setCode("");
-      },
-      verify: () =>
-        api.signIn(
-          fields.current.email,
-          fields.current.code,
-          challengeId.current,
-        ),
-      complete: done,
-    }),
+function SignIn(props: { done: () => void; banner: JSX.Element }) {
+  const [email, setEmail] = createSignal(""),
+    [code, setCode] = createSignal("");
+  const challengeId = cell("");
+  const fields = cell({
+    email: "",
+    code: "",
+  });
+  const logic = createSignIn({
+    async request() {
+      challengeId.current = await api.sendCode(fields.current.email);
+      setCode("");
+    },
+    verify: () =>
+      api.signIn(
+        fields.current.email,
+        fields.current.code,
+        challengeId.current,
+      ),
+    complete: props.done,
+  });
+  const [login, dispatch] = createMachineActor(logic);
+
+  const challenge = createMemo(
+    () => login().matches("code") || login().matches("resending"),
   );
-  const [login, dispatch] = useMachine(logic);
-  const { wait, error } = login.context;
-  const challenge = login.matches("code") || login.matches("resending");
-  const busy =
-    !login.matches("email") && !login.matches({ code: { form: "editing" } });
+  const busy = createMemo(
+    () =>
+      !login().matches("email") &&
+      !login().matches({
+        code: {
+          form: "editing",
+        },
+      }),
+  );
   function send() {
-    dispatch({ type: "REQUEST" });
+    dispatch({
+      type: "REQUEST",
+    });
   }
-  function submit(e: FormEvent) {
+  function submit(e: SubmitEvent) {
     e.preventDefault();
-    fields.current = { email: email.trim(), code };
-    dispatch({ type: challenge ? "VERIFY" : "REQUEST" });
+    fields.current = {
+      email: email().trim(),
+      code: code(),
+    };
+    dispatch({
+      type: challenge() ? "VERIFY" : "REQUEST",
+    });
   }
   return (
-    <main className="login">
+    <main class="login">
       <Avatar />
-      <h1>{challenge ? "Check your email" : "Scooby"}</h1>
+      <h1>{challenge() ? "Check your email" : "Scooby"}</h1>
       <p>
-        {challenge ? (
+        {challenge() ? (
           <>
-            If <strong>{email}</strong> is on the guest list, enter the code
+            If <strong>{email()}</strong> is on the guest list, enter the code
             sent to that address.
           </>
         ) : (
@@ -124,17 +153,17 @@ function SignIn({ done, banner }: { done: () => void; banner: ReactNode }) {
         )}
       </p>
       <form onSubmit={submit}>
-        {!challenge ? (
+        {!challenge() ? (
           <label>
             Email address
             <input
-              disabled={busy}
-              autoComplete="email"
+              disabled={busy()}
+              autocomplete="email"
               type="email"
               required
               placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              value={email()}
+              onInput={(e) => setEmail(e.target.value)}
             />
           </label>
         ) : (
@@ -142,58 +171,67 @@ function SignIn({ done, banner }: { done: () => void; banner: ReactNode }) {
             Email code
             <input
               type="text"
-              inputMode="numeric"
-              readOnly={busy}
-              autoComplete="one-time-code"
-              autoFocus
+              inputmode="numeric"
+              readonly={busy()}
+              autocomplete="one-time-code"
+              autofocus
               required
-              minLength={4}
-              maxLength={10}
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+              minlength={4}
+              maxlength={10}
+              value={code()}
+              onInput={(e) => setCode(e.target.value.replace(/\D/g, ""))}
             />
           </label>
         )}
-        {error && <p role="alert">{error}</p>}
-        <button className="primary" disabled={busy}>
-          {busy ? "Please wait…" : challenge ? "Sign in" : "Email me a code"}
+        {login().context.error && <p role="alert">{login().context.error}</p>}
+        <button class="primary" disabled={busy()}>
+          {busy()
+            ? "Please wait…"
+            : challenge()
+              ? "Sign in"
+              : "Email me a code"}
         </button>
       </form>
-      {challenge ? (
-        <div className="row spread">
+      {challenge() ? (
+        <div class="row spread">
           <button
-            className="link"
-            disabled={busy}
+            class="link"
+            disabled={busy()}
             onClick={() => {
               challengeId.current = "";
-              dispatch({ type: "CHANGE" });
+              dispatch({
+                type: "CHANGE",
+              });
               setCode("");
             }}
           >
             Change email
           </button>
-          <button className="link" disabled={busy || wait > 0} onClick={send}>
-            {wait > 0 ? "Resend in " + wait + "s" : "Resend code"}
+          <button
+            class="link"
+            disabled={busy() || login().context.wait > 0}
+            onClick={send}
+          >
+            {login().context.wait > 0
+              ? "Resend in " + login().context.wait + "s"
+              : "Resend code"}
           </button>
         </div>
       ) : (
-        <small className="row">
+        <small class="row">
           <LockSimpleIcon /> Only approved email addresses can sign in.
         </small>
       )}
-      {!challenge && banner}
+      {!challenge() && props.banner}
     </main>
   );
 }
-
 const Timeline = lazy(() => import("./Timeline"));
 const Health = lazy(() => import("./Health"));
 const Memories = lazy(() => import("./Memories"));
 const Insights = lazy(() => import("./Insights"));
 const ExportProfile = lazy(() => import("./ExportProfile"));
-const Gallery = lazy(() => import("./Gallery"));
 const Presentation = lazy(() => import("./Presentation"));
-const Trend = lazy(() => import("./Trend"));
 type Panel =
   | {
       mode: "export";
@@ -201,9 +239,17 @@ type Panel =
       images: import("./gallery").PhotoMeta[];
       title: string;
     }
-  | { mode: "new"; day?: string }
-  | { mode: "settings" | "addPet" }
-  | { mode: "edit" | "delete"; row: Reading };
+  | {
+      mode: "new";
+      day?: string;
+    }
+  | {
+      mode: "settings" | "addPet";
+    }
+  | {
+      mode: "edit" | "delete";
+      row: Reading;
+    };
 function makeRoster(page: HistoryPage) {
   const details = page.petDetails ?? {};
   const pets = Object.fromEntries(
@@ -217,20 +263,8 @@ function makeRoster(page: HistoryPage) {
     profiles: page.profiles.filter((id) => !details[id]?.archived),
   };
 }
-function Tracker({
-  page,
-  switchTo,
-  target,
-  setTarget,
-  exit,
-  logout,
-  signingOut,
-  logoutFailed,
-  banner,
-  onInstall,
-  appearance,
-}: {
-  appearance: ReactNode;
+function Tracker(props: {
+  appearance: JSX.Element;
   page: TrackerPage;
   target?: Target;
   setTarget: (value?: Target) => void;
@@ -239,35 +273,48 @@ function Tracker({
   logout: () => void;
   signingOut: boolean;
   logoutFailed: boolean;
-  banner: ReactNode;
+  banner: JSX.Element;
   onInstall?: () => void;
 }) {
-  const { records: initial, viewer, profile } = page;
-  const [roster, setRoster] = useState(() => makeRoster(page));
-  const { pets, details } = roster;
-  const pet = details[profile];
-  const archived = Object.entries(details).filter(([, p]) => p.archived);
-  const [editingPet, setEditingPet] = useState<{
+  const [roster, setRoster] = createSignal(makeRoster(props.page));
+
+  const pet = createMemo(() => roster().details[props.page.profile]);
+  const archived = createMemo(() =>
+    Object.entries(roster().details).filter(([, p]) => p.archived),
+  );
+  const [editingPet, setEditingPet] = createSignal<{
     title: string;
     pet?: PetDetails;
   }>();
-  const title = nameOf(profile, pets);
-  const isPet = Object.hasOwn(pets, profile);
-
-  const [gallery, setGallery] = useState<{ day: string; editId?: string }>({
+  const title = createMemo(() => nameOf(props.page.profile, roster().pets));
+  const isPet = createMemo(() =>
+    Object.hasOwn(roster().pets, props.page.profile),
+  );
+  const [gallery, setGallery] = createSignal<{
+    day: string;
+    editId?: string;
+  }>({
     day: "",
   });
-  const [care, setCare] = useState(page.care ?? []);
-  const [goals, setGoals] = useState(page.activityGoals ?? noGoals);
-  const [showActivity, setActivity] = useState(isPet && !!page.activity);
-  const [exercise, startExercise] = useState(false);
-  const [view, setView] = useState<
+  const [care, setCare] = createSignal(props.page.care ?? []);
+  const [goals, setGoals] = createSignal(props.page.activityGoals ?? noGoals);
+  const [showActivity, setActivity] = createSignal(
+    untrack(isPet) && !!props.page.activity,
+  );
+  const [exercise, startExercise] = createSignal(false);
+  const [view, setView] = createSignal<
     "history" | "photos" | "insights" | "memories" | "health" | "timeline"
-  >(page.health && isPet ? "health" : page.insights ? "insights" : "history");
-  const [images, setImages] = useState(page.images ?? []);
-  const [saved, setSaved] = useState(page.milestones ?? []);
-  const [today, setToday] = useState(() => dayOf(new Date()));
-  useEffect(() => {
+  >(
+    props.page.health && untrack(isPet)
+      ? "health"
+      : props.page.insights
+        ? "insights"
+        : "history",
+  );
+  const [images, setImages] = createSignal(props.page.images ?? []);
+  const [saved, setSaved] = createSignal(props.page.milestones ?? []);
+  const [today, setToday] = createSignal(dayOf(new Date()));
+  onSettled(() => {
     function update() {
       setToday(dayOf(new Date()));
     }
@@ -277,46 +324,61 @@ function Tracker({
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", update);
     };
-  }, []);
-  const data = useMemo(() => activity(care, today), [care, today]);
-  const { events, upcoming } = useMemo(
-    () => milestones(saved, pet, today),
-    [saved, pet, today],
+  });
+  const data = createMemo(() => activity(care(), today()));
+  const eventsData = createMemo(() => milestones(saved(), pet(), today()));
+  const groups = createMemo(() => byDay(images()));
+  const [rows, setRows] = createSignal(props.page.records.slice().sort(newest));
+  const [preview, setPreview] = createSignal<Picture>();
+  const [displayed, setDisplayed] = createSignal<Picture>();
+  const photo = createMemo(() => preview() ?? displayed());
+  const [chosen, setChosen] = createSignal<string | null>(
+    props.page.records.find((r) => !r.deleted)?.id ?? null,
   );
-  const groups = useMemo(() => byDay(images), [images]);
-  const [rows, setRows] = useState(() => initial.slice().sort(newest));
-  const [preview, setPreview] = useState<Picture>();
-  const [displayed, setDisplayed] = useState<Picture>();
-  const photo = preview ?? displayed;
-  const [chosen, setChosen] = useState<string | null>(
-    initial.find((r) => !r.deleted)?.id ?? null,
-  );
-  const [bin, setBin] = useState(false),
-    [filter, setFilter] = useState(""),
-    [limit, setLimit] = useState(40);
-  const [presenting, setPresenting] = useState<
+  const [bin, setBin] = createSignal(false),
+    [filter, setFilter] = createSignal(""),
+    [limit, setLimit] = createSignal(40);
+  const [presenting, setPresenting] = createSignal<
     boolean | import("./dates").WindowDays
   >(false);
-  const trendRange = useRef<import("./dates").WindowDays | undefined>(
-    undefined,
-  );
-  const [panel, setPanel] = useState<Panel | null>(null);
-  const [error, setError] = useState(""),
-    [sync, setSync] = useState("");
-  const [notice, notify] = useMachine(
+  const trendRange = cell<import("./dates").WindowDays | undefined>(undefined);
+  const [panel, setPanel] = createSignal<Panel | null>(null);
+  const [error, setError] = createSignal(""),
+    [sync, setSync] = createSignal("");
+  const [notice, notify] = createMachineActor(
     noticeMachine.provide({
-      actions: { restore: (_, row) => act("restore", row) },
+      actions: {
+        restore: (_, row) => act("restore", row),
+      },
     }),
-    { input: { confirmation: page.confirmation } },
+    {
+      input: {
+        confirmation: props.page.confirmation,
+      },
+    },
   );
-  const toast = notice.context.notice;
-  function setToast(value: { text: string; undo?: Reading } | null) {
-    notify(value ? { type: "SHOW", notice: value } : { type: "DISMISS" });
+  const toast = createMemo(() => notice().context.notice);
+  function setToast(
+    value: {
+      text: string;
+      undo?: Reading;
+    } | null,
+  ) {
+    notify(
+      value
+        ? {
+            type: "SHOW",
+            notice: value,
+          }
+        : {
+            type: "DISMISS",
+          },
+    );
   }
-  const [operation, send, coordinator] = useMachine(
+  const [operation, send, coordinator] = createMachineActor(
     profileMachine.provide({
       actions: {
-        logout,
+        logout: props.logout,
         clearError: () => setError(""),
         startWrite: () => {
           setToast(null);
@@ -328,7 +390,7 @@ function Tracker({
           if (stage === "refresh")
             setSync("Refresh failed. Showing the last loaded history.");
           else if (stage === "switch")
-            setSync("Couldn’t switch profiles. Still viewing " + title + ".");
+            setSync("Couldn’t switch profiles. Still viewing " + title() + ".");
           else
             setError(
               stage === "added"
@@ -337,8 +399,8 @@ function Tracker({
             );
         },
         refreshed: (_, fresh) => {
-          if (fresh.profile !== profile) {
-            switchTo(fresh);
+          if (fresh.profile !== props.page.profile) {
+            props.switchTo(fresh);
             return;
           }
           setRoster(makeRoster(fresh));
@@ -355,11 +417,11 @@ function Tracker({
             setSync("This pet was archived. Refresh to update the list.");
             return;
           }
-          switchTo({
+          props.switchTo({
             ...fresh,
             confirmation,
-            insights: switched && view === "insights",
-            activity: switched && view === "insights" && showActivity,
+            insights: switched && view() === "insights",
+            activity: switched && view() === "insights" && showActivity(),
           });
           setEditingPet(undefined);
           setPanel(null);
@@ -368,11 +430,19 @@ function Tracker({
         edited: (_, result) => {
           setRoster((old) => ({
             ...old,
-            pets: { ...old.pets, [profile]: result.name },
-            details: { ...old.details, [profile]: result },
+            pets: {
+              ...old.pets,
+              [props.page.profile]: result.name,
+            },
+            details: {
+              ...old.details,
+              [props.page.profile]: result,
+            },
           }));
           setEditingPet(undefined);
-          setToast({ text: "Profile saved" });
+          setToast({
+            text: "Profile saved",
+          });
         },
         measured: (
           _,
@@ -384,36 +454,39 @@ function Tracker({
             if (
               e instanceof api.ApiError &&
               e.status === 409 &&
-              panel?.mode !== "edit" &&
-              panel?.mode !== "new"
+              panel()?.mode !== "edit" &&
+              panel()?.mode !== "new"
             ) {
               setPanel(null);
               setSync(message);
-            } else if (panel) setError(message);
+            } else if (panel()) setError(message);
             else setSync(message);
             return;
           }
           const pair = change.pair;
           const confirmation = pair
             ? "Both weights saved · " +
-              nameOf(pair.pet, pets) +
+              nameOf(pair.pet, roster().pets) +
               " " +
               weightText(Number(pairedWeights(pair.combined, pair.human).pet)) +
               " lb · " +
-              nameOf(pair.person, pets) +
+              nameOf(pair.person, roster().pets) +
               " " +
               weightText(Number(pair.human)) +
               " lb"
             : "Weight saved";
-          if (target !== profile) {
+          if (target !== props.page.profile) {
             setPanel(null);
             if (fresh) {
-              switchTo({ ...fresh, confirmation });
+              props.switchTo({
+                ...fresh,
+                confirmation,
+              });
               window.scrollTo(0, 0);
             } else
               setSync(
                 "Saved. Select " +
-                  nameOf(target, pets) +
+                  nameOf(target, roster().pets) +
                   " to view the new weight.",
               );
             return;
@@ -434,12 +507,12 @@ function Tracker({
           }
           if (
             change.action === "edit" &&
-            filter &&
-            keyMonth(dateOf(saved)) !== filter
+            filter() &&
+            keyMonth(dateOf(saved)) !== filter()
           ) {
             setFilter("");
           }
-          if (change.action === "restore" && bin) {
+          if (change.action === "restore" && bin()) {
             setBin(false);
             setFilter("");
           }
@@ -451,7 +524,7 @@ function Tracker({
           }[change.action];
           setToast({
             text:
-              presenting && !pair
+              presenting() && !pair
                 ? message +
                   " · " +
                   weightText(Number(saved.weight)) +
@@ -463,28 +536,47 @@ function Tracker({
         },
       },
     }),
-    { input: { profile, viewer, offline: !navigator.onLine } },
+    {
+      input: {
+        profile: props.page.profile,
+        viewer: props.page.viewer,
+        offline: !navigator.onLine,
+      },
+    },
   );
-  const busy = !operation.matches("available") || signingOut;
-  const offline = operation.context.offline;
-  const visible = useMemo(() => rows.filter((r) => !r.deleted), [rows]);
-  const subset = bin ? rows.filter((r) => r.deleted) : visible;
-  const choices = [...new Set(subset.map((r) => keyMonth(dateOf(r))))];
-  const filtered = filter
-    ? subset.filter((r) => keyMonth(dateOf(r)) === filter)
-    : subset;
-  const latest = visible[0];
-  const points = useMemo(() => samples(visible), [visible]);
-  const summary = photo ? photoPoint(points, photo, chosen) : points.at(-1);
+  const busy = createMemo(
+    () => !operation().matches("available") || props.signingOut,
+  );
+  const offline = createMemo(() => operation().context.offline);
+  const visible = createMemo(() => rows().filter((r) => !r.deleted));
+  const subset = createMemo(() =>
+    bin() ? rows().filter((r) => r.deleted) : visible(),
+  );
+  const choices = createMemo(() => [
+    ...new Set(subset().map((r) => keyMonth(dateOf(r)))),
+  ]);
+  const filtered = createMemo(() =>
+    filter()
+      ? subset().filter((r) => keyMonth(dateOf(r)) === filter())
+      : subset(),
+  );
+  const latest = createMemo(() => visible()[0]);
+  const points = createMemo(() => samples(visible()));
+  const summary = createMemo(() =>
+    photo() ? photoPoint(points(), photo()!, chosen()) : points().at(-1),
+  );
   function browsePhoto(photo?: Picture) {
     setPreview(photo);
     if (!photo) return;
-    const reading = photoPoint(points, photo, chosen)?.row;
+    const reading = photoPoint(points(), photo, chosen())?.row;
     setChosen(reading?.id ?? null);
     if (reading) revealReading(reading);
   }
   function addOn(day: string) {
-    show({ mode: "new", day });
+    show({
+      mode: "new",
+      day,
+    });
   }
   function show(next: Panel | null) {
     setError("");
@@ -493,75 +585,132 @@ function Tracker({
     setPanel(next);
   }
   function edit(row: Reading) {
-    show({ mode: "edit", row });
+    show({
+      mode: "edit",
+      row,
+    });
   }
+  const presentationRange = createMemo(() => {
+    const value = presenting();
+    return typeof value === "object" ? value : undefined;
+  });
   function present(range?: import("./dates").WindowDays) {
     setToast(null);
     setPresenting(range ?? true);
   }
   function authFailed(e: unknown) {
     if (denied(e)) {
-      exit();
+      props.exit();
       return true;
     }
     return false;
   }
   function createPet(name: string, token: string) {
-    send({ type: "CREATE", create: { name, token } });
+    send({
+      type: "CREATE",
+      create: {
+        name,
+        token,
+      },
+    });
   }
   function changeProfile(next: string) {
-    if (next === "add-pet") show({ mode: "addPet" });
-    else send({ type: "SWITCH", destination: next });
+    if (next === "add-pet")
+      show({
+        mode: "addPet",
+      });
+    else
+      send({
+        type: "SWITCH",
+        destination: next,
+      });
   }
   async function reload() {
-    send({ type: "REFRESH" });
+    send({
+      type: "REFRESH",
+    });
     // The timeline uses this promise for its pull-to-refresh indicator.
     await waitFor(
       coordinator,
-      (s) => !s.matches({ available: "refreshing" }),
+      (s) =>
+        !s.matches({
+          available: "refreshing",
+        }),
     ).catch(() => {
       /* profile closed */
     });
   }
-  useEffect(() => {
-    function online() {
-      send({ type: "ONLINE" });
-      send({ type: "REFRESH" });
-    }
-    function offlineNow() {
-      send({ type: "OFFLINE" });
-    }
-    function focus() {
-      if (document.visibilityState === "visible") send({ type: "REFRESH" });
-    }
-    window.addEventListener("online", online);
-    window.addEventListener("offline", offlineNow);
-    document.addEventListener("visibilitychange", focus);
-    return () => {
-      window.removeEventListener("online", online);
-      window.removeEventListener("offline", offlineNow);
-      document.removeEventListener("visibilitychange", focus);
-    };
-  }, [send]);
-  function commit(change: Change, target = profile) {
-    send({ type: "WEIGHT", weight: { change, target, profile } });
+  createEffect(
+    watch(() => [send]),
+    () => {
+      function online() {
+        send({
+          type: "ONLINE",
+        });
+        send({
+          type: "REFRESH",
+        });
+      }
+      function offlineNow() {
+        send({
+          type: "OFFLINE",
+        });
+      }
+      function focus() {
+        if (document.visibilityState === "visible")
+          send({
+            type: "REFRESH",
+          });
+      }
+      window.addEventListener("online", online);
+      window.addEventListener("offline", offlineNow);
+      document.addEventListener("visibilitychange", focus);
+      return () => {
+        window.removeEventListener("online", online);
+        window.removeEventListener("offline", offlineNow);
+        document.removeEventListener("visibilitychange", focus);
+      };
+    },
+  );
+  function commit(change: Change, target = props.page.profile) {
+    send({
+      type: "WEIGHT",
+      weight: {
+        change,
+        target,
+        profile: props.page.profile,
+      },
+    });
   }
   function openPet() {
     show(null);
-    setEditingPet({ title, pet });
+    setEditingPet({
+      title: title(),
+      pet: pet(),
+    });
   }
   function savePet(change: PetChange) {
-    send({ type: "CHANGE", change });
+    send({
+      type: "CHANGE",
+      change,
+    });
   }
   function signOut() {
-    send({ type: "LOGOUT" });
+    send({
+      type: "LOGOUT",
+    });
   }
-  useEffect(() => {
-    if (logoutFailed) {
-      send({ type: "REVOKE_FAILED" });
-      setError("Reconnect to finish signing out.");
-    }
-  }, [logoutFailed, send]);
+  createEffect(
+    watch(() => [props.logoutFailed, send]),
+    ([failed]) => {
+      if (failed) {
+        send({
+          type: "REVOKE_FAILED",
+        });
+        setError("Reconnect to finish signing out.");
+      }
+    },
+  );
   function act(action: "restore" | "delete", row: Reading) {
     commit({
       action,
@@ -582,7 +731,7 @@ function Tracker({
   }
   function revealReading(r: Reading) {
     setFilter("");
-    setLimit(Math.max(40, visible.findIndex((x) => x.id === r.id) + 1));
+    setLimit(Math.max(40, visible().findIndex((x) => x.id === r.id) + 1));
   }
   function choose(r: Reading) {
     setView("history");
@@ -592,10 +741,12 @@ function Tracker({
     setChosen(r.id);
     requestAnimationFrame(() => {
       const entry = document.getElementById("reading-" + r.id);
-      entry
-        ?.querySelector<HTMLButtonElement>(".readingLine")
-        ?.focus({ preventScroll: true });
-      entry?.scrollIntoView({ block: "center" });
+      entry?.querySelector<HTMLButtonElement>(".readingLine")?.focus({
+        preventScroll: true,
+      });
+      entry?.scrollIntoView({
+        block: "center",
+      });
     });
   }
   function openPetView(
@@ -607,83 +758,86 @@ function Tracker({
     window.scrollTo(0, 0);
   }
   function editPhoto(p: import("./gallery").PhotoMeta) {
-    setGallery({ day: p.day, editId: p.id });
+    setGallery({
+      day: p.day,
+      editId: p.id,
+    });
     openPetView("photos");
   }
-  const walk = useMemo(() => latestWalk(care, today), [care, today]);
-  const dashboard = {
-    data,
-    today,
-    goals,
-    profile,
-    title,
+  const walk = createMemo(() => latestWalk(care(), today()));
+  const dashboard = createMemo(() => ({
+    data: data(),
+    today: today(),
+    goals: goals(),
+    profile: props.page.profile,
+    title: title(),
     authFailed,
     health: () => openPetView("health"),
     onGoals: (next: Goals) => {
-      send({ type: "INVALIDATE" });
+      send({
+        type: "INVALIDATE",
+      });
       setGoals(next);
     },
-  };
+  }));
   return (
-    <main className="tracker">
-      <header className="row">
-        {isPet ? (
+    <main class="tracker">
+      <header class="row">
+        {isPet() ? (
           <button
-            className="pet-portrait"
+            class="pet-portrait"
             aria-label="Edit pet profile"
             onClick={openPet}
-            disabled={busy}
+            disabled={busy()}
           >
-            {pet?.avatar ? (
-              <span className="avatar">
-                <img src={jpegUrl(pet.avatar)} alt="" />
+            {pet()?.avatar ? (
+              <span class="avatar">
+                <img src={jpegUrl(pet()!.avatar!)} alt="" />
               </span>
-            ) : profile === "scooby" ? (
+            ) : props.page.profile === "scooby" ? (
               <Avatar />
             ) : (
-              <span className="person-icon pet-icon" aria-hidden="true">
+              <span class="person-icon pet-icon" aria-hidden="true">
                 <PawPrintIcon weight="fill" />
               </span>
             )}
-            <PencilSimpleIcon className="portrait-edit" />
+            <PencilSimpleIcon class="portrait-edit" />
           </button>
         ) : (
-          <div className="person-icon" aria-hidden="true">
-            {title[0]}
+          <div class="person-icon" aria-hidden="true">
+            {title()[0]}
           </div>
         )}
-        <div className="profile-select">
+        <div class="profile-select">
           <h1>
-            <span>{title}</span> <CaretDownIcon size={20} weight="bold" />
+            <span>{title()}</span> <CaretDownIcon size={20} weight="bold" />
           </h1>
           <small>
-            {isPet
-              ? [pet?.breed, ageAt(pet?.birthday, dayOf(new Date()))]
+            {isPet()
+              ? [pet()?.breed, ageAt(pet()?.birthday, dayOf(new Date()))]
                   .filter(Boolean)
                   .join(" · ") || "Pet history"
-              : profile === viewer
+              : props.page.profile === props.page.viewer
                 ? "Your history"
                 : "Shared history"}
           </small>
           <select
             aria-label="Choose profile"
-            value={profile}
-            disabled={busy}
+            value={props.page.profile}
+            disabled={busy()}
             onChange={(e) => changeProfile(e.target.value)}
           >
             <optgroup label="Pets">
-              {Object.entries(pets).map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
+              {Object.entries(roster().pets).map(([id, name]) => (
+                <option value={id}>{name}</option>
               ))}
               <option value="add-pet">＋ Add pet</option>
             </optgroup>
             <optgroup label="People">
-              {people(roster).map((p) => (
-                <option value={p} key={p}>
+              {people(roster()).map((p) => (
+                <option value={p}>
                   {nameOf(p)}
-                  {viewer === p ? " (me)" : ""}
+                  {props.page.viewer === p ? " (me)" : ""}
                 </option>
               ))}
             </optgroup>
@@ -691,38 +845,46 @@ function Tracker({
         </div>
         <button
           type="button"
-          className="settings"
-          disabled={busy}
+          class="settings"
+          disabled={busy()}
           aria-label="Settings"
-          onClick={() => show({ mode: "settings" })}
+          onClick={() =>
+            show({
+              mode: "settings",
+            })
+          }
         >
           <GearIcon size={26} />
         </button>
       </header>
-      {!bin && banner}
-      {offline && <p role="status">Offline. Reconnect to save or refresh.</p>}
-      {sync && (
-        <div className="row notice" role="alert">
-          {sync}
-          <button className="link" onClick={reload}>
+      {!bin() && props.banner}
+      {offline() && <p role="status">Offline. Reconnect to save or refresh.</p>}
+      {sync() && (
+        <div class="row notice" role="alert">
+          {sync()}
+          <button class="link" onClick={reload}>
             Refresh
           </button>
         </div>
       )}
-      {!bin && (
-        <div className="profile-tabs" role="group" aria-label="Profile views">
+      {!bin() && (
+        <div class="profile-tabs" role="group" aria-label="Profile views">
           <button
-            disabled={busy}
-            aria-pressed={view === "history" || view === "timeline"}
+            disabled={busy()}
+            aria-pressed={
+              view() === "history" || view() === "timeline" ? "true" : "false"
+            }
             onClick={() => setView("history")}
           >
             History
           </button>
           <button
-            disabled={busy}
-            aria-pressed={view === "photos"}
+            disabled={busy()}
+            aria-pressed={view() === "photos" ? "true" : "false"}
             onClick={() => {
-              setGallery({ day: "" });
+              setGallery({
+                day: "",
+              });
               setPreview(undefined);
               setView("photos");
             }}
@@ -731,8 +893,8 @@ function Tracker({
             Photos
           </button>
           <button
-            disabled={busy}
-            aria-pressed={view === "insights"}
+            disabled={busy()}
+            aria-pressed={view() === "insights" ? "true" : "false"}
             onClick={() => {
               setPreview(undefined);
               setView("insights");
@@ -742,8 +904,8 @@ function Tracker({
             Insights
           </button>
           <button
-            disabled={busy}
-            aria-pressed={view === "memories"}
+            disabled={busy()}
+            aria-pressed={view() === "memories" ? "true" : "false"}
             onClick={() => {
               setPreview(undefined);
               setView("memories");
@@ -751,189 +913,209 @@ function Tracker({
           >
             Memories
           </button>
-          {isPet && (
+          {isPet() && (
             <button
-              disabled={busy}
-              aria-pressed={view === "health"}
+              disabled={busy()}
+              aria-pressed={view() === "health" ? "true" : "false"}
               onClick={() => {
                 setPreview(undefined);
                 setView("health");
               }}
             >
               Health
-              {care.some((e) => !e.deleted && e.due && e.due <= today) && (
-                <span className="due-dot" aria-hidden="true" />
+              {care().some((e) => !e.deleted && e.due && e.due <= today()) && (
+                <span class="due-dot" aria-hidden="true" />
               )}
             </button>
           )}
         </div>
       )}
-      {isPet && view === "timeline" ? (
-        <Suspense fallback={<p role="status">Opening timeline…</p>}>
+      {isPet() && view() === "timeline" ? (
+        <Loading fallback={<p role="status">Opening timeline…</p>}>
           <Timeline
-            {...{ today, profile, images, saved }}
-            entries={care}
-            rows={visible}
-            birthday={pet?.birthday}
+            {...{
+              today: today(),
+              profile: props.page.profile,
+              images: images(),
+              saved: saved(),
+            }}
+            entries={care()}
+            rows={visible()}
+            birthday={pet()?.birthday}
             edit={editPhoto}
             back={() => openPetView("history")}
             refresh={reload}
           />
-        </Suspense>
-      ) : isPet && view === "health" ? (
-        <Suspense fallback={<p role="status">Opening health journal…</p>}>
+        </Loading>
+      ) : isPet() && view() === "health" ? (
+        <Loading fallback={<p role="status">Opening health journal…</p>}>
           <Health
             {...{
-              title,
-              profile,
-              viewer,
-              family: people(roster),
-              today,
-              images,
-              pet,
-              exercise,
+              title: title(),
+              profile: props.page.profile,
+              viewer: props.page.viewer,
+              family: people(roster()),
+              today: today(),
+              images: images(),
+              pet: pet(),
+              exercise: exercise(),
               startExercise,
               authFailed,
             }}
-            entries={care}
-            rows={visible}
-            visits={saved.filter((e) => !e.deleted && e.kind === "vet")}
+            entries={care()}
+            rows={visible()}
+            visits={saved().filter((e) => !e.deleted && e.kind === "vet")}
             gallery={(day) => {
-              setGallery({ day });
+              setGallery({
+                day,
+              });
               setView("photos");
             }}
             updated={(item) => {
-              send({ type: "INVALIDATE" });
+              send({
+                type: "INVALIDATE",
+              });
               setCare((old) => [item, ...old.filter((e) => e.id !== item.id)]);
             }}
           />
-        </Suspense>
-      ) : view === "memories" ? (
-        <Suspense fallback={<p role="status">Opening memories…</p>}>
+        </Loading>
+      ) : view() === "memories" ? (
+        <Loading fallback={<p role="status">Opening memories…</p>}>
           <Memories
             {...{
-              saved,
-              events,
-              upcoming,
-              profile,
-              images,
-              title,
-              today,
-              isPet,
+              saved: saved(),
+              events: eventsData().events,
+              upcoming: eventsData().upcoming,
+              profile: props.page.profile,
+              images: images(),
+              title: title(),
+              today: today(),
+              isPet: isPet(),
               authFailed,
             }}
-            birthday={pet?.birthday}
-            rows={visible}
+            birthday={pet()?.birthday}
+            rows={visible()}
             gallery={(day, editId) => {
-              setGallery({ day, editId });
+              setGallery({
+                day,
+                editId,
+              });
               setView("photos");
             }}
             updated={(event) => {
-              send({ type: "INVALIDATE" });
+              send({
+                type: "INVALIDATE",
+              });
               setSaved((old) => [
                 event,
                 ...old.filter((e) => e.id !== event.id),
               ]);
             }}
           />
-        </Suspense>
-      ) : view === "photos" ? (
-        <Suspense fallback={<p role="status">Opening photos…</p>}>
-          <Gallery
-            title={title}
-            key={gallery.day}
-            initialDay={gallery.day}
-            editId={gallery.editId}
-            birthday={pet?.birthday}
-            profile={profile}
-            images={images}
-            rows={visible}
-            present={present}
-            updated={(list) => {
-              send({ type: "INVALIDATE" });
-              setImages(list);
-            }}
-            authFailed={authFailed}
-          />
-        </Suspense>
-      ) : view === "insights" ? (
+        </Loading>
+      ) : view() === "photos" ? (
+        <Show keyed when={"key:" + gallery().day}>
+          {(_key) => (
+            <Gallery
+              title={title()}
+              initialDay={gallery().day}
+              editId={gallery().editId}
+              birthday={pet()?.birthday}
+              profile={props.page.profile}
+              images={images()}
+              rows={visible()}
+              present={present}
+              updated={(list) => {
+                send({
+                  type: "INVALIDATE",
+                });
+                setImages(list);
+              }}
+              authFailed={authFailed}
+            />
+          )}
+        </Show>
+      ) : view() === "insights" ? (
         <>
-          {isPet && (
-            <div
-              className="activity-tabs"
-              role="group"
-              aria-label="Insight type"
-            >
+          {isPet() && (
+            <div class="activity-tabs" role="group" aria-label="Insight type">
               <button
-                aria-pressed={!showActivity}
+                aria-pressed={!showActivity() ? "true" : "false"}
                 onClick={() => setActivity(false)}
               >
                 Weight
               </button>
               <button
-                aria-pressed={showActivity}
+                aria-pressed={showActivity() ? "true" : "false"}
                 onClick={() => setActivity(true)}
               >
                 Activity
               </button>
             </div>
           )}
-          {isPet && showActivity ? (
-            <ActivityPanel {...dashboard} />
+          {isPet() && showActivity() ? (
+            <ActivityPanel {...dashboard()} />
           ) : (
-            <Suspense fallback={<p role="status">Opening insights…</p>}>
+            <Loading fallback={<p role="status">Opening insights…</p>}>
               <Insights
-                events={events}
-                points={points}
-                rows={visible}
-                title={title}
+                events={eventsData().events}
+                points={points()}
+                rows={visible()}
+                title={title()}
                 choose={choose}
-                photos={{ profile, images }}
+                photos={{
+                  profile: props.page.profile,
+                  images: images(),
+                }}
                 edit={edit}
                 add={addOn}
                 present={present}
-                target={target}
-                setTarget={setTarget}
+                target={props.target}
+                setTarget={props.setTarget}
               />
-            </Suspense>
+            </Loading>
           )}
         </>
       ) : (
         <>
-          {!bin && latest && (
-            <div className="summary">
-              <div className="current">
-                {summary && (
-                  <div className="now">
-                    {!summary.row && "≈"}
-                    {chartWeight(summary.y)} <span>lb</span>
+          {!bin() && latest() && (
+            <div class="summary">
+              <div class="current">
+                {summary() && (
+                  <div class="now">
+                    {!summary()!.row && "≈"}
+                    {chartWeight(summary()!.y)} <span>lb</span>
                   </div>
                 )}
-                {photo && (
-                  <small className="reading-date-label">
-                    {!summary
+                {photo() && (
+                  <small class="reading-date-label">
+                    {!summary()
                       ? "No weigh-in"
-                      : summary.row
+                      : summary()!.row
                         ? "Weigh-in"
                         : "Estimated"}
                   </small>
                 )}
                 <div>
-                  {formatDay(photo ? dayDate(photo.day) : dateOf(latest))}
+                  {formatDay(
+                    photo() ? dayDate(photo()!.day) : dateOf(latest()),
+                  )}
                 </div>
-                {isPet && !photo && visible.length > 1 && (
-                  <small className="weight-change">
-                    {signed(Number(latest.weight) - Number(visible[1].weight))}{" "}
+                {isPet() && !photo() && visible().length > 1 && (
+                  <small class="weight-change">
+                    {signed(
+                      Number(latest().weight) - Number(visible()[1].weight),
+                    )}{" "}
                     lb since last weigh-in
                   </small>
                 )}
-                {photo && summary?.row !== latest && (
-                  <small className="latest-reading">
-                    Latest · {chartWeight(Number(latest.weight))} lb
+                {photo() && summary()?.row !== latest() && (
+                  <small class="latest-reading">
+                    Latest · {chartWeight(Number(latest().weight))} lb
                   </small>
                 )}
                 <button
-                  className="present-button"
+                  class="present-button"
                   onClick={() => present(trendRange.current)}
                   aria-haspopup="dialog"
                 >
@@ -941,60 +1123,61 @@ function Tracker({
                   Present
                 </button>
               </div>
-              <Suspense fallback={<div className="trend" aria-busy="true" />}>
-                <Trend
-                  events={events}
-                  reportRange={trendRange}
-                  photos={{ profile, images }}
-                  title={title}
-                  rows={visible}
-                  add={addOn}
-                  preview={preview}
-                  displayed={displayed}
-                  onDisplay={setDisplayed}
-                  highlight={photo ? summary : undefined}
-                  onBrowse={browsePhoto}
-                  choose={choose}
-                  edit={edit}
-                  present={present}
-                />
-              </Suspense>
+              <Trend
+                events={eventsData().events}
+                reportRange={trendRange}
+                photos={{
+                  profile: props.page.profile,
+                  images: images(),
+                }}
+                title={title()}
+                rows={visible()}
+                add={addOn}
+                preview={preview()}
+                displayed={displayed()}
+                onDisplay={setDisplayed}
+                highlight={photo() ? summary() : undefined}
+                onBrowse={browsePhoto}
+                choose={choose}
+                edit={edit}
+                present={present}
+              />
             </div>
           )}
-          {isPet && !bin && (
+          {isPet() && !bin() && (
             <Dashboard
-              {...dashboard}
-              entries={care}
-              rows={visible}
-              images={images}
-              birthday={pet?.birthday}
+              {...dashboard()}
+              entries={care()}
+              rows={visible()}
+              images={images()}
+              birthday={pet()?.birthday}
               edit={editPhoto}
-              walk={walk}
+              walk={walk()}
               timeline={() => openPetView("timeline")}
               analytics={() => openPetView("insights")}
             />
           )}
-          {(bin || latest) && (
-            <div className="row spread history-heading">
-              {bin ? (
-                <button className="link row" onClick={() => switchBin(false)}>
+          {(bin() || latest()) && (
+            <div class="row spread history-heading">
+              {bin() ? (
+                <button class="link row" onClick={() => switchBin(false)}>
                   <ArrowLeftIcon /> History
                 </button>
               ) : (
                 <h2>Weigh-ins</h2>
               )}
-              {choices.length > 0 && (
-                <div className="select months">
+              {choices().length > 0 && (
+                <div class="select months">
                   <CalendarDotsIcon size={21} />
                   <span>
-                    {filter
-                      ? month(new Date(filter + "-01T12:00"))
+                    {filter()
+                      ? month(new Date(filter() + "-01T12:00"))
                       : "All dates"}
                   </span>
                   <CaretDownIcon size={16} />
                   <select
                     aria-label="Filter history by month"
-                    value={filter}
+                    value={filter()}
                     onChange={(e) => {
                       setFilter(e.target.value);
                       setLimit(40);
@@ -1003,8 +1186,8 @@ function Tracker({
                     }}
                   >
                     <option value="">All dates</option>
-                    {choices.map((m) => (
-                      <option value={m} key={m}>
+                    {choices().map((m) => (
+                      <option value={m}>
                         {month(new Date(m + "-01T12:00"))}
                       </option>
                     ))}
@@ -1013,191 +1196,211 @@ function Tracker({
               )}
             </div>
           )}
-          {bin && <h2>Deleted weigh-ins</h2>}
-          {!filtered.length &&
-            (bin || filter ? (
-              <p className="empty">
-                {bin ? "No deleted weigh-ins." : "No entries in this month."}
+          {bin() && <h2>Deleted weigh-ins</h2>}
+          {!filtered().length &&
+            (bin() || filter() ? (
+              <p class="empty">
+                {bin() ? "No deleted weigh-ins." : "No entries in this month."}
               </p>
             ) : (
-              <section className="first-reading">
+              <section class="first-reading">
                 <ScalesIcon weight="duotone" size={48} />
-                <h2>No weigh-ins for {title} yet</h2>
+                <h2>No weigh-ins for {title()} yet</h2>
                 <p>
-                  {isPet
+                  {isPet()
                     ? "Log a weight or weigh together to start a trend."
-                    : "This is " + title + "’s personal weight history."}
+                    : "This is " + title() + "’s personal weight history."}
                 </p>
-                {!isPet && pets.scooby && (
+                {!isPet() && roster().pets.scooby && (
                   <button
-                    disabled={busy}
+                    disabled={busy()}
                     onClick={() => changeProfile("scooby")}
                   >
                     <Avatar />
-                    View {pets.scooby}’s history
+                    View {roster().pets.scooby}’s history
                     <CaretRightIcon />
                   </button>
                 )}
               </section>
             ))}
-          <div className="timeline">
-            {filtered.slice(0, limit).map((row, i) => {
-              const date = dateOf(row);
-              const selected = row.id === chosen;
-              const count = bin ? 0 : (groups.get(dayOf(date))?.length ?? 0);
-              const prev = bin ? undefined : visible[visible.indexOf(row) + 1];
-              const delta = prev
-                ? Math.round((Number(row.weight) - Number(prev.weight)) * 1000)
-                : 0;
-              const Icon =
-                delta === 0
-                  ? MinusIcon
-                  : delta > 0
-                    ? ArrowUpIcon
-                    : ArrowDownIcon;
-              const starts =
-                i === 0 || keyMonth(dateOf(filtered[i - 1])) !== keyMonth(date);
-              return (
-                <div key={row.id}>
-                  {starts && <h3>{month(date)}</h3>}
-                  <div className="entry" id={"reading-" + row.id}>
-                    <div className={"reading" + (selected ? " selected" : "")}>
-                      <button
-                        type="button"
-                        className="readingLine"
-                        aria-expanded={selected}
-                        onClick={() => {
-                          setPreview(undefined);
-                          setChosen(selected ? null : row.id);
-                        }}
-                      >
-                        <b>
-                          {formatDay(date)}
-                          {(row.hasPhoto || count > 0) && (
-                            <CameraIcon
-                              className="photo-flag"
-                              aria-label="Photo attached"
-                            />
-                          )}
-                          {ageAt(pet?.birthday, dayOf(date)) && (
-                            <small className="entry-age">
-                              Age · {ageAt(pet?.birthday, dayOf(date))}
-                            </small>
-                          )}
-                        </b>
-                        <time dateTime={row.at}>{formatTime(date)}</time>
-                        <span className="value">
-                          {!bin && prev && (
-                            <Icon
-                              aria-label={
-                                delta === 0
-                                  ? "Unchanged"
-                                  : delta > 0
-                                    ? "Increased"
-                                    : "Decreased"
-                              }
-                              weight="bold"
-                              className={
-                                delta < 0 ? "down" : delta > 0 ? "up" : ""
-                              }
-                            />
-                          )}
-                          <strong>
-                            {weightText(Number(row.weight))} <span>lb</span>
-                          </strong>
-                        </span>
-                      </button>
-                      {selected && (
-                        <>
-                          {row.hasPhoto && (
-                            <SavedPhoto profile={profile} row={row} />
-                          )}
-                          {count > 0 && (
-                            <button
-                              className="link day-photos"
-                              onClick={() => {
-                                setGallery({ day: dayOf(date) });
-                                setPreview(undefined);
-                                setView("photos");
-                                window.scrollTo(0, 0);
-                              }}
-                            >
-                              <CameraIcon />
-                              {count} {count === 1 ? "photo" : "photos"} on this
-                              day
-                            </button>
-                          )}
-                          {row.note && <p className="note">{row.note}</p>}
-                          <div className="actions">
-                            {bin ? (
-                              <button
-                                onClick={() => act("restore", row)}
-                                disabled={busy}
-                              >
-                                <ClockCounterClockwiseIcon /> Restore
-                              </button>
-                            ) : (
-                              <>
-                                <button
-                                  disabled={busy}
-                                  onClick={() => edit(row)}
-                                >
-                                  <PencilSimpleIcon /> Edit
-                                </button>
-                                <button
-                                  disabled={busy}
-                                  className="danger"
-                                  onClick={() => show({ mode: "delete", row })}
-                                >
-                                  <TrashIcon /> Delete
-                                </button>
-                              </>
+          <div class="timeline">
+            {filtered()
+              .slice(0, limit())
+              .map((row, i) => {
+                const date = dateOf(row);
+                const selected = () => row.id === chosen();
+                const count = bin()
+                  ? 0
+                  : (groups().get(dayOf(date))?.length ?? 0);
+                const prev = bin()
+                  ? undefined
+                  : visible()[visible().indexOf(row) + 1];
+                const delta = prev
+                  ? Math.round(
+                      (Number(row.weight) - Number(prev.weight)) * 1000,
+                    )
+                  : 0;
+                const Icon =
+                  delta === 0
+                    ? MinusIcon
+                    : delta > 0
+                      ? ArrowUpIcon
+                      : ArrowDownIcon;
+                const starts =
+                  i === 0 ||
+                  keyMonth(dateOf(filtered()[i - 1])) !== keyMonth(date);
+                return (
+                  <div>
+                    {starts && <h3>{month(date)}</h3>}
+                    <div class="entry" id={"reading-" + row.id}>
+                      <div class={"reading" + (selected() ? " selected" : "")}>
+                        <button
+                          type="button"
+                          class="readingLine"
+                          aria-expanded={selected() ? "true" : "false"}
+                          onClick={() => {
+                            setPreview(undefined);
+                            setChosen(selected() ? null : row.id);
+                          }}
+                        >
+                          <b>
+                            {formatDay(date)}
+                            {(row.hasPhoto || count > 0) && (
+                              <CameraIcon
+                                class="photo-flag"
+                                aria-label="Photo attached"
+                              />
                             )}
-                          </div>
-                        </>
-                      )}
+                            {ageAt(pet()?.birthday, dayOf(date)) && (
+                              <small class="entry-age">
+                                Age · {ageAt(pet()?.birthday, dayOf(date))}
+                              </small>
+                            )}
+                          </b>
+                          <time datetime={row.at}>{formatTime(date)}</time>
+                          <span class="value">
+                            {!bin() && prev && (
+                              <Icon
+                                aria-label={
+                                  delta === 0
+                                    ? "Unchanged"
+                                    : delta > 0
+                                      ? "Increased"
+                                      : "Decreased"
+                                }
+                                weight="bold"
+                                class={
+                                  delta < 0 ? "down" : delta > 0 ? "up" : ""
+                                }
+                              />
+                            )}
+                            <strong>
+                              {weightText(Number(row.weight))} <span>lb</span>
+                            </strong>
+                          </span>
+                        </button>
+                        {selected() && (
+                          <>
+                            {row.hasPhoto && (
+                              <SavedPhoto
+                                profile={props.page.profile}
+                                row={row}
+                              />
+                            )}
+                            {count > 0 && (
+                              <button
+                                class="link day-photos"
+                                onClick={() => {
+                                  setGallery({
+                                    day: dayOf(date),
+                                  });
+                                  setPreview(undefined);
+                                  setView("photos");
+                                  window.scrollTo(0, 0);
+                                }}
+                              >
+                                <CameraIcon />
+                                {count} {count === 1 ? "photo" : "photos"} on
+                                this day
+                              </button>
+                            )}
+                            {row.note && <p class="note">{row.note}</p>}
+                            <div class="actions">
+                              {bin() ? (
+                                <button
+                                  onClick={() => act("restore", row)}
+                                  disabled={busy()}
+                                >
+                                  <ClockCounterClockwiseIcon /> Restore
+                                </button>
+                              ) : (
+                                <>
+                                  <button
+                                    disabled={busy()}
+                                    onClick={() => edit(row)}
+                                  >
+                                    <PencilSimpleIcon /> Edit
+                                  </button>
+                                  <button
+                                    disabled={busy()}
+                                    class="danger"
+                                    onClick={() =>
+                                      show({
+                                        mode: "delete",
+                                        row,
+                                      })
+                                    }
+                                  >
+                                    <TrashIcon /> Delete
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
           </div>
-          {filtered.length > limit && (
-            <button
-              className="link more"
-              onClick={() => setLimit((v) => v + 60)}
-            >
+          {filtered().length > limit() && (
+            <button class="link more" onClick={() => setLimit((v) => v + 60)}>
               Show older weigh-ins
             </button>
           )}
         </>
       )}
-      {view !== "photos" && view !== "memories" && view !== "health" && (
+      {view() !== "photos" && view() !== "memories" && view() !== "health" && (
         <footer>
-          {toast && !presenting && (
-            <div className="toast row" role="status">
+          {toast() && !presenting() && (
+            <div class="toast row" role="status">
               <CheckCircleIcon />
-              {toast.text}
-              {toast.undo && (
+              {toast()!.text}
+              {toast()!.undo && (
                 <button
-                  className="link"
-                  disabled={busy}
-                  onClick={() => notify({ type: "UNDO" })}
+                  class="link"
+                  disabled={busy()}
+                  onClick={() =>
+                    notify({
+                      type: "UNDO",
+                    })
+                  }
                 >
                   Undo
                 </button>
               )}
             </div>
           )}
-          {bin ? (
-            <button className="primary" onClick={() => switchBin(false)}>
+          {bin() ? (
+            <button class="primary" onClick={() => switchBin(false)}>
               Return to history
             </button>
           ) : (
-            <div className={isPet ? "pet-actions" : undefined}>
-              {isPet && (
+            <div class={isPet() ? "pet-actions" : undefined}>
+              {isPet() && (
                 <button
-                  disabled={busy}
+                  disabled={busy()}
                   onClick={() => {
                     setPreview(undefined);
                     startExercise(true);
@@ -1208,9 +1411,13 @@ function Tracker({
                 </button>
               )}
               <button
-                className="primary"
-                disabled={busy}
-                onClick={() => show({ mode: "new" })}
+                class="primary"
+                disabled={busy()}
+                onClick={() =>
+                  show({
+                    mode: "new",
+                  })
+                }
               >
                 <PlusIcon weight="bold" /> Log weight
               </button>
@@ -1218,30 +1425,30 @@ function Tracker({
           )}
         </footer>
       )}
-      {presenting && (visible.length > 0 || groups.size > 0) && (
-        <Suspense fallback={<div role="status">Opening presentation…</div>}>
+      {presenting() && (visible().length > 0 || groups().size > 0) && (
+        <Loading fallback={<div role="status">Opening presentation…</div>}>
           <Presentation
-            events={events}
-            chartRange={typeof presenting === "object" ? presenting : undefined}
-            birthday={pet?.birthday}
-            isPet={isPet}
-            title={title}
-            images={images}
-            rows={visible}
-            profile={profile}
+            events={eventsData().events}
+            chartRange={presentationRange()}
+            birthday={pet()?.birthday}
+            isPet={isPet()}
+            title={title()}
+            images={images()}
+            rows={visible()}
+            profile={props.page.profile}
             add={addOn}
             edit={edit}
-            notice={toast?.text}
+            notice={toast()?.text}
             close={() => setPresenting(false)}
           />
-        </Suspense>
+        </Loading>
       )}
-      {editingPet && (
+      {editingPet() && (
         <PetEditor
-          {...editingPet}
-          id={profile}
-          busy={busy}
-          error={error}
+          {...editingPet()!}
+          id={props.page.profile}
+          busy={busy()}
+          error={error()}
           save={savePet}
           close={() => {
             setEditingPet(undefined);
@@ -1249,212 +1456,251 @@ function Tracker({
           }}
         />
       )}
-      {panel && (
-        <Sheet
-          key={panel.mode}
-          busy={busy}
-          close={() => show(null)}
-          title={
-            {
-              settings: "Settings",
-              export: "Export history",
-              addPet: "Add pet",
-              new: "Log weight",
-              edit: "Edit weigh-in",
-              delete: "Delete weigh-in?",
-            }[panel.mode]
-          }
-        >
-          {panel.mode === "export" ? (
-            <Suspense fallback={<p role="status">Opening export…</p>}>
-              <ExportProfile
-                profile={profile}
-                rows={panel.rows}
-                images={panel.images}
-                title={panel.title}
-                authFailed={authFailed}
-              />
-            </Suspense>
-          ) : panel.mode === "addPet" ? (
-            <AddPet busy={busy} error={error} create={createPet} />
-          ) : panel.mode === "settings" ? (
-            <>
-              {appearance}
-              <div className="options">
-                {isPet && (
-                  <button disabled={busy} onClick={openPet}>
-                    <PencilSimpleIcon />
-                    Edit pet profile
-                  </button>
-                )}
-                {archived.map(([id, p]) => (
+      <Show keyed when={panel()}>
+        {(activePanel) => (
+          <Sheet
+            busy={busy()}
+            close={() => show(null)}
+            title={
+              {
+                settings: "Settings",
+                export: "Export history",
+                addPet: "Add pet",
+                new: "Log weight",
+                edit: "Edit weigh-in",
+                delete: "Delete weigh-in?",
+              }[activePanel.mode]
+            }
+          >
+            {activePanel.mode === "export" ? (
+              <Loading fallback={<p role="status">Opening export…</p>}>
+                <ExportProfile
+                  profile={props.page.profile}
+                  rows={activePanel.rows}
+                  images={activePanel.images}
+                  title={activePanel.title}
+                  authFailed={authFailed}
+                />
+              </Loading>
+            ) : activePanel.mode === "addPet" ? (
+              <AddPet busy={busy()} error={error()} create={createPet} />
+            ) : activePanel.mode === "settings" ? (
+              <>
+                {props.appearance}
+                <div class="options">
+                  {isPet() && (
+                    <button disabled={busy()} onClick={openPet}>
+                      <PencilSimpleIcon />
+                      Edit pet profile
+                    </button>
+                  )}
+                  {archived().map(([id, p]) => (
+                    <button
+                      disabled={busy()}
+                      onClick={() =>
+                        savePet({
+                          id,
+                          action: "restorePet",
+                          requestId: crypto.randomUUID(),
+                          version: p.version,
+                        })
+                      }
+                    >
+                      <ClockCounterClockwiseIcon /> Restore {p.name}
+                    </button>
+                  ))}
                   <button
-                    key={id}
-                    disabled={busy}
+                    disabled={busy()}
                     onClick={() =>
-                      savePet({
-                        id,
-                        action: "restorePet",
-                        requestId: crypto.randomUUID(),
-                        version: p.version,
+                      show({
+                        mode: "addPet",
                       })
                     }
                   >
-                    <ClockCounterClockwiseIcon /> Restore {p.name}
+                    <PawPrintIcon /> Add pet
                   </button>
-                ))}
-                <button
-                  disabled={busy}
-                  onClick={() => show({ mode: "addPet" })}
-                >
-                  <PawPrintIcon /> Add pet
-                </button>
-                <button
-                  disabled={busy}
-                  onClick={() =>
-                    show({ mode: "export", rows: visible, images, title })
-                  }
-                >
-                  <DownloadSimpleIcon /> Export history
-                </button>
-                <button onClick={() => switchBin(true)}>
-                  <TrashIcon /> Deleted weigh-ins{" "}
-                  <span>{rows.length - visible.length}</span>
-                </button>
-                <button
-                  onClick={() => {
-                    show(null);
-                    reload();
-                  }}
-                >
-                  <ArrowClockwiseIcon /> Refresh history
-                </button>
-                {onInstall && (
                   <button
-                    disabled={busy}
+                    disabled={busy()}
+                    onClick={() =>
+                      show({
+                        mode: "export",
+                        rows: visible(),
+                        images: images(),
+                        title: title(),
+                      })
+                    }
+                  >
+                    <DownloadSimpleIcon /> Export history
+                  </button>
+                  <button onClick={() => switchBin(true)}>
+                    <TrashIcon /> Deleted weigh-ins{" "}
+                    <span>{rows().length - visible().length}</span>
+                  </button>
+                  <button
                     onClick={() => {
                       show(null);
-                      onInstall();
+                      reload();
                     }}
                   >
-                    <PlusSquareIcon /> Add to Home Screen
+                    <ArrowClockwiseIcon /> Refresh history
                   </button>
-                )}
-                <button disabled={busy} onClick={signOut}>
-                  <SignOutIcon /> Sign out
-                </button>
-              </div>
-              <small>
-                Signed in as {nameOf(viewer)}. All three members can manage
-                every profile. Weights are in pounds. Times are local to this
-                device.
-              </small>
-              {error && <p role="alert">{error}</p>}
-            </>
-          ) : panel.mode === "delete" ? (
-            <>
-              <p>
-                {title} · {weightText(Number(panel.row.weight))} lb ·{" "}
-                {formatDay(dateOf(panel.row))} at{" "}
-                {formatTime(dateOf(panel.row))}
-              </p>
-              <p>
-                You can restore this entry from Settings under Deleted
-                weigh-ins.
-              </p>
-              {error && <p role="alert">{error}</p>}
-              <div className="actions">
-                <button disabled={busy} onClick={() => show(null)}>
-                  Cancel
-                </button>
-                <button
-                  className="danger"
-                  disabled={busy}
-                  onClick={() => act("delete", panel.row)}
-                >
-                  {busy ? "Deleting…" : "Delete"}
-                </button>
-              </div>
-            </>
-          ) : (
-            <Editor
-              page={{ ...page, ...roster }}
-              initialDay={panel.mode === "new" ? panel.day : undefined}
-              row={panel.mode === "edit" ? panel.row : undefined}
-              commit={commit}
-              busy={busy}
-              error={error}
-            />
-          )}
-        </Sheet>
-      )}
+                  {props.onInstall && (
+                    <button
+                      disabled={busy()}
+                      onClick={() => {
+                        show(null);
+                        props.onInstall?.();
+                      }}
+                    >
+                      <PlusSquareIcon /> Add to Home Screen
+                    </button>
+                  )}
+                  <button disabled={busy()} onClick={signOut}>
+                    <SignOutIcon /> Sign out
+                  </button>
+                </div>
+                <small>
+                  Signed in as {nameOf(props.page.viewer)}. All three members
+                  can manage every profile. Weights are in pounds. Times are
+                  local to this device.
+                </small>
+                {error() && <p role="alert">{error()}</p>}
+              </>
+            ) : activePanel.mode === "delete" ? (
+              <>
+                <p>
+                  {title()} · {weightText(Number(activePanel.row.weight))} lb ·{" "}
+                  {formatDay(dateOf(activePanel.row))} at{" "}
+                  {formatTime(dateOf(activePanel.row))}
+                </p>
+                <p>
+                  You can restore this entry from Settings under Deleted
+                  weigh-ins.
+                </p>
+                {error() && <p role="alert">{error()}</p>}
+                <div class="actions">
+                  <button disabled={busy()} onClick={() => show(null)}>
+                    Cancel
+                  </button>
+                  <button
+                    class="danger"
+                    disabled={busy()}
+                    onClick={() => act("delete", activePanel.row)}
+                  >
+                    {busy() ? "Deleting…" : "Delete"}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <Editor
+                page={{
+                  ...props.page,
+                  ...roster(),
+                }}
+                initialDay={
+                  activePanel.mode === "new" ? activePanel.day : undefined
+                }
+                row={activePanel.mode === "edit" ? activePanel.row : undefined}
+                commit={commit}
+                busy={busy()}
+                error={error()}
+              />
+            )}
+          </Sheet>
+        )}
+      </Show>
     </main>
   );
 }
-
 export function App() {
   const appearance = useAppearance();
   const install = useInstallGuide();
-  const [targets, setTargets] = useState<Record<string, Target | undefined>>(
-    {},
+  const [targets, setTargets] = createSignal<
+    Record<string, Target | undefined>
+  >({});
+  const [session, send] = createMachineActor(
+    sessionMachine.provide({
+      actions: {
+        reset: () => setTargets({}),
+      },
+    }),
   );
-  const [session, send] = useMachine(
-    sessionMachine.provide({ actions: { reset: () => setTargets({}) } }),
-  );
-  const { page: data, logoutFailed } = session.context;
-  const state = session.value;
+
+  const state = createMemo(() => session().value);
   function open() {
-    send({ type: "OPEN" });
+    send({
+      type: "OPEN",
+    });
   }
-  if (state === "login" || state === "ready" || state === "signingOut")
-    return (
-      <>
-        {state === "login" ? (
-          <SignIn done={open} banner={install.banner} />
-        ) : (
-          <Tracker
-            key={data!.profile}
-            page={data!}
-            switchTo={(page) => send({ type: "SWITCH", page })}
-            target={targets[data!.profile]}
-            setTarget={(value) =>
-              setTargets((previous) => ({
-                ...previous,
-                [data!.profile]: value,
-              }))
-            }
-            exit={() => send({ type: "EXPIRED" })}
-            logout={() => send({ type: "LOGOUT" })}
-            signingOut={state === "signingOut"}
-            logoutFailed={logoutFailed}
-            banner={install.banner}
-            onInstall={install.show}
-            appearance={<ThemePicker {...appearance} />}
-          />
-        )}
-        {install.open && (
-          <Sheet title="Install Scooby" close={install.close} busy={false}>
-            <InstallSteps done={install.dismiss} />
-          </Sheet>
-        )}
-      </>
-    );
   return (
-    <main className="login">
-      <Avatar />
-      <h1>Scooby</h1>
-      {state === "loading" ? (
-        <p role="status">Opening your tracker…</p>
-      ) : (
+    <>
+      {state() === "login" ||
+      state() === "ready" ||
+      state() === "signingOut" ? (
         <>
-          <p role="alert">
-            Can’t load your tracker right now. Check your connection.
-          </p>
-          <button className="primary" onClick={open}>
-            Try again
-          </button>
+          {state() === "login" ? (
+            <SignIn done={open} banner={install.banner} />
+          ) : (
+            <Show keyed when={session().context.page}>
+              {(page) => (
+                <Tracker
+                  page={page}
+                  switchTo={(page) =>
+                    send({
+                      type: "SWITCH",
+                      page,
+                    })
+                  }
+                  target={targets()[page.profile]}
+                  setTarget={(value) =>
+                    setTargets((previous) => ({
+                      ...previous,
+                      [page.profile]: value,
+                    }))
+                  }
+                  exit={() =>
+                    send({
+                      type: "EXPIRED",
+                    })
+                  }
+                  logout={() =>
+                    send({
+                      type: "LOGOUT",
+                    })
+                  }
+                  signingOut={state() === "signingOut"}
+                  logoutFailed={session().context.logoutFailed}
+                  banner={install.banner}
+                  onInstall={install.show}
+                  appearance={<ThemePicker {...appearance} />}
+                />
+              )}
+            </Show>
+          )}
+          {install.open && (
+            <Sheet title="Install Scooby" close={install.close} busy={false}>
+              <InstallSteps done={install.dismiss} />
+            </Sheet>
+          )}
         </>
+      ) : (
+        <main class="login">
+          <Avatar />
+          <h1>Scooby</h1>
+          {state() === "loading" ? (
+            <p role="status">Opening your tracker…</p>
+          ) : (
+            <>
+              <p role="alert">
+                Can’t load your tracker right now. Check your connection.
+              </p>
+              <button class="primary" onClick={open}>
+                Try again
+              </button>
+            </>
+          )}
+        </main>
       )}
-    </main>
+    </>
   );
 }

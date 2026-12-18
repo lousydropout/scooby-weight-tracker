@@ -1,13 +1,16 @@
-import { useMachine } from "@xstate/react";
+import { createSignal, createMemo } from "solid-js";
+import { cell, createMachineActor, bindRef } from "./reactive";
 import { photoMachine } from "./flows/photos";
-import { useState, useRef } from "react";
 import { Sheet } from "./Sheet";
 import { jpegUrl, captureLabel, type PhotoMeta } from "./gallery";
 import { prepare } from "./prepare";
 import { thumbnailCache } from "./thumbnails";
 import * as api from "./api";
-
-type Candidate = { image: PhotoMeta; url: string; pixels: Uint8ClampedArray };
+type Candidate = {
+  image: PhotoMeta;
+  url: string;
+  pixels: Uint8ClampedArray;
+};
 type Review = {
   requestId: string;
   file: File;
@@ -18,7 +21,6 @@ type Review = {
   checked: boolean;
   failure?: string;
 };
-
 async function pixels(url: string) {
   const image = new Image();
   image.src = url;
@@ -54,59 +56,65 @@ export function rankMatches(
     })
     .sort((a, b) => a.score - b.score);
 }
-
-export default function RestoreOriginals({
-  profile,
-  images,
-  close,
-  sync,
-  authFailed,
-}: {
+export default function RestoreOriginals(props: {
   profile: string;
   images: PhotoMeta[];
   close: () => void;
   sync: () => Promise<void>;
   authFailed: (e: unknown) => boolean;
 }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [reviews, set] = useState<Review[]>([]);
-  const [comparison, report] = useState("");
-  const [message, tell] = useState("");
-  const [state, send] = useMachine(photoMachine);
-  const saving = state.matches("writing") || state.matches("refreshing");
-  const status = state.matches("writing")
-    ? "Restoring · " +
-      (state.context.index + 1) +
-      " of " +
-      state.context.batch!.jobs.length
-    : state.matches("refreshing")
-      ? "Refreshing photos…"
-      : state.matches("preparing")
-        ? comparison
-        : "";
-  const [count, restored] = useState(0);
-  const eligible = images.filter((p) => !p.deleted && !p.original);
+  const input = cell<HTMLInputElement>(null);
+  const [reviews, set] = createSignal<Review[]>([]);
+  const [comparison, report] = createSignal("");
+  const [message, tell] = createSignal("");
+  const [state, send] = createMachineActor(photoMachine);
+  const saving = createMemo(
+    () => state().matches("writing") || state().matches("refreshing"),
+  );
+  const status = createMemo(() =>
+    state().matches("writing")
+      ? "Restoring · " +
+        (state().context.index + 1) +
+        " of " +
+        state().context.batch!.jobs.length
+      : state().matches("refreshing")
+        ? "Refreshing photos…"
+        : state().matches("preparing")
+          ? comparison()
+          : "",
+  );
+  const [count, restored] = createSignal(0);
+  const eligible = createMemo(() =>
+    props.images.filter((p) => !p.deleted && !p.original),
+  );
   async function compare(files: File[], signal: AbortSignal) {
     if (!files.length) return;
     report("Checking gallery…");
     tell("");
     const album: Candidate[] = [];
-    const load = thumbnailCache(profile);
+    const load = thumbnailCache(props.profile);
     let skipped = 0;
-    for (let i = 0; i < eligible.length; i += 5) {
+    for (let i = 0; i < eligible().length; i += 5) {
       if (signal.aborted) return;
-      report("Checking gallery · " + (i + 1) + " of " + eligible.length);
+      report("Checking gallery · " + (i + 1) + " of " + eligible().length);
       await Promise.all(
-        eligible.slice(i, i + 5).map(async (image) => {
-          try {
-            const url = await new Promise<string | null>((done) =>
-              load(image, done),
-            );
-            if (url) album.push({ image, url, pixels: await pixels(url) });
-          } catch {
-            /* Other matches can still be reviewed. */
-          }
-        }),
+        eligible()
+          .slice(i, i + 5)
+          .map(async (image) => {
+            try {
+              const url = await new Promise<string | null>((done) =>
+                load(image, done),
+              );
+              if (url)
+                album.push({
+                  image,
+                  url,
+                  pixels: await pixels(url),
+                });
+            } catch {
+              /* Other matches can still be reviewed. */
+            }
+          }),
       );
     }
     if (signal.aborted) return;
@@ -142,31 +150,46 @@ export default function RestoreOriginals({
     tell(
       [
         skipped ? skipped + " unreadable files." : "",
-        album.length < eligible.length ? "Some previews were unavailable." : "",
+        album.length < eligible().length
+          ? "Some previews were unavailable."
+          : "",
         !batch.length ? "Choose another file." : "",
       ]
         .join(" ")
         .trim(),
     );
   }
-  const chosen = reviews.filter((r) => r.checked);
-  const targets = chosen.map((r) => r.choices[r.index].image.id);
-  const duplicate = new Set(targets).size !== targets.length;
+  const chosen = createMemo(() => reviews().filter((r) => r.checked));
+  const targets = createMemo(() =>
+    chosen().map((r) => r.choices[r.index].image.id),
+  );
+  const duplicate = createMemo(
+    () => new Set(targets()).size !== targets().length,
+  );
   function patch(r: Review, fields: Partial<Review>) {
-    set((list) => list.map((v) => (v === r ? { ...r, ...fields } : v)));
+    set((list) =>
+      list.map((v) =>
+        v === r
+          ? {
+              ...r,
+              ...fields,
+            }
+          : v,
+      ),
+    );
   }
   function attach() {
     send({
       type: "SUBMIT",
       batch: {
-        authFailed,
-        sync,
-        jobs: chosen.map((r) => {
+        authFailed: props.authFailed,
+        sync: props.sync,
+        jobs: chosen().map((r) => {
           const { id, version } = r.choices[r.index].image;
           return {
             id,
             write: () =>
-              api.changePhoto(profile, {
+              api.changePhoto(props.profile, {
                 action: "attachOriginal",
                 file: r.file,
                 id,
@@ -174,7 +197,9 @@ export default function RestoreOriginals({
                 requestId: r.requestId,
               }),
             failed(error) {
-              patch(r, { failure: (error as Error).message });
+              patch(r, {
+                failure: (error as Error).message,
+              });
             },
           };
         }),
@@ -201,12 +226,12 @@ export default function RestoreOriginals({
   return (
     <Sheet
       title="Restore originals"
-      close={close}
-      busy={saving}
-      dirty={chosen.length > 0}
+      close={props.close}
+      busy={saving()}
+      dirty={chosen().length > 0}
     >
       <p>
-        Compare files on this device with {eligible.length} gallery photos
+        Compare files on this device with {eligible().length} gallery photos
         missing originals. Confirm each pair before uploading. Dates, favorites
         and captions stay unchanged.
       </p>
@@ -214,19 +239,19 @@ export default function RestoreOriginals({
         All three members can download original files, including any GPS
         location.
       </small>
-      {count > 0 && (
+      {count() > 0 && (
         <p role="status">
-          {count} {count === 1 ? "original" : "originals"} restored
+          {count()} {count() === 1 ? "original" : "originals"} restored
         </p>
       )}
-      {status && <p role="status">{status}</p>}
-      {state.context.error && <p role="alert">{state.context.error}</p>}
-      {message && <p>{message}</p>}
-      {!status && !reviews.length && eligible.length > 0 && (
+      {status() && <p role="status">{status()}</p>}
+      {state().context.error && <p role="alert">{state().context.error}</p>}
+      {message() && <p>{message()}</p>}
+      {!status() && !reviews().length && eligible().length > 0 && (
         <>
           <input
             hidden
-            ref={input}
+            ref={bindRef(input)}
             multiple
             type="file"
             accept="image/*"
@@ -240,16 +265,16 @@ export default function RestoreOriginals({
               e.target.value = "";
             }}
           />
-          <button className="primary" onClick={() => input.current?.click()}>
+          <button class="primary" onClick={() => input.current?.click()}>
             Choose originals
           </button>
         </>
       )}
-      {reviews.map((r, i) => {
+      {reviews().map((r, i) => {
         const candidate = r.choices[r.index];
         return (
-          <div className="restore-pair" key={i}>
-            <div className="restore-images">
+          <div class="restore-pair">
+            <div class="restore-images">
               <div>
                 <strong>Selected file</strong>
                 <img src={r.url} alt={r.file.name} />
@@ -275,7 +300,7 @@ export default function RestoreOriginals({
             </div>
             <select
               aria-label={"Match for " + r.file.name}
-              disabled={saving}
+              disabled={saving()}
               value={r.index}
               onChange={(e) =>
                 patch(r, {
@@ -288,23 +313,27 @@ export default function RestoreOriginals({
             >
               <option value={-1}>Choose a gallery photo</option>
               {r.choices.map(({ image }, idx) => (
-                <option key={image.id} value={idx}>
+                <option value={idx}>
                   {idx + 1} · {image.day}{" "}
                   {image.caption || image.captured.slice(11, 16)}
                 </option>
               ))}
             </select>
-            <div className="row spread">
+            <div class="row spread">
               <button
-                disabled={saving || !candidate}
-                className={r.checked ? "primary" : "link"}
-                aria-pressed={r.checked}
-                onClick={() => patch(r, { checked: !r.checked })}
+                disabled={saving() || !candidate}
+                class={r.checked ? "primary" : "link"}
+                aria-pressed={r.checked ? "true" : "false"}
+                onClick={() =>
+                  patch(r, {
+                    checked: !r.checked,
+                  })
+                }
               >
                 {r.checked ? "✓ Confirmed" : "Confirm match"}
               </button>
               <button
-                disabled={saving}
+                disabled={saving()}
                 onClick={() => set((list) => list.filter((x) => x !== r))}
               >
                 Skip
@@ -314,21 +343,21 @@ export default function RestoreOriginals({
           </div>
         );
       })}
-      {duplicate && (
+      {duplicate() && (
         <p role="alert">Choose a different gallery photo for each file.</p>
       )}
-      {reviews.length > 0 && !saving && (
+      {reviews().length > 0 && !saving() && (
         <button
-          className="primary"
-          disabled={duplicate || !chosen.length}
+          class="primary"
+          disabled={duplicate() || !chosen().length}
           onClick={attach}
         >
-          Restore {chosen.length}{" "}
-          {chosen.length === 1 ? "original" : "originals"}
+          Restore {chosen().length}{" "}
+          {chosen().length === 1 ? "original" : "originals"}
         </button>
       )}
-      {!reviews.length && !status && (
-        <button className="link" onClick={close}>
+      {!reviews().length && !status() && (
+        <button class="link" onClick={props.close}>
           Done
         </button>
       )}

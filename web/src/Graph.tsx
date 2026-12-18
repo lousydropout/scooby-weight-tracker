@@ -1,10 +1,17 @@
-import { FlagPennantIcon } from "@phosphor-icons/react";
+import {
+  untrack,
+  Show,
+  createMemo,
+  onSettled,
+  createSignal,
+  createEffect,
+} from "solid-js";
+import { cell, watch, bindRef } from "./reactive";
+import { FlagPennantIcon } from "./icons";
 import { Sheet } from "./Sheet";
 import { markers, type Moment } from "./memoryData";
 import { dayDate } from "./gallery";
 import { PhotoCarousel, type ProfilePhotos } from "./PhotoCarousel";
-import { useLayoutEffect, useEffect, useRef, useState, useMemo } from "react";
-import type { PointerEvent } from "react";
 import {
   CaretLeftIcon,
   CaretRightIcon,
@@ -14,7 +21,7 @@ import {
   PencilSimpleIcon,
   PlayIcon,
   ArrowUpRightIcon,
-} from "@phosphor-icons/react";
+} from "./icons";
 import { type Reading, dateOf, formatDay, formatTime } from "./data";
 import {
   days,
@@ -26,7 +33,6 @@ import {
   type WindowDays,
 } from "./dates";
 import "./graph.css";
-
 import {
   type Picture,
   chartWeight,
@@ -43,22 +49,7 @@ const intervals = [
   [12, "1Y"],
   [0, "All"],
 ] as const;
-export function Graph({
-  events = [],
-  rows,
-  photos,
-  months,
-  add,
-  initialPhoto,
-  initialWindow,
-  average,
-  initialReading,
-  choose,
-  edit,
-  present,
-  close,
-  title,
-}: {
+export function Graph(props: {
   events?: Moment[];
   rows: Reading[];
   photos: ProfilePhotos;
@@ -74,101 +65,142 @@ export function Graph({
   close: () => void;
   title: string;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
+  const events = createMemo(() => props.events ?? []);
+  const dialog = cell<HTMLDialogElement>(null);
+  onSettled(() => {
     const d = dialog.current!;
     d.showModal();
     return () => d.close();
-  }, []);
-  const points = useMemo(() => samples(rows), [rows]);
-  const first = points[0].day,
-    last = points[points.length - 1].day;
-  const initialDay = initialPhoto && parseDay(initialPhoto.day);
-  const bounds = {
-    start: Math.min(first, initialDay ?? first),
-    end: Math.max(last, initialDay ?? last),
-  };
-  const [w, setW] = useState(() => {
-    if (initialWindow) return initialWindow;
-    const view = preset(bounds, months);
-    return { ...view, start: Math.min(view.start, initialDay ?? view.start) };
   });
-  const [showEvents, displayEvents] = useState(false);
-  const pins = markers(events, points).filter(
-    (p) => p.x >= w.start && p.x < w.end + 1,
+  const points = createMemo(() => samples(props.rows));
+  const first = createMemo(() => points()[0].day),
+    last = createMemo(() => points()[points().length - 1].day);
+  const initialDay = createMemo(
+    () => props.initialPhoto && parseDay(props.initialPhoto.day),
   );
-  const [selected, select] = useState<string | undefined>(initialReading);
-  const [photo, setPhoto] = useState<Picture | undefined>(initialPhoto);
-  const [displayed, setDisplayed] = useState<Picture>();
+  const bounds = createMemo(() => ({
+    start: Math.min(first(), initialDay() ?? first()),
+    end: Math.max(last(), initialDay() ?? last()),
+  }));
+  const [w, setW] = createSignal(
+    untrack(() => {
+      if (props.initialWindow) return props.initialWindow;
+      const view = preset(bounds(), props.months);
+      return {
+        ...view,
+        start: Math.min(view.start, initialDay() ?? view.start),
+      };
+    }),
+  );
+  const [showEvents, displayEvents] = createSignal(false);
+  const pins = createMemo(() =>
+    markers(events(), points()).filter(
+      (p) => p.x >= w().start && p.x < w().end + 1,
+    ),
+  );
+  const [selected, select] = createSignal<string | undefined>(
+    untrack(() => props.initialReading),
+  );
+  const [photo, setPhoto] = createSignal<Picture | undefined>(
+    untrack(() => props.initialPhoto),
+  );
+  const [displayed, setDisplayed] = createSignal<Picture>();
   function browsePhoto(next?: Picture) {
     setPhoto(next);
-    select(next ? photoPoint(points, next, selected)?.row?.id : undefined);
+    select(next ? photoPoint(points(), next, selected())?.row?.id : undefined);
   }
   function inspect(id?: string) {
     setPhoto(undefined);
     select(id);
   }
   // A date correction can move the inspected reading beyond the visible range.
-  useEffect(() => {
-    const day = points.find((p) => p.row.id === selected)?.day;
-    setW((previous) => {
-      const bounded = viewport(bounds, previous.start, days(previous));
-      if (day === undefined || (day >= bounded.start && day <= bounded.end))
-        return bounded;
-      return viewport(
-        bounds,
-        day - Math.floor(days(bounded) / 2),
-        days(bounded),
-      );
-    });
-  }, [points, selected, bounds.start, bounds.end]);
-  const data = points.filter((p) => p.day >= w.start && p.day <= w.end);
+  createEffect(
+    watch(() => [points(), selected(), bounds().start, bounds().end]),
+    ([series, id, start, end]) => {
+      const day = series.find((p) => p.row.id === id)?.day;
+      setW((previous) => {
+        const bounded = viewport(
+          { start, end },
+          previous.start,
+          days(previous),
+        );
+        if (day === undefined || (day >= bounded.start && day <= bounded.end))
+          return bounded;
+        return viewport(
+          { start, end },
+          day - Math.floor(days(bounded) / 2),
+          days(bounded),
+        );
+      });
+    },
+  );
+  const data = createMemo(() =>
+    points().filter((p) => p.day >= w().start && p.day <= w().end),
+  );
   // An explicit tap takes priority. During playback follow the displayed
   // photo without changing the user's zoom window.
-  const following = photo ?? (!selected ? displayed : undefined);
-  const active = following
-    ? photoPoint(points, following, selected)
-    : (data.find((p) => p.row.id === selected) ?? data.at(-1));
-  const stops =
-    active && !active.row ? [...data, active].sort((a, b) => a.x - b.x) : data;
-  const cursor = active ? stops.indexOf(active) : -1;
-  const selectionText = active
-    ? (active.row
-        ? formatDay(dateOf(active.row)) + " " + formatTime(dateOf(active.row))
-        : "Estimate for " + formatDay(dayDate(dayInput(active.day)))) +
-      ", " +
-      chartWeight(active.y) +
-      " lb"
-    : "No weigh-in on this date";
-  function inspectKey(e: React.KeyboardEvent) {
-    if (!data.length) return;
-    const previous = cursor < 0 ? data.length - 1 : cursor - 1;
-    const next = cursor + 1;
+  const following = createMemo(
+    () => photo() ?? (!selected() ? displayed() : undefined),
+  );
+  const active = createMemo(() => {
+    const image = following();
+    return image
+      ? photoPoint(points(), image, selected())
+      : (data().find((p) => p.row.id === selected()) ?? data().at(-1));
+  });
+  const recorded = createMemo(() => {
+    const point = active();
+    return point?.row ? point : undefined;
+  });
+  const stops = createMemo(() => {
+    const point = active();
+    return point && !point.row
+      ? [...data(), point].sort((a, b) => a.x - b.x)
+      : data();
+  });
+  const cursor = createMemo(() => {
+    const point = active();
+    return point ? stops().indexOf(point) : -1;
+  });
+  const selectionText = createMemo(() => {
+    const point = active();
+    if (!point) return "No weigh-in on this date";
+    const label = point.row
+      ? formatDay(dateOf(point.row)) + " " + formatTime(dateOf(point.row))
+      : "Estimate for " + formatDay(dayDate(dayInput(point.day)));
+    return label + ", " + chartWeight(point.y) + " lb";
+  });
+  function inspectKey(e: KeyboardEvent) {
+    if (!data().length) return;
+    const previous = cursor() < 0 ? data().length - 1 : cursor() - 1;
+    const next = cursor() + 1;
     const positions: Record<string, number> = {
       ArrowLeft: previous,
       ArrowDown: previous,
       ArrowRight: next,
       ArrowUp: next,
-      Home: stops.indexOf(data[0]),
-      End: stops.indexOf(data[data.length - 1]),
+      Home: stops().indexOf(data()[0]),
+      End: stops().indexOf(data()[data().length - 1]),
     };
     if (!Object.hasOwn(positions, e.key)) return;
     e.preventDefault();
-    const row = stops[positions[e.key]]?.row;
+    const row = stops()[positions[e.key]]?.row;
     if (row) inspect(row.id);
   }
-  const x = (p: ChartPoint) => horizontal(p, w);
-  const width = days(w);
+  const x = (p: ChartPoint) => horizontal(p, w());
+  const width = createMemo(() => days(w()));
   function move(next: WindowDays) {
     setW(next);
     inspect();
   }
   function zoomBy(factor: number) {
-    const pivot = active ? x(active) / 100 : 0.5;
-    const next = zoom(bounds, w, factor, pivot);
+    const point = active(),
+      image = photo();
+    const pivot = point ? x(point) / 100 : 0.5;
+    const next = zoom(bounds(), w(), factor, pivot);
     if (
-      photo &&
-      (photo.day < dayInput(next.start) || photo.day > dayInput(next.end))
+      image &&
+      (image.day < dayInput(next.start) || image.day > dayInput(next.end))
     )
       setPhoto(undefined);
     setW(next);
@@ -176,38 +208,53 @@ export function Graph({
   function pan(sign: number) {
     move(
       viewport(
-        bounds,
-        w.start + sign * Math.max(1, Math.round(width / 2)),
-        width,
+        bounds(),
+        w().start + sign * Math.max(1, Math.round(width() / 2)),
+        width(),
       ),
     );
   }
-  const touches = useRef(new Map<number, number>());
-  const initial = useRef<{
+  const touches = cell(new Map<number, number>());
+  const initial = cell<{
     view: WindowDays;
     center: number;
     spread: number;
     moved: boolean;
   } | null>(null);
-  function coord(e: PointerEvent<HTMLDivElement>) {
+  function coord(
+    e: PointerEvent & {
+      currentTarget: HTMLDivElement;
+    },
+  ) {
     const rect = e.currentTarget.getBoundingClientRect();
     return (e.clientX - rect.left) / rect.width;
   }
   function metrics() {
     const [a, b = a] = touches.current.values();
-    return { center: (a + b) / 2, spread: Math.abs(b - a) };
+    return {
+      center: (a + b) / 2,
+      spread: Math.abs(b - a),
+    };
   }
-  function start(e: PointerEvent<HTMLDivElement>) {
+  function start(
+    e: PointerEvent & {
+      currentTarget: HTMLDivElement;
+    },
+  ) {
     if (e.button !== 0 || touches.current.size >= 2) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     touches.current.set(e.pointerId, coord(e));
     initial.current = {
-      view: w,
+      view: w(),
       ...metrics(),
       moved: touches.current.size === 2,
     };
   }
-  function drag(e: PointerEvent<HTMLDivElement>) {
+  function drag(
+    e: PointerEvent & {
+      currentTarget: HTMLDivElement;
+    },
+  ) {
     const anchor = initial.current;
     if (!anchor || !touches.current.has(e.pointerId)) return;
     touches.current.set(e.pointerId, coord(e));
@@ -219,86 +266,95 @@ export function Graph({
       ? Math.max(
           1,
           Math.min(
-            days(bounds),
+            days(bounds()),
             Math.round((span * anchor.spread) / Math.max(spread, 0.01)),
           ),
         )
       : span;
     move(
       viewport(
-        bounds,
+        bounds(),
         anchor.view.start + span * anchor.center - center * count,
         count,
       ),
     );
   }
-  function finish(e: PointerEvent<HTMLDivElement>) {
+  function finish(
+    e: PointerEvent & {
+      currentTarget: HTMLDivElement;
+    },
+  ) {
     if (!touches.current.delete(e.pointerId)) return;
     if (
       e.type === "pointerup" &&
       initial.current &&
       !initial.current.moved &&
-      data.length
+      data().length
     ) {
       const pos = coord(e) * 100;
       inspect(
-        data.reduce((best, p) =>
+        data().reduce((best, p) =>
           Math.abs(x(p) - pos) < Math.abs(x(best) - pos) ? p : best,
         ).row.id,
       );
     }
     initial.current = touches.current.size
-      ? { view: w, ...metrics(), moved: true }
+      ? {
+          view: w(),
+          ...metrics(),
+          moved: true,
+        }
       : null;
   }
   return (
     <dialog
-      ref={dialog}
-      className="graph-view"
-      aria-label={title + " weight chart"}
+      ref={bindRef(dialog)}
+      class="graph-view"
+      aria-label={props.title + " weight chart"}
       onCancel={(e) => {
         e.preventDefault();
-        close();
+        props.close();
       }}
     >
-      <div className="graph-body">
-        <div className="row spread">
-          <h2>{title} · Weight</h2>
-          {!!pins.length && (
+      <div class="graph-body">
+        <div class="row spread">
+          <h2>{props.title} · Weight</h2>
+          {!!pins().length && (
             <button
               aria-label="Chart milestones"
-              className="chart-events"
+              class="chart-events"
               onClick={() => displayEvents(true)}
             >
               <FlagPennantIcon weight="fill" />
             </button>
           )}
           <button
-            className="present-button"
-            onClick={() => present(w)}
+            class="present-button"
+            onClick={() => props.present(w())}
             aria-haspopup="dialog"
           >
             <PlayIcon weight="fill" />
             Present
           </button>
           <button
-            className="close"
-            onClick={close}
+            class="close"
+            onClick={props.close}
             aria-label="Close full screen"
           >
             <XIcon />
           </button>
         </div>
-        <div className="graph-presets">
+        <div class="graph-presets">
           {intervals.map(([m, text]) => {
-            const range = preset(bounds, m);
+            const range = preset(bounds(), m);
             return (
               <button
-                key={m}
                 aria-pressed={
-                  range.start === w.start &&
-                  range.end === w.end &&
-                  (m === 0 || range.start > bounds.start)
+                  range.start === w().start &&
+                  range.end === w().end &&
+                  (m === 0 || range.start > bounds().start)
+                    ? "true"
+                    : "false"
                 }
                 onClick={() => move(range)}
               >
@@ -307,69 +363,79 @@ export function Graph({
             );
           })}
         </div>
-        {active?.row ? (
-          <div className="graph-inspect row">
-            <button
-              className="graph-reading"
-              onClick={() => {
-                close();
-                choose(active.row);
-              }}
+        <Show
+          when={recorded()}
+          fallback={
+            <Show
+              when={following()}
+              fallback={<p>No readings in this range</p>}
             >
-              <b>{chartWeight(active.y)} lb</b>
-              <span>
-                <span className="reading-date-label">Weigh-in</span>
-                {formatDay(dateOf(active.row))} ·{" "}
-                {formatTime(dateOf(active.row))}
-              </span>
-              <ArrowUpRightIcon aria-label="Show in history" />
-            </button>
-            <button
-              className="edit-point"
-              onClick={() => {
-                inspect(active.row.id);
-                edit(active.row);
-              }}
-              aria-haspopup="dialog"
-            >
-              <PencilSimpleIcon />
-              Edit
-            </button>
-          </div>
-        ) : following ? (
-          <div className="graph-inspect row">
-            <div className="graph-reading photo-weight" role="status">
-              {active && <b>≈{chartWeight(active.y)} lb</b>}
-              <span>
-                <span className="reading-date-label">
-                  {active ? "Estimated" : "No weigh-in"}
+              {(image) => (
+                <div class="graph-inspect row">
+                  <div class="graph-reading photo-weight" role="status">
+                    {active() && <b>≈{chartWeight(active()!.y)} lb</b>}
+                    <span>
+                      <span class="reading-date-label">
+                        {active() ? "Estimated" : "No weigh-in"}
+                      </span>
+                      {formatDay(dayDate(image().day))}
+                    </span>
+                  </div>
+                  <button
+                    class="edit-point"
+                    aria-haspopup="dialog"
+                    onClick={() => {
+                      setPhoto(image());
+                      props.add(image().day);
+                    }}
+                  >
+                    Add weigh-in
+                  </button>
+                </div>
+              )}
+            </Show>
+          }
+        >
+          {(point) => (
+            <div class="graph-inspect row">
+              <button
+                class="graph-reading"
+                onClick={() => {
+                  props.close();
+                  props.choose(point().row);
+                }}
+              >
+                <b>{chartWeight(point().y)} lb</b>
+                <span>
+                  <span class="reading-date-label">Weigh-in</span>
+                  {formatDay(dateOf(point().row))} ·{" "}
+                  {formatTime(dateOf(point().row))}
                 </span>
-                {formatDay(dayDate(following.day))}
-              </span>
+                <ArrowUpRightIcon aria-label="Show in history" />
+              </button>
+              <button
+                class="edit-point"
+                onClick={() => {
+                  inspect(point().row.id);
+                  props.edit(point().row);
+                }}
+                aria-haspopup="dialog"
+              >
+                <PencilSimpleIcon />
+                Edit
+              </button>
             </div>
-            <button
-              className="edit-point"
-              aria-haspopup="dialog"
-              onClick={() => {
-                setPhoto(following);
-                add(following.day);
-              }}
-            >
-              Add weigh-in
-            </button>
-          </div>
-        ) : (
-          <p>No readings in this range</p>
-        )}
+          )}
+        </Show>
         <div
-          className="graph-area"
-          tabIndex={data.length ? 0 : undefined}
-          role={data.length ? "slider" : undefined}
-          aria-label={data.length ? "Inspect weigh-ins" : undefined}
-          aria-valuemin={data.length ? (cursor < 0 ? 0 : 1) : undefined}
-          aria-valuemax={data.length ? stops.length : undefined}
-          aria-valuenow={data.length ? cursor + 1 : undefined}
-          aria-valuetext={data.length ? selectionText : undefined}
+          class="graph-area"
+          tabindex={data().length ? 0 : undefined}
+          role={data().length ? "slider" : undefined}
+          aria-label={data().length ? "Inspect weigh-ins" : undefined}
+          aria-valuemin={data().length ? (cursor() < 0 ? 0 : 1) : undefined}
+          aria-valuemax={data().length ? stops().length : undefined}
+          aria-valuenow={data().length ? cursor() + 1 : undefined}
+          aria-valuetext={data().length ? selectionText() : undefined}
           onKeyDown={inspectKey}
           onPointerDown={start}
           onPointerMove={drag}
@@ -378,64 +444,69 @@ export function Graph({
           onLostPointerCapture={finish}
         >
           <Trace
-            events={events}
-            points={points}
-            data={data}
-            w={w}
-            active={active}
+            events={events()}
+            points={points()}
+            data={data()}
+            w={w()}
+            active={active()}
             baseline={
-              initialWindow && data.length
-                ? pointOnDay(points, w.start)
+              props.initialWindow && data().length
+                ? pointOnDay(points(), w().start)
                 : undefined
             }
-            average={average?.filter((p) => p.x >= w.start && p.x < w.end + 1)}
+            average={props.average?.filter(
+              (p) => p.x >= w().start && p.x < w().end + 1,
+            )}
           />
         </div>
-        <div className="graph-controls">
+        <div class="graph-controls">
           <button
             aria-label="Earlier dates"
-            disabled={w.start === bounds.start}
+            disabled={w().start === bounds().start}
             onClick={() => pan(-1)}
           >
             <CaretLeftIcon />
           </button>
           <button
             aria-label="Zoom out"
-            disabled={width === days(bounds)}
+            disabled={width() === days(bounds())}
             onClick={() => zoomBy(2)}
           >
             <MinusIcon />
           </button>
           <span aria-live="polite">
-            {width} {width === 1 ? "day" : "days"}
+            {width()} {width() === 1 ? "day" : "days"}
           </span>
           <button
             aria-label="Zoom in"
-            disabled={width === 1}
+            disabled={width() === 1}
             onClick={() => zoomBy(0.5)}
           >
             <PlusIcon />
           </button>
           <button
             aria-label="Later dates"
-            disabled={w.end === bounds.end}
+            disabled={w().end === bounds().end}
             onClick={() => pan(1)}
           >
             <CaretRightIcon />
           </button>
         </div>
-        <div className="graph-dates">
+        <div class="graph-dates">
           <label>
             From
             <input
               type="date"
-              min={dayInput(bounds.start)}
-              max={dayInput(w.end)}
-              value={dayInput(w.start)}
-              onChange={(e) => {
+              min={dayInput(bounds().start)}
+              max={dayInput(w().end)}
+              value={dayInput(w().start)}
+              onInput={(e) => {
                 const start = parseDay(e.target.value);
-                if (start >= bounds.start && start <= w.end)
-                  move({ ...w, start });
+                if (start >= bounds().start && start <= w().end)
+                  move({
+                    ...w(),
+                    start,
+                  });
               }}
             />
           </label>
@@ -443,44 +514,59 @@ export function Graph({
             Through
             <input
               type="date"
-              min={dayInput(w.start)}
-              max={dayInput(bounds.end)}
-              value={dayInput(w.end)}
-              onChange={(e) => {
+              min={dayInput(w().start)}
+              max={dayInput(bounds().end)}
+              value={dayInput(w().end)}
+              onInput={(e) => {
                 const end = parseDay(e.target.value);
-                if (end >= w.start && end <= bounds.end) move({ ...w, end });
+                if (end >= w().start && end <= bounds().end)
+                  move({
+                    ...w(),
+                    end,
+                  });
               }}
             />
           </label>
         </div>
         <PhotoCarousel
-          rows={rows}
-          photos={photos}
-          range={w}
+          rows={props.rows}
+          photos={props.photos}
+          range={w()}
           selected={
-            photo ??
-            (selected && active ? { day: dayInput(active.day) } : undefined)
+            photo() ??
+            (selected() && active()
+              ? {
+                  day: dayInput(active()!.day),
+                }
+              : undefined)
           }
           onBrowse={browsePhoto}
           onDisplay={setDisplayed}
-          addPhoto={active?.row ? () => edit(active.row) : undefined}
+          addPhoto={
+            recorded()
+              ? () => {
+                  const point = recorded();
+                  if (point) props.edit(point.row);
+                }
+              : undefined
+          }
         />
         <small>
           Tap a point or use arrow keys to inspect readings. Pinch to zoom or
           drag to move.
         </small>
       </div>
-      {showEvents && (
+      {showEvents() && (
         <Sheet
           title="Chart milestones"
           close={() => displayEvents(false)}
           busy={false}
         >
-          {pins
+          {pins()
             .slice()
             .reverse()
             .map((p) => (
-              <p key={p.day} className="chart-event">
+              <p class="chart-event">
                 <small>{formatDay(dayDate(p.day))}</small>
                 <br />
                 {p.titles.join(" · ")}

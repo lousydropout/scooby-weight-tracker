@@ -1,5 +1,6 @@
-import { useLayoutEffect, useState } from "react";
-import { DevicesIcon, MoonIcon, SunIcon } from "@phosphor-icons/react";
+import { createSignal, createEffect, onSettled } from "solid-js";
+import { watch } from "./reactive";
+import { DevicesIcon, MoonIcon, SunIcon } from "./icons";
 import {
   appearanceKey,
   appearanceOptions,
@@ -11,40 +12,40 @@ import {
 
 // Keep the preference above authentication and profile changes.
 export function useAppearance() {
-  const [choice, setChoice] = useState(() =>
+  const [choice, setChoice] = createSignal(
     readAppearance(() => localStorage.getItem(appearanceKey)),
   );
-
-  useLayoutEffect(() => {
-    const query = window.matchMedia?.("(prefers-color-scheme: dark)");
-    function apply() {
-      const root = document.documentElement;
-      root.dataset.theme = resolveAppearance(
-        choice,
-        query?.matches ? "dark" : "light",
-      );
-      const meta = document.querySelector<HTMLMetaElement>(
-        'meta[name="theme-color"]',
-      );
-      if (meta)
-        meta.content = getComputedStyle(root).getPropertyValue("--bg").trim();
-    }
-    apply();
-    if (choice === "System") {
-      query?.addEventListener?.("change", apply);
-      return () => query?.removeEventListener?.("change", apply);
-    }
-  }, [choice]);
-
-  useLayoutEffect(() => {
+  createEffect(
+    watch(() => [choice()]),
+    ([value]) => {
+      const query = window.matchMedia?.("(prefers-color-scheme: dark)");
+      function apply() {
+        const root = document.documentElement;
+        root.dataset.theme = resolveAppearance(
+          value,
+          query?.matches ? "dark" : "light",
+        );
+        const meta = document.querySelector<HTMLMetaElement>(
+          'meta[name="theme-color"]',
+        );
+        if (meta)
+          meta.content = getComputedStyle(root).getPropertyValue("--bg").trim();
+      }
+      apply();
+      if (value === "System") {
+        query?.addEventListener?.("change", apply);
+        return () => query?.removeEventListener?.("change", apply);
+      }
+    },
+  );
+  onSettled(() => {
     function sync(event: StorageEvent) {
       if (event.key === appearanceKey || event.key === null)
         setChoice(parseAppearance(event.newValue));
     }
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
-  }, []);
-
+  });
   function select(next: AppearanceChoice) {
     setChoice(next);
     try {
@@ -53,28 +54,33 @@ export function useAppearance() {
       // When browser storage is blocked, the choice still works in this tab.
     }
   }
-  return { choice, select };
+  return {
+    get choice() {
+      return choice();
+    },
+    select,
+  };
 }
-
-const icons = { System: DevicesIcon, Light: SunIcon, Dark: MoonIcon };
-export function ThemePicker({
-  choice,
-  select,
-}: ReturnType<typeof useAppearance>) {
+const icons = {
+  System: DevicesIcon,
+  Light: SunIcon,
+  Dark: MoonIcon,
+};
+export function ThemePicker(props: ReturnType<typeof useAppearance>) {
   return (
-    <fieldset className="appearance">
+    <fieldset class="appearance">
       <legend>Appearance</legend>
-      <div className="mode-switch">
+      <div class="mode-switch">
         {appearanceOptions.map((option) => {
           const Icon = icons[option];
           return (
-            <label key={option}>
+            <label>
               <input
                 type="radio"
                 name="appearance"
                 value={option}
-                checked={choice === option}
-                onChange={() => select(option)}
+                checked={props.choice === option}
+                onChange={() => props.select(option)}
               />
               <Icon aria-hidden="true" />
               {option}

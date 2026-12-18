@@ -1,6 +1,9 @@
+import solid from "@solidjs/vite-plugin";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  plugins: [solid({ dev: false })],
+  resolve: { conditions: ["browser"] },
   // Import the actual worker source into its isolated test environment.
   publicDir: false,
   test: {

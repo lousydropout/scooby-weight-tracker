@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "./render";
 import { it, expect, vi } from "vitest";
 import { PhotoCarousel } from "../src/PhotoCarousel";
 import { photoPoint, samples, chartWeight } from "../src/playback";
@@ -27,18 +27,29 @@ function landscape(reduced = false) {
 }
 it("does not fetch photos in portrait or for an empty range", () => {
   const get = vi.spyOn(api, "galleryPhoto");
-  const { unmount } = render(<PhotoCarousel photos={photos} rows={[]} />);
+  const { unmount } = render(PhotoCarousel, {
+    photos: photos,
+    rows: [],
+  });
   expect(get).not.toHaveBeenCalled();
   unmount();
   const getWide = landscape();
-  render(
-    <PhotoCarousel photos={photos} rows={[]} range={{ start: 1, end: 5 }} />,
-  );
+  render(PhotoCarousel, {
+    photos: photos,
+    rows: [],
+    range: {
+      start: 1,
+      end: 5,
+    },
+  });
   expect(getWide).not.toHaveBeenCalled();
 });
 it("places favorites first, respects reduced motion and wraps across all dates", async () => {
   const get = landscape(true);
-  const { rerender } = render(<PhotoCarousel photos={photos} rows={[]} />);
+  const { rerender } = render(PhotoCarousel, {
+    photos: photos,
+    rows: [],
+  });
   await screen.findByAltText("Beach");
   expect(button("Start photo rotation")).toBeVisible();
   click("Next photo");
@@ -49,13 +60,14 @@ it("places favorites first, respects reduced motion and wraps across all dates",
   await screen.findByAltText("Beach");
   expect(get.mock.calls.map((c) => c[1])).toEqual(["favorite", "new", "old"]);
   const day = parseDay("2025-01-01");
-  rerender(
-    <PhotoCarousel
-      photos={photos}
-      rows={[]}
-      range={{ start: day, end: day }}
-    />,
-  );
+  rerender({
+    photos: photos,
+    rows: [],
+    range: {
+      start: day,
+      end: day,
+    },
+  });
   await screen.findByAltText("Snow");
   expect(screen.queryByRole("button")).toBeNull();
 });
@@ -82,13 +94,14 @@ it("steps by assigned day in both directions even when upload and capture order 
     },
   ];
   const onBrowse = vi.fn();
-  render(
-    <PhotoCarousel
-      photos={{ profile: "pet-1", images }}
-      rows={[]}
-      onBrowse={onBrowse}
-    />,
-  );
+  render(PhotoCarousel, {
+    photos: {
+      profile: "pet-1",
+      images,
+    },
+    rows: [],
+    onBrowse: onBrowse,
+  });
   await screen.findByAltText("Latest");
   for (const [direction, photo] of [
     ["Previous", images[0]],
@@ -112,13 +125,14 @@ const finger = {
 async function swipePanel(images = photos.images) {
   landscape();
   const onBrowse = vi.fn();
-  render(
-    <PhotoCarousel
-      photos={{ ...photos, images }}
-      rows={[]}
-      onBrowse={onBrowse}
-    />,
-  );
+  render(PhotoCarousel, {
+    photos: {
+      ...photos,
+      images,
+    },
+    rows: [],
+    onBrowse: onBrowse,
+  });
   const img = await screen.findByAltText("Beach");
   const frame = img.parentElement!;
   frame.setPointerCapture = vi.fn();
@@ -186,7 +200,10 @@ it("rotates every eight seconds while visible and stops after pause or manual na
   landscape();
   vi.useFakeTimers();
   await act(async () => {
-    render(<PhotoCarousel photos={photos} rows={[]} />);
+    render(PhotoCarousel, {
+      photos: photos,
+      rows: [],
+    });
   });
   const panel = screen.getByRole("complementary");
   vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(
@@ -226,14 +243,21 @@ it("rotates every eight seconds while visible and stops after pause or manual na
 it("retries failed images and clears the old picture immediately on a profile change", async () => {
   const get = landscape();
   get.mockRejectedValueOnce(new Error("Offline"));
-  const view = render(<PhotoCarousel photos={photos} rows={[]} />);
+  const view = render(PhotoCarousel, {
+    photos: photos,
+    rows: [],
+  });
   await screen.findByText("Retry photo");
   click("Retry photo");
   await screen.findByAltText("Beach");
   get.mockReturnValueOnce(new Promise(() => {}));
-  view.rerender(
-    <PhotoCarousel photos={{ ...photos, profile: "other" }} rows={[]} />,
-  );
+  view.rerender({
+    photos: {
+      ...photos,
+      profile: "other",
+    },
+    rows: [],
+  });
   expect(screen.queryByRole("img")).toBeNull();
   await vi.waitFor(() =>
     expect(get).toHaveBeenLastCalledWith("other", "favorite"),
@@ -243,15 +267,23 @@ it("retries failed images and clears the old picture immediately on a profile ch
 it("includes old weigh-in attachments and ignores deleted readings", async () => {
   landscape();
   const get = vi.spyOn(api, "photo").mockResolvedValue("YWJj");
-  render(
-    <PhotoCarousel
-      photos={{ profile: "pet-1", images: [] }}
-      rows={[
-        { ...reading("old"), hasPhoto: true },
-        { ...reading("bin"), hasPhoto: true, deleted: true },
-      ]}
-    />,
-  );
+  render(PhotoCarousel, {
+    photos: {
+      profile: "pet-1",
+      images: [],
+    },
+    rows: [
+      {
+        ...reading("old"),
+        hasPhoto: true,
+      },
+      {
+        ...reading("bin"),
+        hasPhoto: true,
+        deleted: true,
+      },
+    ],
+  });
   await screen.findByAltText(/Photo from Mar/);
   expect(get).toHaveBeenCalledWith("pet-1", "old");
   expect(screen.queryByRole("button")).toBeNull();
@@ -281,29 +313,31 @@ it("uses the gallery day, retains a matching selection and otherwise picks the l
 it("keeps the selected photo while resuming rotation and clears the manual selection", async () => {
   landscape();
   const onBrowse = vi.fn();
-  const { rerender } = render(
-    <PhotoCarousel
-      selected={{ day: "2025-01-01" }}
-      photos={photos}
-      rows={[]}
-      onBrowse={onBrowse}
-    />,
-  );
+  const { rerender } = render(PhotoCarousel, {
+    selected: {
+      day: "2025-01-01",
+    },
+    photos: photos,
+    rows: [],
+    onBrowse: onBrowse,
+  });
   await screen.findByAltText("Snow");
   click("Previous photo");
   expect(onBrowse).toHaveBeenCalledWith(photos.images[1]);
-  rerender(
-    <PhotoCarousel
-      selected={photos.images[1]}
-      photos={photos}
-      rows={[]}
-      onBrowse={onBrowse}
-    />,
-  );
+  rerender({
+    selected: photos.images[1],
+    photos: photos,
+    rows: [],
+    onBrowse: onBrowse,
+  });
   await screen.findByAltText("Park");
   click("Start photo rotation");
   expect(onBrowse).toHaveBeenLastCalledWith();
-  rerender(<PhotoCarousel photos={photos} rows={[]} onBrowse={onBrowse} />);
+  rerender({
+    photos: photos,
+    rows: [],
+    onBrowse: onBrowse,
+  });
   expect(screen.getByAltText("Park")).toBeVisible();
   expect(button("Pause photo rotation")).toBeVisible();
 });
@@ -336,4 +370,15 @@ it("uses the last measurement before and first after a photo, with one decimal e
   expect(chartWeight(result.y)).toBe("36.1");
   expect(chartWeight(36)).toBe("36.0");
   expect(chartWeight(36.15)).toBe("36.2");
+});
+it("clears a displayed photo on a day without pictures and returns to the selected day without remounting", async () => {
+  landscape(true);
+  const rows: never[] = [];
+  const { rerender } = render(PhotoCarousel, { photos, rows });
+  await screen.findByAltText("Beach");
+  rerender({ photos, rows, selected: { day: "2025-01-15" } });
+  expect(screen.getByText(/No photo on Jan 15/)).toBeVisible();
+  expect(screen.queryByRole("img")).toBeNull();
+  rerender({ photos, rows, selected: { day: "2025-01-01" } });
+  expect(await screen.findByAltText("Snow")).toBeVisible();
 });

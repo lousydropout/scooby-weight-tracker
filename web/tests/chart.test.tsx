@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "./render";
 import { expect, it, vi } from "vitest";
 import { Graph } from "../src/Graph";
 import Presentation from "../src/Presentation";
@@ -28,7 +28,10 @@ function props() {
 }
 function chart() {
   const callbacks = props();
-  const view = render(<Graph {...callbacks} months={0} />);
+  const view = render(Graph, {
+    ...callbacks,
+    months: 0,
+  });
   const area = view.container.querySelector(".graph-area") as HTMLElement;
   area.setPointerCapture = vi.fn();
   vi.spyOn(area, "getBoundingClientRect").mockReturnValue(
@@ -37,7 +40,9 @@ function chart() {
   return { area, callbacks, ...view };
 }
 it("opens a full chart from the dashboard with the chosen date range", async () => {
-  render(<Trend {...props()} />);
+  render(Trend, {
+    ...props(),
+  });
   input("Trend range", "0");
   click("Open full screen graph");
   expect(dialog()).toHaveAccessibleName("Mochi weight chart");
@@ -106,13 +111,11 @@ it("re-centers a selected reading when its date is corrected", () => {
   const { callbacks, rerender } = chart();
   click("1M");
   click("Edit");
-  rerender(
-    <Graph
-      {...callbacks}
-      rows={[rows[0], rows[1], reading("last", "13.2", "2025-02-12")]}
-      months={0}
-    />,
-  );
+  rerender({
+    ...callbacks,
+    rows: [rows[0], rows[1], reading("last", "13.2", "2025-02-12")],
+    months: 0,
+  });
   expect(button(/13.2 lb/)).toBeVisible();
   expect(
     screen.getByLabelText<HTMLInputElement>("From").value <= "2025-02-12",
@@ -120,9 +123,12 @@ it("re-centers a selected reading when its date is corrected", () => {
 });
 function show(images: ReturnType<typeof image>[] = [], data = rows) {
   const callbacks = props();
-  render(
-    <Presentation {...callbacks} profile="pet-1" rows={data} images={images} />,
-  );
+  render(Presentation, {
+    ...callbacks,
+    profile: "pet-1",
+    rows: data,
+    images: images,
+  });
   click("All time");
   return callbacks;
 }
@@ -220,9 +226,14 @@ it("can browse beyond a tapped point, zoom, and edit the photo's matching readin
     ...image(r.id, r.at.slice(0, 10)),
     caption: r.id,
   }));
-  const { container } = render(
-    <Graph {...callbacks} photos={{ profile: "pet-1", images }} months={0} />,
-  );
+  const { container } = render(Graph, {
+    ...callbacks,
+    photos: {
+      profile: "pet-1",
+      images,
+    },
+    months: 0,
+  });
   const area = container.querySelector(".graph-area") as HTMLElement;
   area.setPointerCapture = vi.fn();
   vi.spyOn(area, "getBoundingClientRect").mockReturnValue(
@@ -252,14 +263,15 @@ it("marks a Nov 20 estimate with one decimal inside a zoom window ending before 
   const october = reading("oct", "36", "2026-10-14"),
     december = reading("dec", "36.2", "2026-12-03");
   const images = [image("oct", "2026-10-14"), image("nov", "2026-11-20")];
-  const { container } = render(
-    <Graph
-      {...callbacks}
-      rows={[october, december]}
-      months={0}
-      photos={{ profile: "pet-1", images }}
-    />,
-  );
+  const { container } = render(Graph, {
+    ...callbacks,
+    rows: [october, december],
+    months: 0,
+    photos: {
+      profile: "pet-1",
+      images,
+    },
+  });
   input("Through", "2026-11-21");
   const caption = () => screen.getByRole("complementary");
   await screen.findByRole("complementary");
@@ -298,7 +310,11 @@ it("keeps the interpolated value in sync when full-screen photo rotation resumes
     images: [image("mid", "2025-04-02"), image("first", "2025-01-01")],
   };
   await act(async () => {
-    render(<Graph {...props()} photos={photos} months={0} />);
+    render(Graph, {
+      ...props(),
+      photos: photos,
+      months: 0,
+    });
   });
   const panel = screen.getByRole("complementary");
   vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(
@@ -355,16 +371,14 @@ it("inspects real readings with the keyboard and clears unrelated photos", async
   }));
   vi.spyOn(api, "galleryPhoto").mockResolvedValue("YWJj");
   const cb = props();
-  render(
-    <Graph
-      {...cb}
-      photos={{
-        profile: "pet-1",
-        images: [image("first", "2025-01-01"), image("last", "2025-12-31")],
-      }}
-      months={0}
-    />,
-  );
+  render(Graph, {
+    ...cb,
+    photos: {
+      profile: "pet-1",
+      images: [image("first", "2025-01-01"), image("last", "2025-12-31")],
+    },
+    months: 0,
+  });
   const graph = screen.getByRole("slider", { name: "Inspect weigh-ins" });
   fireEvent.keyDown(graph, { key: "Home" });
   expect(graph).toHaveAttribute(
@@ -405,19 +419,19 @@ it.each(["chronological", "shuffle"])(
         { ...image("b", "2025-02-01"), caption: "B" },
       ],
     };
-    const view = render(<Presentation {...args} />);
+    const view = render(Presentation, {
+      ...args,
+    });
     click("All time");
     input("Photo order", mode);
     click("Next slide");
     const alt = (await screen.findByRole("img")).getAttribute("alt");
     click("Add weigh-in");
-    view.rerender(
-      <Presentation
-        {...args}
-        rows={[...rows, reading("added", "12.5", "2025-02-01")]}
-        notice="Weight saved"
-      />,
-    );
+    view.rerender({
+      ...args,
+      rows: [...rows, reading("added", "12.5", "2025-02-01")],
+      notice: "Weight saved",
+    });
     expect(screen.getByRole("img")).toHaveAttribute("alt", alt);
     expect(document.querySelector(".show-weight")).toHaveTextContent("12.5 lb");
     expect(button("Edit")).toBeVisible();

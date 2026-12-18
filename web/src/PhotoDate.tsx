@@ -1,15 +1,14 @@
-import { useState } from "react";
-import {
-  CalendarBlankIcon,
-  CaretLeftIcon,
-  CaretRightIcon,
-} from "@phosphor-icons/react";
+import { createEffect, createMemo, createSignal } from "solid-js";
+import { type RefObject } from "./reactive";
+import { CalendarBlankIcon, CaretLeftIcon, CaretRightIcon } from "./icons";
 import { dayInput, dayNumber, parseDay } from "./dates";
 import { formatDay } from "./data";
 import { dayDate, dayOf } from "./gallery";
 import { Sheet } from "./Sheet";
-
-export type WeighIns = { counts: Map<string, number>; dates: string[] };
+export type WeighIns = {
+  counts: Map<string, number>;
+  dates: string[];
+};
 const label = (day: string) => formatDay(dayDate(day));
 export function weighInLabel(count = 0) {
   return count
@@ -26,14 +25,16 @@ export function closestDates(dates: string[], day: string) {
   const options = (
     i < 0 ? dates.slice(-1) : dates.slice(Math.max(0, i - 1), i + 1)
   )
-    .map((date) => ({ date, delta: parseDay(date) - anchor }))
+    .map((date) => ({
+      date,
+      delta: parseDay(date) - anchor,
+    }))
     .sort((a, b) => Math.abs(a.delta) - Math.abs(b.delta));
   // For sparse histories show only the closest date, with the actual distance.
   return options.filter(({ delta }, index) => !index || Math.abs(delta) <= 7);
 }
-
 type Props = {
-  triggerRef?: React.Ref<HTMLButtonElement>;
+  triggerRef?: RefObject<HTMLButtonElement | null>;
   history: WeighIns;
   day: string;
   onChange: (value: string) => void;
@@ -42,102 +43,124 @@ type Props = {
   index?: number;
   captured?: string;
 };
-
-const months = Array.from({ length: 12 }, (_, i) =>
-  new Date(2000, i, 1).toLocaleDateString("en-US", { month: "long" }),
+const months = Array.from(
+  {
+    length: 12,
+  },
+  (_, i) =>
+    new Date(2000, i, 1).toLocaleDateString("en-US", {
+      month: "long",
+    }),
 );
-
-function Calendar({
-  history,
-  day,
-  onChange,
-  close,
-}: Props & { close: () => void }) {
-  const today = dayOf(new Date());
-  const [view, setView] = useState(() =>
-    dayDate(day || history.dates.at(-1) || today),
+function Calendar(
+  props: Props & {
+    close: () => void;
+  },
+) {
+  const today = createMemo(() => dayOf(new Date()));
+  const [view, setView] = createSignal(
+    dayDate(props.day || props.history.dates.at(-1) || today()),
   );
-  const year = view.getFullYear();
-  const month = view.getMonth();
-  const first = new Date(year, month, 1, 12);
-  const length = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  const maxYear = Math.max(new Date().getFullYear() + 1, year);
+  const year = createMemo(() => view().getFullYear());
+  const month = createMemo(() => view().getMonth());
+  const first = createMemo(() => new Date(year(), month(), 1, 12));
+  const length = createMemo(() =>
+    new Date(Date.UTC(year(), month() + 1, 0)).getUTCDate(),
+  );
+  const maxYear = createMemo(() =>
+    Math.max(new Date().getFullYear() + 1, year()),
+  );
   function show(y: number, m: number) {
     setView(new Date(y, m, 1, 12));
   }
   return (
-    <Sheet title="Gallery date" busy={false} close={close}>
-      <div className="calendar-nav row spread">
+    <Sheet title="Gallery date" busy={false} close={props.close}>
+      <div class="calendar-nav row spread">
         <button
           type="button"
           aria-label="Previous month"
-          disabled={year === 1900 && month === 0}
-          onClick={() => show(year, month - 1)}
+          disabled={year() === 1900 && month() === 0}
+          onClick={() => show(year(), month() - 1)}
         >
           <CaretLeftIcon />
         </button>
         <select
           aria-label="Month"
-          value={month}
-          onChange={(e) => show(year, Number(e.target.value))}
+          value={month()}
+          onChange={(e) => show(year(), Number(e.target.value))}
         >
           {months.map((m, i) => (
-            <option key={m} value={i}>
-              {m}
-            </option>
+            <option value={i}>{m}</option>
           ))}
         </select>
         <select
           aria-label="Year"
-          value={year}
-          onChange={(e) => show(Number(e.target.value), month)}
+          value={year()}
+          onChange={(e) => show(Number(e.target.value), month())}
         >
-          {Array.from({ length: maxYear - 1899 }, (_, i) => (
-            <option key={i}>{maxYear - i}</option>
-          ))}
+          {Array.from(
+            {
+              length: maxYear() - 1899,
+            },
+            (_, i) => (
+              <option>{maxYear() - i}</option>
+            ),
+          )}
         </select>
         <button
           type="button"
           aria-label="Next month"
-          disabled={year === 9999 && month === 11}
-          onClick={() => show(year, month + 1)}
+          disabled={year() === 9999 && month() === 11}
+          onClick={() => show(year(), month() + 1)}
         >
           <CaretRightIcon />
         </button>
       </div>
       <div
-        className="calendar-grid"
+        class="calendar-grid"
         role="group"
-        aria-label={months[month] + " " + year}
+        aria-label={months[month()] + " " + year()}
       >
         {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((d) => (
-          <small key={d} aria-hidden="true">
-            {d}
-          </small>
+          <small aria-hidden="true">{d}</small>
         ))}
-        {Array.from({ length }, (_, i) => {
-          const date = dayInput(dayNumber(first) + i);
-          const count = history.counts.get(date);
-          return (
-            <button
-              type="button"
-              key={date}
-              style={i ? undefined : { gridColumnStart: first.getDay() + 1 }}
-              className={count ? "has-reading" : undefined}
-              aria-label={label(date) + ", " + weighInLabel(count)}
-              aria-pressed={date === day}
-              onClick={() => onChange(date)}
-            >
-              {i + 1}
-            </button>
-          );
-        })}
+        {Array.from(
+          {
+            length: length(),
+          },
+          (_, i) => {
+            const date = dayInput(dayNumber(first()) + i);
+            const count = props.history.counts.get(date);
+            return (
+              <button
+                type="button"
+                style={
+                  i
+                    ? undefined
+                    : {
+                        "grid-column-start": first().getDay() + 1,
+                      }
+                }
+                class={count ? "has-reading" : undefined}
+                aria-label={label(date) + ", " + weighInLabel(count)}
+                aria-pressed={date === props.day ? "true" : "false"}
+                onClick={() => props.onChange(date)}
+              >
+                {i + 1}
+              </button>
+            );
+          },
+        )}
       </div>
-      <div className="calendar-key row spread">
+      <div class="calendar-key row spread">
         <small>
           <i /> Weigh-in
         </small>
-        <button type="button" className="link" onClick={() => onChange(today)}>
+        <button
+          type="button"
+          class="link"
+          onClick={() => props.onChange(today())}
+        >
           Today
         </button>
       </div>
@@ -148,73 +171,77 @@ function Calendar({
     </Sheet>
   );
 }
-
-export default function PhotoDate({
-  triggerRef,
-  history,
-  day,
-  onChange,
-  disabled,
-  name = "Gallery date",
-  index,
-  captured = "",
-}: Props) {
-  const [open, setOpen] = useState(false);
-  const taken = captured.slice(0, 10);
-  const anchor = taken || day;
-  const count = history.counts.get(day);
-  const options = closestDates(history.dates, anchor);
+export default function PhotoDate(props: Props) {
+  let trigger!: HTMLButtonElement;
+  createEffect(
+    () => props.triggerRef,
+    (ref) => {
+      if (!ref) return;
+      ref.current = trigger;
+      return () => {
+        if (ref.current === trigger) ref.current = null;
+      };
+    },
+  );
+  const name = createMemo(() => props.name ?? "Gallery date");
+  const captured = createMemo(() => props.captured ?? "");
+  const [open, setOpen] = createSignal(false);
+  const taken = createMemo(() => captured().slice(0, 10));
+  const anchor = createMemo(() => taken() || props.day);
+  const count = createMemo(() => props.history.counts.get(props.day));
+  const options = createMemo(() => closestDates(props.history.dates, anchor()));
   return (
-    <div className="photo-date">
+    <div class="photo-date">
       <button
         type="button"
-        className="date-trigger"
-        ref={triggerRef}
+        class="date-trigger"
+        ref={trigger}
         aria-haspopup="dialog"
-        aria-expanded={open}
-        disabled={disabled}
+        aria-expanded={open() ? "true" : "false"}
+        disabled={props.disabled}
         aria-label={
-          (index ? name + " " + index : name) +
+          (props.index ? name() + " " + props.index : name()) +
           ", " +
-          (day ? label(day) + ", " + weighInLabel(count) : "Choose date")
+          (props.day
+            ? label(props.day) + ", " + weighInLabel(count())
+            : "Choose date")
         }
         onClick={() => setOpen(true)}
       >
         <CalendarBlankIcon size={23} />
         <span>
-          <small>{name}</small>
-          {day ? label(day) : "Choose date"}
+          <small>{name()}</small>
+          {props.day ? label(props.day) : "Choose date"}
         </span>
-        {day && (
-          <small className={count ? "match" : ""}>{weighInLabel(count)}</small>
+        {props.day && (
+          <small class={count() ? "match" : ""}>{weighInLabel(count())}</small>
         )}
       </button>
-      {taken && taken !== day && (
+      {taken() && taken() !== props.day && (
         <button
           type="button"
-          className="link"
-          disabled={disabled}
-          onClick={() => onChange(taken)}
+          class="link"
+          disabled={props.disabled}
+          onClick={() => props.onChange(taken())}
         >
-          Use capture date · {weighInLabel(history.counts.get(taken))}
+          Use capture date · {weighInLabel(props.history.counts.get(taken()))}
         </button>
       )}
-      {options.length > 0 && (
-        <div className="nearby">
+      {options().length > 0 && (
+        <div class="nearby">
           <small>
-            {Math.abs(options[0].delta) > 7
+            {Math.abs(options()[0].delta) > 7
               ? "Closest weigh-in to "
               : "Weigh-ins near "}
-            {label(anchor)}
+            {label(anchor())}
           </small>
           <div>
-            {options.map(({ date, delta }) => (
+            {options().map(({ date, delta }) => (
               <button
                 type="button"
-                key={date}
-                disabled={disabled}
-                aria-pressed={date === day}
-                onClick={() => onChange(date)}
+                disabled={props.disabled}
+                aria-pressed={date === props.day ? "true" : "false"}
+                onClick={() => props.onChange(date)}
               >
                 {label(date)}{" "}
                 <small>
@@ -226,13 +253,13 @@ export default function PhotoDate({
           </div>
         </div>
       )}
-      {open && (
+      {open() && (
         <Calendar
-          history={history}
-          day={day}
+          history={props.history}
+          day={props.day}
           close={() => setOpen(false)}
           onChange={(date) => {
-            onChange(date);
+            props.onChange(date);
             setOpen(false);
           }}
         />

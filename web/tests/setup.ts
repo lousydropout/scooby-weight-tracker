@@ -1,7 +1,7 @@
 import { clearPictures } from "../src/pictureCache";
 import { afterEach, beforeEach, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup } from "./render";
 
 beforeEach(() => {
   // Fail closed. Component and API unit tests must never contact the live API.

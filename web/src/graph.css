@@ -209,6 +209,19 @@ dialog.graph-view {
   position: relative;
   min-height: 90px;
 }
+.plot .graph-area {
+  min-height: 0;
+  height: calc(100% - 12px);
+  margin: 0 8px 0 40px;
+  top: 6px;
+}
+.plot .gridline span {
+  right: calc(100% + 5px);
+  font-size: 11px;
+}
+.plot .graph-focus {
+  background: transparent;
+}
 .expand-graph {
   position: absolute;
   inset: 0;

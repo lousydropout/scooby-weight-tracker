@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "./render";
 import { expect, it, vi } from "vitest";
 import { ThemePicker, useAppearance } from "../src/ThemePicker";
 import { appearanceKey } from "../src/appearance";
@@ -31,7 +31,7 @@ function system(initial: boolean) {
 
 it("follows the device on first launch and stops listening on unmount", () => {
   const os = system(false);
-  const view = render(<Picker />);
+  const view = render(() => <Picker />);
   expect(radio("System")).toBeChecked();
   expect(theme()).toBe("light");
   os.change(true);
@@ -44,7 +44,7 @@ it.each(["Light", "Dark"])(
   (choice) => {
     const dark = choice === "Dark";
     const os = system(!dark);
-    const view = render(<Picker />);
+    const view = render(() => <Picker />);
     fireEvent.click(radio(choice));
     expect(os.listeners.size).toBe(0);
     expect(localStorage.getItem(appearanceKey)).toBe(choice);
@@ -52,7 +52,7 @@ it.each(["Light", "Dark"])(
     os.change(!dark);
     expect(theme()).toBe(choice.toLowerCase());
     view.unmount();
-    render(<Picker />);
+    render(() => <Picker />);
     expect(radio(choice)).toBeChecked();
     expect(theme()).toBe(choice.toLowerCase());
     fireEvent.click(radio("System"));
@@ -63,7 +63,7 @@ it.each(["Light", "Dark"])(
 );
 it("handles another tab changing or clearing the setting", () => {
   system(true);
-  render(<Picker />);
+  render(() => <Picker />);
   fireEvent(
     window,
     new StorageEvent("storage", { key: appearanceKey, newValue: "Light" }),
@@ -81,7 +81,7 @@ it("handles another tab changing or clearing the setting", () => {
 it("ignores malformed preferences", () => {
   localStorage.setItem(appearanceKey, "purple");
   system(false);
-  render(<Picker />);
+  render(() => <Picker />);
   expect(radio("System")).toBeChecked();
   expect(theme()).toBe("light");
 });
@@ -93,7 +93,7 @@ it("can change the current tab when storage is unavailable", () => {
     throw Error("blocked");
   });
   system(true);
-  render(<Picker />);
+  render(() => <Picker />);
   expect(radio("System")).toBeChecked();
   fireEvent.click(radio("Light"));
   expect(theme()).toBe("light");
