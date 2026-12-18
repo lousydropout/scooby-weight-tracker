@@ -107,6 +107,15 @@ def change(table, profile, body, actor=None):
         for attr in ("startTime", "withPerson"):
             if attr not in body and attr in previous:
                 fields[attr] = previous[attr]
+        if (
+            "splits" in previous
+            and "splits" not in body
+            and all(
+                fields.get(k) == previous.get(k)
+                for k in ("seconds", "meters", "distanceSource", "startTime")
+            )
+        ):
+            fields["splits"] = previous["splits"]
     row = {
         **(key if fields else previous),
         **attribution(actor if new else previous.get("loggedBy")),

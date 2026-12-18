@@ -159,6 +159,7 @@ export function Editor({
         old.at !== v.at ||
         old.note !== v.note ||
         old.galleryPhoto?.jpeg !== photo?.jpeg ||
+        old.galleryPhoto?.file !== photo?.file ||
         old.photo !== payload.photo ||
         JSON.stringify(old.pair) !== JSON.stringify(entry.pair)
       ) {

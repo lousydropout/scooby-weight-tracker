@@ -14,6 +14,7 @@ import {
   ArrowCounterClockwiseIcon,
 } from "@phosphor-icons/react";
 import * as api from "./api";
+import RestoreOriginals from "./RestoreOriginals";
 import { prepare } from "./prepare";
 import {
   dayOf,
@@ -244,6 +245,10 @@ function EditPhoto({
       {replacement ? (
         <span className="photo-detail">
           <img src={jpegUrl(replacement.jpeg)} alt="New photo" />
+          <small>
+            All three members can download the replacement original, including
+            any GPS location.
+          </small>
         </span>
       ) : (
         <Picture profile={profile} image={image} />
@@ -385,6 +390,7 @@ export default function Gallery({
   present: () => void;
   authFailed: Context["authFailed"];
 }) {
+  const [restoring, restore] = useState(false);
   const [grid, setGrid] = useState(false);
   const [viewer, setViewer] = useState<PhotoMeta>();
   const [comparison, setComparison] = useState<PhotoMeta[]>();
@@ -627,6 +633,12 @@ export default function Gallery({
               </button>
             </div>
           )}
+          {!trash && images.some((p) => !p.deleted && !p.original) && (
+            <button className="link" onClick={() => restore(true)}>
+              <ArrowCounterClockwiseIcon size={20} />
+              Restore originals
+            </button>
+          )}
           {!trash && history.dates.length > 0 && (
             <button className="link" onClick={() => setFinding(true)}>
               <MagnifyingGlassIcon size={20} /> Find matching photos
@@ -812,6 +824,15 @@ export default function Gallery({
           )}
         </div>
       </footer>
+      {restoring && (
+        <RestoreOriginals
+          profile={profile}
+          images={images}
+          authFailed={authFailed}
+          close={() => restore(false)}
+          sync={sync}
+        />
+      )}
       {viewer && filtered.length > 0 && (
         <Viewer
           images={filtered}

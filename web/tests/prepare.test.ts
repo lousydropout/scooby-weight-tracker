@@ -49,6 +49,8 @@ it("keeps capture time, strips unrelated metadata and bounds both JPEGs", async 
   const file = photoFile();
   expect(await prepare(file)).toEqual({
     captured: "2025-01-01T23:30:00-08:00",
+    file,
+    medium: "YWJj",
     jpeg: "YWJj",
     thumb: "YWJj",
   });
@@ -59,6 +61,7 @@ it("keeps capture time, strips unrelated metadata and bounds both JPEGs", async 
   expect(draw.mock.calls.map((c) => c.slice(3))).toEqual([
     [240, 180],
     [1440, 1080],
+    [800, 600],
   ]);
   expect(encode.mock.calls.every(([type]) => type === "image/jpeg")).toBe(true);
   expect(release).toHaveBeenCalledWith("blob:temporary");
@@ -72,10 +75,12 @@ it("uses creation time as a fallback and reduces large previews and photos", asy
     .mockReturnValueOnce(jpeg + "c21hbGw=");
   expect(await prepare(photoFile())).toEqual({
     thumb: "dGh1bWI=",
+    file: expect.any(File),
+    medium: "YWJj",
     jpeg: "c21hbGw=",
     captured: "2025-07-02T12:00:00",
   });
-  expect(draw.mock.calls.map((c) => c[3])).toEqual([240, 184, 1440, 1200]);
+  expect(draw.mock.calls.map((c) => c[3])).toEqual([240, 184, 1440, 1200, 800]);
 });
 it("keeps a readable photo if metadata is corrupt", async () => {
   parse.mockRejectedValueOnce(new Error("no metadata"));

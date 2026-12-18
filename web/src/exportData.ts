@@ -38,6 +38,7 @@ export function exportPhotos(rows: Reading[], images: PhotoMeta[]) {
       id: r.id,
       day: dayOf(dateOf(r)),
       legacy: true,
+      original: undefined,
       version: r.version,
       caption: r.note,
       captured: "",
@@ -49,6 +50,24 @@ export function exportPhotos(rows: Reading[], images: PhotoMeta[]) {
 }
 
 type PhotoList = ReturnType<typeof exportPhotos>;
+export function originalParts(photos: PhotoList) {
+  const parts: PhotoList[] = [];
+  let bytes = 0;
+  for (const p of photos) {
+    if (!p.original) continue;
+    if (
+      !parts.length ||
+      parts.at(-1)!.length === partSize ||
+      bytes + p.original.size > 32 * 1024 * 1024
+    ) {
+      parts.push([]);
+      bytes = 0;
+    }
+    parts.at(-1)!.push(p);
+    bytes += p.original.size;
+  }
+  return parts;
+}
 export async function archive(
   profile: string,
   title: string,
@@ -56,6 +75,7 @@ export async function archive(
   signal: AbortSignal,
   progress: (n: number) => void,
   part = 0,
+  originals = false,
 ) {
   if (!photos.length || photos.length > partSize)
     throw Error("Choose a photo part.");
@@ -72,8 +92,12 @@ export async function archive(
     ],
   ];
   const names = photos.map((p, i) => {
+    const prefix =
+      p.day + "-" + String(part * partSize + i + 1).padStart(3, "0");
     const file =
-      p.day + "-" + String(part * partSize + i + 1).padStart(3, "0") + ".jpg";
+      originals && p.original
+        ? prefix + "-" + p.original.filename.replace(/[\\/:*?"<>|]/g, "_")
+        : prefix + ".jpg";
     index.push([
       title,
       file,
@@ -94,6 +118,14 @@ export async function archive(
         signal.throwIfAborted();
         const i = next++,
           p = photos[i];
+        if (originals) {
+          const blob = await api.originalFile(profile, p, signal);
+          signal.throwIfAborted();
+          if (failed) return;
+          files[names[i]] = new Uint8Array(await blob.arrayBuffer());
+          progress(++done);
+          continue;
+        }
         const data = p.legacy
           ? await api.photo(profile, p.id)
           : await api.galleryPhoto(profile, p.id);

@@ -514,7 +514,11 @@ test("searches only chosen photos within two days and uploads only approved matc
   const writes: string[] = [];
   page.on("request", (req) => {
     if (req.method() === "POST" && req.url().endsWith("/mock/vincent"))
-      writes.push(req.postDataJSON().day);
+      writes.push(
+        req.postDataJSON().action === "uploadOriginal"
+          ? "original"
+          : req.postDataJSON().day,
+      );
   });
   await button(page, "Find matching photos").click();
   const camera = await datedPhoto(page);
@@ -546,7 +550,7 @@ test("searches only chosen photos within two days and uploads only approved matc
   expect(writes).toEqual([]);
   await button(page, "Upload 1 photo").click();
   await expect(tiles(page)).toHaveCount(1);
-  expect(writes).toEqual(["2024-03-03"]);
+  expect(writes).toEqual(["original", "2024-03-03"]);
 });
 test("shows dated photos on landscape history and full-screen graph, with manual rotation controls", async ({
   page,
@@ -1069,6 +1073,16 @@ test("downloads a private weight CSV and dated JPEG archive for the current prof
   expect(Object.keys(files)).toHaveLength(2);
   expect(strFromU8(files["photos.csv"])).toContain("2024-05-05-001.jpg");
   expect([...files["2024-05-05-001.jpg"].slice(0, 3)]).toEqual([255, 216, 255]);
+  await page.getByLabel("Photo files").selectOption("original");
+  await button(page, "Prepare photo ZIP").click();
+  const originals = unzipSync(
+    await download("Download ZIP", "originals-1.zip"),
+  );
+  expect(
+    Buffer.from(originals["2024-05-05-001-icon-192x192.png"]).equals(
+      readFileSync(library[0]),
+    ),
+  ).toBe(true);
 });
 
 test.describe("Large gallery fixture", () => {
@@ -1591,4 +1605,90 @@ test("opens Scooby first and keeps a personal history shortcut above the landsca
       ),
     ).toBe(true);
   }
+});
+
+test("reviews a missing original before restoring and downloading the exact file", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const file = await datedPhoto(page);
+  const jpeg = file.buffer.toString("base64");
+  const headers = { Authorization: "Bearer test-access" };
+  const id = randomUUID();
+  const add = await page.request.post("/mock/scooby", {
+    headers,
+    data: {
+      action: "addPhoto",
+      requestId: id,
+      day: "2024-05-01",
+      caption: "Spring",
+      captured: "2024-03-01T00:15:00+09:00",
+      jpeg,
+      thumb: jpeg,
+    },
+  });
+  expect(add.ok()).toBe(true);
+  await page.request.post("/mock/scooby", {
+    headers,
+    data: {
+      action: "favoritePhoto",
+      id,
+      version: 1,
+      requestId: randomUUID(),
+      favorite: true,
+    },
+  });
+  await login(page, "Scooby");
+  await button(page, "Photos").click();
+  await button(page, "Restore originals").click();
+  const uploads: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "PUT") uploads.push(r.url());
+  });
+  await page
+    .locator('input[aria-label="Choose originals"]')
+    .setInputFiles([file, { ...file, name: "duplicate.jpg" }]);
+  await expect(button(page, "Confirm match")).toHaveCount(2);
+  expect(uploads).toHaveLength(0);
+  await button(page, "Confirm match").first().click();
+  await button(page, "Confirm match").click();
+  await expect(button(page, "Restore 2 originals")).toBeDisabled();
+  await button(page, "Skip").last().click();
+  await button(page, "Restore 1 original").click();
+  await expect(sheet(page)).toContainText("1 original restored");
+  await button(page, "Done").click();
+  await expect(button(page, "Restore originals")).toHaveCount(0);
+  expect(uploads).toHaveLength(1);
+  await page.reload();
+  await button(page, "Photos").click();
+  await button(page, /^Open .*favorite, Spring/).click();
+  await expect(sheet(page)).toContainText("May 1, 2024");
+  await expect(sheet(page)).toContainText("Original saved");
+  const download = page.waitForEvent("download");
+  await button(page, "Download original").click();
+  const result = await download;
+  expect(result.suggestedFilename()).toBe("camera.jpg");
+  expect(readFileSync(await result.path()).equals(file.buffer)).toBe(true);
+});
+test("stores clock-aligned five-minute splits on one time-only walk", async ({
+  page,
+}) => {
+  await login(page, "Scooby");
+  await page.clock.install({ time: new Date("2026-01-01T17:03:16Z") });
+  await page.clock.pauseAt(new Date("2026-01-01T17:03:27Z"));
+  await button(page, "Exercise").click();
+  await button(page, /GPS distance/).click();
+  await button(page, "Start exercise").click();
+  await page.clock.fastForward(840000);
+  await button(page, "Stop exercise").click();
+  await sheet(page).getByText("5-minute splits · 4").click();
+  await expect(sheet(page)).toContainText("09:03:27–09:05:00");
+  await expect(sheet(page)).toContainText("09:15:00–09:17:27");
+  await page.clock.resume();
+  await button(page, "Save exercise").click();
+  await expect(page.getByText("5-minute splits · 4")).toHaveCount(1);
+  await page.reload();
+  await button(page, "Health").click();
+  await page.getByText("5-minute splits · 4").click();
+  await expect(page.getByText("09:05:00–09:10:00")).toBeVisible();
 });

@@ -8,10 +8,18 @@ from uuid import UUID
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
+from helpers import originals
 from helpers.access import reply
 from helpers.profiles import attribution, partition
 
-ACTIONS = ("addPhoto", "editPhoto", "deletePhoto", "restorePhoto", "favoritePhoto")
+ACTIONS = (
+    "addPhoto",
+    "editPhoto",
+    "deletePhoto",
+    "restorePhoto",
+    "favoritePhoto",
+    "attachOriginal",
+)
 
 
 def identifier(value):
@@ -58,6 +66,7 @@ def pixels(profile, id_, body):
     return {
         **key(profile, id_, "image"),
         "jpeg": jpeg(body["jpeg"], 240 * 1024),
+        **({"medium": jpeg(body["medium"], 90 * 1024)} if "medium" in body else {}),
         "thumb": jpeg(body["thumb"], 16 * 1024),
     }
 
@@ -83,6 +92,11 @@ def create(profile, id_, body, actor=None):
         **key(profile, id_),
         **attribution(actor),
         **details(body),
+        **(
+            {"original": originals.verified(profile, body["original"])}
+            if "original" in body
+            else {}
+        ),
         "created": datetime.now(UTC).isoformat(),
         "version": 1,
         "mutationId": id_,
@@ -110,6 +124,11 @@ def present(row, favorite=False):
         "version": int(row["version"]),
         "deleted": "removedAt" in row,
         "favorite": favorite,
+        **(
+            {"original": {**row["original"], "size": int(row["original"]["size"])}}
+            if "original" in row
+            else {}
+        ),
         **attribution(row.get("loggedBy")),
     }
 
@@ -140,21 +159,71 @@ def listing(table, profile):
     ]
 
 
-def image(table, profile, id_, thumbnail):
+def cache_medium(table, profile, body):
+    # Never attach a late browser-generated preview to a replacement photo.
+    try:
+        id_ = identifier(body["id"])
+        if type(body["version"]) is not int:
+            raise ValueError
+        table.meta.client.transact_write_items(
+            TransactItems=[
+                {
+                    "ConditionCheck": {
+                        "TableName": table.name,
+                        "Key": key(profile, id_),
+                        "ConditionExpression": "#v=:v AND attribute_not_exists(removedAt)",
+                        "ExpressionAttributeNames": {"#v": "version"},
+                        "ExpressionAttributeValues": {":v": body["version"]},
+                    }
+                },
+                {
+                    "Update": {
+                        "TableName": table.name,
+                        "Key": key(profile, id_, "image"),
+                        "ConditionExpression": "attribute_exists(jpeg) AND attribute_not_exists(#m)",
+                        "UpdateExpression": "SET #m=:m",
+                        "ExpressionAttributeNames": {"#m": "medium"},
+                        "ExpressionAttributeValues": {
+                            ":m": jpeg(body["medium"], 90 * 1024)
+                        },
+                    }
+                },
+            ]
+        )
+        return reply(200, {"saved": True})
+    except (ValueError, TypeError, AttributeError, KeyError, ClientError):
+        return reply(409, {"message": "Preview not saved."})
+
+
+def image(table, profile, id_, thumbnail, medium=False):
     try:
         identifier(id_)
     except (ValueError, AttributeError, TypeError):
         return reply(400, {"message": "Invalid photo ID."})
-    field = "thumb" if thumbnail else "jpeg"
-    item = table.get_item(
-        Key=key(profile, id_, "image"),
-        ConsistentRead=True,
-        ProjectionExpression="#bytes",
-        ExpressionAttributeNames={"#bytes": field},
-    ).get("Item")
-    if not item:
+    field = "thumb" if thumbnail else "medium" if medium else "jpeg"
+
+    def read(column):
+        return (
+            table.get_item(
+                Key=key(profile, id_, "image"),
+                ConsistentRead=True,
+                ProjectionExpression="#bytes",
+                ExpressionAttributeNames={"#bytes": column},
+            )
+            .get("Item", {})
+            .get(column)
+        )
+
+    data = read(field)
+    result = {}
+    if field == "medium" and not data:
+        data = read("jpeg")
+        result["needsMedium"] = True
+    if not data:
         return reply(404, {"message": "Photo unavailable."})
-    return reply(200, {"photo": base64.b64encode(bytes(item[field])).decode("ascii")})
+    return reply(
+        200, {**result, "photo": base64.b64encode(bytes(data)).decode("ascii")}
+    )
 
 
 def change(table, profile, body, actor=None):
@@ -183,13 +252,20 @@ def change(table, profile, body, actor=None):
             ):
                 return conflict
             writes = []
-            if action == "editPhoto":
+            if action == "attachOriginal":
+                if "original" in row:
+                    return conflict
+                row["original"] = originals.verified(profile, body["original"])
+            elif action == "editPhoto":
                 new_day = day(body["day"])
                 row["caption"] = caption(body["caption"])
                 if row["day"] != new_day:
                     row.update(day=new_day, placement=token)
                 if "jpeg" in body:
                     row.update(details(body))
+                    row.pop("original", None)
+                    if "original" in body:
+                        row["original"] = originals.verified(profile, body["original"])
                     writes.append({"Put": {"Item": pixels(profile, id_, body)}})
             elif action == "deletePhoto":
                 row.update(removedAt=datetime.now(UTC).isoformat(), placement=token)

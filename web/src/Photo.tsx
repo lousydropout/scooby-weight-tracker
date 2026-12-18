@@ -68,7 +68,8 @@ export function PhotoInput({
           />
           <small>
             {captureLabel(photo.captured)}. This photo will use the weigh-in
-            date.
+            date. The original may include GPS location and is shared with all
+            three members.
           </small>
         </>
       )}

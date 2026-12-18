@@ -495,6 +495,54 @@ class PrivateTests(unittest.TestCase):
                 query.call_args.kwargs["ExclusiveStartKey"], {"datetime": "a"}
             )
 
+    def test_clock_splits(self):
+        base = {
+            "action": "addCare",
+            "kind": "exercise",
+            "day": "2026-12-18",
+            "seconds": 420,
+            "startTime": "23:58",
+            "meters": 132,
+            "distanceSource": "partial",
+            "requestId": str(uuid4()),
+            "title": "Walk",
+        }
+        valid = {"second": 15, "meters": [32, None, 100]}
+        for bad in [
+            {"second": 60},
+            {"second": False},
+            {"meters": [32, 100]},
+            {"meters": [32, -1, 101]},
+            {"meters": [32, None, 99]},
+            {"meters": [32, True, 99]},
+        ]:
+            self.gallery_request(dict(base, splits=valid | bad), status=400)
+        saved = self.gallery_request(
+            dict(base, splits=dict(valid, coordinates=[1, 2]))
+        )["care"]
+        self.assertEqual(saved["splits"], valid)
+        updated = self.gallery_request(
+            dict(base, **self.modify(saved, "editCare"), note="Lunch")
+        )["care"]
+        self.assertEqual(updated["splits"], valid)
+        changed = self.gallery_request(
+            dict(base, **self.modify(updated, "editCare"), seconds=99)
+        )["care"]
+        self.assertNotIn("splits", changed)
+        second = self.gallery_request(
+            dict(
+                base,
+                requestId=str(uuid4()),
+                meters=None,
+                distanceSource="none",
+                splits={"second": 15, "meters": [None] * 3},
+            )
+        )["care"]
+        self.assertNotEqual(second["id"], saved["id"])
+        self.assertEqual(
+            len(self.gallery_request(fmt="history", pets="1", details="1")["care"]), 2
+        )
+
     def test_care_is_separate_versioned_and_pet_only(self):
         add = {
             "action": "addCare",
@@ -786,6 +834,117 @@ class PrivateTests(unittest.TestCase):
             "requestId": str(uuid4()),
             **kw,
         }
+
+    def test_private_originals(self):
+        import base64
+        import hashlib
+        from urllib.parse import parse_qs, urlsplit
+
+        bucket = "scooby-test-archive"
+        s3 = boto3.client("s3")
+        s3.create_bucket(
+            Bucket=bucket, CreateBucketConfiguration={"LocationConstraint": "us-west-2"}
+        )
+        os.environ["SCOOBY_ORIGINALS"] = bucket
+        raw = b"original image"
+        digest = hashlib.sha256(raw)
+        original = {
+            "filename": "Scooby #1.jpg",
+            "sha256": digest.hexdigest(),
+            "size": len(raw),
+        }
+        for change in [
+            {"filename": "../a"},
+            {"filename": "bad\nname"},
+            {"size": True},
+            {"size": 33554433},
+            {"size": 0},
+            {"sha256": "XYZ"},
+        ]:
+            self.gallery_request(
+                dict(original | change, action="uploadOriginal"), status=400
+            )
+        plan = self.gallery_request(dict(original, action="uploadOriginal"))
+        path = urlsplit(plan["url"])
+        self.assertEqual(path.hostname, bucket + ".s3.us-west-2.amazonaws.com")
+        self.assertEqual(
+            parse_qs(path.query)["X-Amz-SignedHeaders"],
+            ["content-length;content-type;host;if-none-match;x-amz-checksum-sha256"],
+        )
+        self.assertEqual(plan["checksum"], base64.b64encode(digest.digest()).decode())
+        self.gallery_request(self.picture(original=original), status=400)
+        s3.put_object(
+            Bucket=bucket,
+            Key=path.path[1:],
+            Body=raw,
+            ChecksumAlgorithm="SHA256",
+            ChecksumSHA256=plan["checksum"],
+        )
+        self.gallery_request(self.picture(original={**original, "size": 1}), status=400)
+        self.gallery_request(
+            self.picture(original=original), profile="jackie", status=400
+        )
+        self.gallery_request(fmt="original", id="bad", status=400)
+        photo = self.gallery_request(
+            self.picture(original=original, medium="/9j/Av/Z")
+        )["image"]
+        self.assertEqual(photo["original"], original)
+
+        def link(p, status=200):
+            return self.gallery_request(
+                fmt="original", id=p["id"], version=str(p["version"]), status=status
+            )
+
+        self.assertIn("response-content-disposition", link(photo)["url"])
+        self.assertEqual(
+            self.gallery_request(fmt="gallery-photo", id=photo["id"], medium="1")[
+                "photo"
+            ],
+            "/9j/Av/Z",
+        )
+        self.gallery_request(
+            self.modify(photo, "attachOriginal", original=original), status=409
+        )
+        gone = self.gallery_request(self.modify(photo, "deletePhoto"))["image"]
+        link(photo, 404)
+        link(gone, 404)
+        back = self.gallery_request(self.modify(gone, "restorePhoto"))["image"]
+        link(back)
+        swapped = self.gallery_request(
+            self.modify(
+                back,
+                "editPhoto",
+                day=back["day"],
+                caption="B",
+                jpeg="/9j/2Q==",
+                thumb="/9j/Af/Z",
+            )
+        )["image"]
+        link(swapped, 404)
+        restore = self.modify(swapped, "attachOriginal", original=original)
+        updated = self.gallery_request(restore)["image"]
+        self.assertEqual(self.gallery_request(restore)["image"], updated)
+        self.assertEqual(updated["caption"], "B")
+        self.assertEqual(updated["day"], back["day"])
+        self.assertEqual(updated["original"], original)
+        self.assertEqual(self.gallery_request(fmt="gallery")["images"], [updated])
+        self.perform(sample(galleryPhoto=self.picture(original=original)))
+        self.assertEqual(len(self.gallery_request(fmt="gallery")["images"]), 2)
+
+    def test_backfill_preview(self):
+        row = self.gallery_request(self.picture())["image"]
+
+        def fetch():
+            return self.gallery_request(fmt="gallery-photo", id=row["id"], medium="1")
+
+        self.assertTrue(fetch()["needsMedium"])
+        data = self.modify(row, "cacheMedium", medium="/9j/Av/Z")
+        for v in (0, True, 2):
+            self.gallery_request(dict(data, version=v), status=409)
+        self.gallery_request(data)
+        self.assertEqual(fetch(), {"photo": "/9j/Av/Z"})
+        self.gallery_request(data, status=409)
+        self.assertEqual(self.gallery_request(fmt="gallery")["images"], [row])
 
     def test_album_without_readings_and_retries(self):
         a = self.picture()

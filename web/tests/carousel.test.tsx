@@ -47,12 +47,7 @@ it("places favorites first, respects reduced motion and wraps across all dates",
   await screen.findByAltText("Snow");
   click("Next photo");
   await screen.findByAltText("Beach");
-  expect(get.mock.calls.map((c) => c[1])).toEqual([
-    "favorite",
-    "new",
-    "old",
-    "favorite",
-  ]);
+  expect(get.mock.calls.map((c) => c[1])).toEqual(["favorite", "new", "old"]);
   const day = parseDay("2025-01-01");
   rerender(
     <PhotoCarousel
@@ -240,7 +235,10 @@ it("retries failed images and clears the old picture immediately on a profile ch
     <PhotoCarousel photos={{ ...photos, profile: "other" }} rows={[]} />,
   );
   expect(screen.queryByRole("img")).toBeNull();
-  expect(get).toHaveBeenLastCalledWith("other", "favorite");
+  await vi.waitFor(() =>
+    expect(get).toHaveBeenLastCalledWith("other", "favorite"),
+  );
+  expect(screen.queryByRole("img")).toBeNull();
 });
 it("includes old weigh-in attachments and ignores deleted readings", async () => {
   landscape();

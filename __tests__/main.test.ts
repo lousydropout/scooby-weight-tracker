@@ -198,6 +198,7 @@ describe("Local synthesis and adoption", () => {
       "helpers/diagnostics.py",
       "helpers/dynamodb.py",
       "helpers/milestones.py",
+      "helpers/originals.py",
       "helpers/profiles.py",
       "helpers/records.py",
       "post.py",
@@ -257,13 +258,53 @@ describe("Local synthesis and adoption", () => {
       });
     }
   });
-  it("does not create identities, grant IAM rights, issue certificates, or manage the PWA", () => {
+  it("keeps originals private, encrypted and versioned with scoped role access", () => {
+    expect(resources.Originals.Properties).toMatchObject({
+      PublicAccessBlockConfiguration: {
+        BlockPublicAcls: true,
+        BlockPublicPolicy: true,
+        IgnorePublicAcls: true,
+        RestrictPublicBuckets: true,
+      },
+      VersioningConfiguration: { Status: "Enabled" },
+      BucketEncryption: {
+        ServerSideEncryptionConfiguration: [
+          { ServerSideEncryptionByDefault: { SSEAlgorithm: "AES256" } },
+        ],
+      },
+      CorsConfiguration: {
+        CorsRules: [
+          {
+            AllowedMethods: ["GET", "PUT"],
+            AllowedOrigins:
+              resources.Api.Properties.CorsConfiguration.AllowOrigins,
+          },
+        ],
+      },
+    });
+    expect(
+      resources.OriginalsPolicy.Properties.PolicyDocument.Statement,
+    ).toMatchObject([
+      {
+        Effect: "Deny",
+        Condition: { Bool: { "aws:SecureTransport": "false" } },
+      },
+      {
+        Effect: "Allow",
+        Principal: { AWS: ref("ExecutionRoleArn") },
+        Action: ["s3:GetObject", "s3:PutObject"],
+      },
+    ]);
+  });
+  it("does not create identities, issue certificates, or manage the PWA", () => {
     const countByType: Record<string, number> = {};
     for (const { Type } of Object.values(resources) as { Type: string }[]) {
       countByType[Type] = (countByType[Type] ?? 0) + 1;
     }
     expect(countByType).toEqual({
       "AWS::DynamoDB::Table": 1,
+      "AWS::S3::Bucket": 1,
+      "AWS::S3::BucketPolicy": 1,
       "AWS::Lambda::Function": 2,
       "AWS::Lambda::Permission": 2,
       "AWS::ApiGatewayV2::Api": 1,

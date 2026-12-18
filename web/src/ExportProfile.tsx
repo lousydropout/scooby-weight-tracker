@@ -7,7 +7,13 @@ import {
 import type { Reading } from "./data";
 import { dayDate, type PhotoMeta } from "./gallery";
 import { formatDay } from "./data";
-import { weightsCsv, archive, exportPhotos, partSize } from "./exportData";
+import {
+  weightsCsv,
+  archive,
+  exportPhotos,
+  partSize,
+  originalParts,
+} from "./exportData";
 
 function Download({
   blob,
@@ -57,10 +63,13 @@ export default function ExportProfile({
     [title, rows],
   );
   const photos = useMemo(() => exportPhotos(rows, images), [rows, images]);
-  const parts = Array.from(
-    { length: Math.ceil(photos.length / partSize) },
-    (_, i) => photos.slice(i * partSize, (i + 1) * partSize),
-  );
+  const [originals, choose] = useState(false);
+  const available = photos.filter((p) => p.original).length;
+  const parts = originals
+    ? originalParts(photos)
+    : Array.from({ length: Math.ceil(photos.length / partSize) }, (_, i) =>
+        photos.slice(i * partSize, (i + 1) * partSize),
+      );
   const batch = parts[part];
   const fileName = title.replace(/[^\p{L}\p{N}_-]+/gu, "_");
   async function prepare() {
@@ -77,6 +86,7 @@ export default function ExportProfile({
         task.signal,
         setDone,
         part,
+        originals,
       );
       if (!task.signal.aborted)
         setZip(new Blob([bytes], { type: "application/zip" }));
@@ -111,10 +121,31 @@ export default function ExportProfile({
         <ImagesIcon />
         Photos · {photos.length}
       </h3>
+      {!!available && (
+        <label>
+          Photo files
+          <select
+            aria-label="Photo files"
+            value={originals ? "original" : "jpeg"}
+            disabled={done !== undefined}
+            onChange={(e) => {
+              choose(e.target.value === "original");
+              setPart(0);
+              setZip(undefined);
+              setError("");
+            }}
+          >
+            <option value="jpeg">Display JPEGs · {photos.length}</option>
+            <option value="original">Originals · {available}</option>
+          </select>
+        </label>
+      )}
       {batch ? (
         <>
           <small>
-            Includes the saved JPEGs and a CSV with dates and captions.{" "}
+            {originals
+              ? "Only verified originals. These can contain GPS location. Includes a CSV with dates and captions."
+              : "Includes the saved JPEGs and a CSV with dates and captions."}{" "}
             {parts.length > 1 &&
               "Download each part separately to limit memory use."}
           </small>
@@ -143,7 +174,12 @@ export default function ExportProfile({
           {zip ? (
             <Download
               blob={zip}
-              name={fileName + "-photos-" + (part + 1) + ".zip"}
+              name={
+                fileName +
+                (originals ? "-originals-" : "-photos-") +
+                (part + 1) +
+                ".zip"
+              }
             >
               Download ZIP
             </Download>

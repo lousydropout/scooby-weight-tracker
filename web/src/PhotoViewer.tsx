@@ -20,6 +20,7 @@ import { ageAt } from "./pets";
 import { parseDay } from "./dates";
 import { photoPoint, samples, chartWeight, type Sample } from "./playback";
 import { signed } from "./insightData";
+import { originalFile } from "./api";
 import { usePictures } from "./usePictures";
 
 type AlbumProps = {
@@ -88,12 +89,16 @@ function ZoomPicture({
   profile,
   image,
   step,
+  next,
+  previous,
 }: {
+  next?: PhotoMeta;
+  previous?: PhotoMeta;
   profile: string;
   image: PhotoMeta;
   step?: (d: number) => void;
 }) {
-  const { src, retry } = usePictures(profile, image);
+  const { src, preview, retry } = usePictures(profile, image, next, previous);
   const frame = useRef<HTMLDivElement>(null);
   const [view, setView] = useState(origin);
   const pointers = useRef(new Map<number, Point>());
@@ -182,11 +187,11 @@ function ZoomPicture({
         onLostPointerCapture={finish}
         onDoubleClick={() => zoom(view.scale === 1 ? 2 : 1)}
       >
-        {src ? (
+        {src || preview ? (
           <img
             draggable={false}
             alt={image.caption || "Photo from " + formatDay(dayDate(image.day))}
-            src={src}
+            src={src || preview}
             style={{
               transform:
                 "translate(" +
@@ -267,6 +272,48 @@ function Facts({
   );
 }
 
+function Original({ profile, image }: { profile: string; image: PhotoMeta }) {
+  const [busy, wait] = useState(false);
+  const [error, report] = useState("");
+  const abort = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => abort.current?.abort(), []);
+  const info = image.original;
+  if (!info) return <small>Display copy only</small>;
+  async function download() {
+    const task = new AbortController();
+    abort.current = task;
+    wait(true);
+    report("");
+    try {
+      const file = await originalFile(profile, image, task.signal);
+      if (task.signal.aborted) return;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(file);
+      a.download = image.original!.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    } catch {
+      if (!task.signal.aborted) report("Download failed. Try again.");
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <div className="original">
+      <small>
+        Original saved · {info.filename} ·{" "}
+        {Math.ceil(info.size / 1024).toLocaleString()} KB
+      </small>
+      <button disabled={busy} onClick={download}>
+        {busy ? "Verifying…" : "Download original"}
+      </button>
+      {error && <small role="alert">{error}</small>}
+    </div>
+  );
+}
+
 export function Viewer({
   images,
   profile,
@@ -303,12 +350,15 @@ export function Viewer({
         </div>
         <ZoomPicture
           key={image.id}
+          next={list[(index + 1) % list.length]}
+          previous={list[(index - 1 + list.length) % list.length]}
           image={image}
           profile={profile}
           step={step}
         />
         <div className="viewer-info" aria-live="polite">
           <Facts image={image} points={points} birthday={birthday} />
+          <Original key={image.id} profile={profile} image={image} />
         </div>
         <div className="viewer-nav">
           <button

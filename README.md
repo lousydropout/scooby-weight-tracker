@@ -131,9 +131,19 @@ Choose the person or pet, then open **Settings → Export history**. Exports cov
 - **Prepare photo ZIP** retrieves saved JPEGs and a CSV index of dates, captions, favorites and older weigh-in attachments. The images have the resolution stored by Scooby. Deleted photos and attachments on deleted readings are excluded. The profile portrait is separate.
 - For more than 100 photos, select and download each part in order. Keep the export open until **Download ZIP** appears. Cancelling stops queued work. A failed or stale part can be retried after refreshing history. These files are for personal use and do not contain the full database state.
 
+In **Settings → Export history**, switch **Photo files** to **Originals** to export only verified originals. Each ZIP part holds at most 32 MiB of source files and 100 images. It includes a CSV index. These downloads may contain location metadata.
+
+### Originals and recovery
+
+New PWA gallery uploads, replacements and weigh-in photos save the exact file supplied by the browser in private S3. All three members can download it, including any embedded GPS, camera and capture metadata. iOS can convert files before sharing them with the browser. A Live Photo’s video and Apple Photos edit history may be absent. Keep an independent backup. Profile portraits stay thumbnail-only.
+
+- Open a photo to check **Original saved** and select **Download original**. The app verifies the file’s size and SHA-256 digest. Identical files on the same profile share storage. Each gallery entry still has its own date and caption.
+- **Display copy only** means Scooby needs the original from your device. Choose **Photos → Restore originals → Choose originals**, select one or more files and review the side-by-side matches. Matching compares thumbnail pixels and capture times on this device. If the suggested picture is wrong, choose a different gallery photo or skip the file. Only confirmed pairs upload when you tap **Restore**. Existing dates, captions, favorites and weigh-in links stay intact.
+- Keep the PWA open during transfer. If a transfer fails, retry before leaving the screen. Scooby checks S3 before saving the gallery link. A failed or cancelled operation may leave an unlinked file. Deleting a gallery entry hides its download and keeps the file for restoration. Replacement switches the active link and keeps previous bytes in S3. There is no automatic purge.
+
 ### Browsing and comparing photos
 
-Filter by **year or month**, **Favorites**, or **Without weigh-ins**. Combine them to find, for example, favorite photos from one year that have no recorded weight on the assigned date. An estimated weight still counts as a missing reading. Photos load as you scroll, with a **Show more photos** fallback. The open gallery holds up to 96 recent thumbnails in memory, with at most five thumbnail downloads in flight. Switching profiles or leaving Photos drops that cache.
+Filter by **year or month**, **Favorites**, or **Without weigh-ins**. Combine them to find, for example, favorite photos from one year that have no recorded weight on the assigned date. An estimated weight still counts as a missing reading. Photos load as you scroll, with a **Show more photos** fallback. The open gallery holds up to 96 recent thumbnails in memory, with at most five thumbnail downloads in flight. The cache keys include profile, photo ID and version. Signing out clears the in-memory caches.
 
 Use **Date groups** for weigh-in counts or **Compact grid** for a continuous view. Tap a thumbnail for full screen. Swipe left for a later photo or right for an earlier one. Navigation follows the assigned gallery date within the current filter. Within a day, capture time takes priority, with upload time as the fallback. Pinch or use + and − to zoom. Drag to pan, then tap the percentage to reset before swiping.
 
@@ -143,9 +153,9 @@ The viewer shows the caption, that day’s weigh-in notes and the pet’s age wh
 
 To move or delete several photos, tap **Select**, pick the photos and choose **Change date** or **Delete**. Review and confirm the action. The app saves each item separately. If the connection fails, check the remaining selection before retrying. Deleted photos can be restored individually.
 
-Tap **Edit** in the full-screen viewer to change the date, caption, or image, or to pick a single favorite per day. Moving or deleting the favorite clears that selection. **Deleted photos** restores removed images. Saving a replacement overwrites the previous image. Keep originals in your own photo library.
+Tap **Edit** in the full-screen viewer to change the date, caption, or image, or to pick a single favorite per day. Moving or deleting the favorite clears that selection. **Deleted photos** restores removed images. Saving a replacement changes the active photo.
 
-Image processing happens on the device. The browser must be able to decode each source file, up to 32 MiB. The app uploads a resized JPEG up to 1,440 pixels and 240 KiB, a thumbnail up to 16 KiB, the original capture time when available, and the chosen date and caption. The new JPEGs omit EXIF metadata, including GPS. Photos share the same three-member access as weights.
+Image processing happens on the device. The browser must be able to decode each source file, up to 32 MiB. Alongside the original, Scooby uploads a display JPEG up to 1,440 pixels and 240 KiB, a medium JPEG up to 800 pixels and 90 KiB, a thumbnail up to 16 KiB, the original capture time when available, and the chosen date and caption. The new JPEGs omit EXIF metadata, including GPS. Photos share the same three-member access as weights.
 
 ## Exercise and pet health
 
@@ -156,6 +166,8 @@ Save as many walks, runs or play sessions as you like on one date. Each session 
 Tap the weekly summary or **Insights → Activity**. Switch between day, week (Monday through Sunday) and calendar month. Tap distance or duration to change the chart and tap a day for individual sessions. Time-only sessions count toward duration and streaks. Partial GPS distances contribute only the measured portion and are excluded from the farthest-session record. A streak counts consecutive dates with exercise and stays active through the end of the day after the last session.
 
 Select a pet, tap **Exercise**, choose Walk, Run or Play and tap **Start exercise**. GPS is optional. Grant location access only if you want a distance estimate. Keep the app visible and the screen on. Scooby requests a screen wake lock where supported. The browser can suspend GPS while locked or in another app, and reloading or closing the page can lose a session.
+
+Expand **5-minute splits** while tracking, in the review screen, in Health or under Insights → Activity. New tracked sessions keep partial first and last intervals. A walk from 09:03 to 09:17 has four rows ending at 09:05, 09:10, 09:15 and 09:17. Accepted GPS segments crossing a boundary are divided by elapsed time. A dash means there was no measured distance during that interval. Split meters add up to the recorded distance before rounding to miles. Editing start time, duration or distance drops the measured breakdown. Old and manually entered sessions have no invented splits.
 
 The timer uses elapsed time. GPS ignores inaccurate fixes, small movements and implausible jumps. When tracking resumes after a gap, the next fix starts a new segment. No route is stored or sent. Tap **Stop exercise** to check minutes, seconds and miles, correct the distance or clear it to keep time only. Tap **Save exercise** to record it on the selected pet. GPS estimates may be low on short or winding paths. Use **Health → Add entry → Exercise** to enter a past activity manually.
 
@@ -193,7 +205,7 @@ Tap **Present** from Photos, History or the full-screen chart. The start date de
 
 Days and readings always run oldest first. The day’s favorite comes first in both modes. **Shuffle** randomly orders the remaining pictures once per run, keeping them stable as you scrub and reshuffling on replay. **Chronological** uses capture time, falling back to upload time. Both modes use the same one-decimal estimates for photos between weigh-ins in the selected range. Photos before the first or after the last reading appear without a weight. If a day has no photos, the previous picture keeps its date. Deleted entries and dates before the selected range are excluded.
 
-Use the slider or arrows to move between slides, or choose a speed from 0.5× to 4×. Playback pauses when you leave the tab or tap **Edit** on a reading. Adding a reading from an estimated slide keeps that photo in view and leaves playback paused. Presentation photos are buffered in memory, with only the current and next image retained for playback.
+Use the slider or arrows to move between slides, or choose a speed from 0.5× to 4×. Playback pauses when you leave the tab or tap **Edit** on a reading. Adding a reading from an estimated slide keeps that photo in view and leaves playback paused. The graph carousel and presentation choose medium or large JPEGs using measured frame size and screen density. Older photos get medium previews on demand. The viewer uses large JPEGs for zoom. The app can show a thumbnail while loading, preloads adjacent pictures and keeps at most 12 display images in memory. No original downloads are needed during playback.
 
 ### Year in Review and video export
 
@@ -222,9 +234,9 @@ For this upgrade deploy both API handlers before the PWA. The authenticated `POS
 
 The stack enables DynamoDB deletion protection and a 35-day point-in-time recovery window. See the [recovery procedure](infra/README.md#recovery-checks) before restoring.
 
-Scooby keeps the original DynamoDB partition. New pets use the `pet#` prefix with an immutable UUID. Human readings use a dedicated `person#` prefix. Legacy attachments use `photo#` followed by the profile partition. Gallery metadata and daily favorites use `album#`, and image bytes use `image#`. Pet care uses the `care#` prefix followed by the profile partition. Versioned daily activity goals use `goals#` followed by the same partition. The `push#devices` partition holds sensitive web push subscriptions and delivery dates. Include all partition types in backups. Review subscription changes since a backup before enabling notifications on a restored table. Paired entries and photo changes use DynamoDB transactions. No public image URLs or additional AWS storage services are required.
+Scooby keeps the original DynamoDB partition. New pets use the `pet#` prefix with an immutable UUID. Human readings use a dedicated `person#` prefix. Legacy attachments use `photo#` followed by the profile partition. Gallery metadata and daily favorites use `album#`, and image bytes use `image#`. Pet care uses the `care#` prefix followed by the profile partition. Versioned daily activity goals use `goals#` followed by the same partition. The `push#devices` partition holds sensitive web push subscriptions and delivery dates. Include all partition types in backups. Review subscription changes since a backup before enabling notifications on a restored table. Paired entries and photo changes use DynamoDB transactions. Originals live separately in a private, encrypted, versioned S3 bucket. See [original recovery](infra/README.md#photo-originals).
 
-`GET /{profile}?format=gallery` lists gallery metadata. `GET /{profile}?format=gallery-photo&id={uuid}` returns a JPEG as base64. Add `&small=1` for a thumbnail. The authenticated POST route supports `addPhoto`, `editPhoto`, `deletePhoto`, `restorePhoto`, and `favoritePhoto`. A weight add or edit can contain a `galleryPhoto` object to save both together.
+`GET /{profile}?format=gallery` lists gallery metadata. `GET /{profile}?format=gallery-photo&id={uuid}` returns a JPEG as base64. Add `&small=1` for a thumbnail or `&medium=1` for a medium display copy. The authenticated POST route supports `addPhoto`, `editPhoto`, `deletePhoto`, `restorePhoto`, and `favoritePhoto`. A weight add or edit can contain a `galleryPhoto` object to save both together.
 
 ## Local verification
 

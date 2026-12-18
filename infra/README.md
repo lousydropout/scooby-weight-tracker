@@ -1,5 +1,13 @@
 # Scooby API on AWS CDK v2
 
+## Photo originals
+
+Deploy the reviewed `ScoobyApi` change set before the PWA. The stack adds a private S3 bucket and bucket policy and passes `SCOOBY_ORIGINALS` to the handlers. The bucket name must match the regional endpoint in the PWA’s connection policy. It is separate from the website. Public access is blocked, ACLs are disabled, HTTPS is required and versioning and S3-managed encryption are enabled. The bucket policy grants the existing execution role read and put access under `originals/`. Check both approved web origins after a domain change.
+
+The authenticated `uploadOriginal` action signs a five-minute conditional PUT for a specific profile, digest, length and SHA-256 checksum. The browser uploads bytes directly. Gallery creation, replacement and `attachOriginal` verify S3 metadata before the DynamoDB write. Only a current non-deleted gallery version can request a two-minute signed GET using `format=original`, `id` and `version`. Treat signed URLs as credentials and keep them out of logs. Expired links require a fresh authenticated request.
+
+Recovery requires both stores. Keep S3 objects and versions when restoring DynamoDB, including any blobs no longer linked after a replacement. For each restored album row with an original, verify that `originals/<profile ID>/<sha256>` has the expected size and SHA-256 checksum. Do not purge by age or last-access time. Several gallery records and recoverable snapshots can reference the same file. Restoring DynamoDB alone cannot recreate lost originals.
+
 ## Pet health and notifications
 
 Deploy both handlers in `ScoobyApi` before the web release. The full history format includes pet care records. Authenticated POST actions use the same version and retry guards as milestones. No weight or photo migration is needed. Never log location samples, health data, push endpoints or signing material.

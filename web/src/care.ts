@@ -25,6 +25,7 @@ export type CareFields = {
   seconds?: number;
   meters?: number | null;
   distanceSource?: Source;
+  splits?: { second: number; meters: (number | null)[] };
 };
 export type Entry = CareFields & {
   loggedBy?: string;
@@ -89,6 +90,22 @@ function separation(a: Fix, b: Fix) {
 }
 // Keep just one accepted fix in memory. A gap must never become a straight-line route.
 export function meter(start: number) {
+  const first = new Date(start);
+  const offset = (first.getMinutes() % 5) * 60 + first.getSeconds();
+  const boundary = start - first.getMilliseconds() - offset * 1000;
+  const distances = new Map<number, number>();
+  function distribute(from: number, to: number, meters: number) {
+    // Apportion accepted GPS segments that straddle a clock boundary.
+    for (let t = from; t < to;) {
+      const index = Math.floor((t - boundary) / 300000);
+      const until = Math.min(to, boundary + (index + 1) * 300000);
+      distances.set(
+        index,
+        (distances.get(index) ?? 0) + (meters * (until - t)) / (to - from),
+      );
+      t = until;
+    }
+  }
   let anchor: Fix | undefined,
     lastSignal = start,
     total = 0,
@@ -126,6 +143,7 @@ export function meter(start: number) {
         interrupt();
         return false;
       }
+      distribute(anchor.time, time, meters);
       total += meters;
       segments++;
     }
@@ -141,5 +159,24 @@ export function meter(start: number) {
       partial: gap,
     };
   }
-  return { add, interrupt, summary };
+  function splits(seconds: number) {
+    const count = Math.ceil((seconds + offset) / 300);
+    const values = Array<number | null>(Math.min(count, 2017)).fill(null);
+    // Rounding cumulative distances keeps the sum identical to the session.
+    for (const [index, d] of distances) {
+      const i = Math.min(index, values.length - 1);
+      values[i] = (values[i] ?? 0) + d;
+    }
+    let cumulative = 0;
+    return {
+      second: first.getSeconds(),
+      meters: values.map((d) => {
+        if (d === null) return null;
+        const before = Math.round(cumulative);
+        cumulative += d;
+        return Math.round(cumulative) - before;
+      }),
+    };
+  }
+  return { add, interrupt, summary, splits };
 }

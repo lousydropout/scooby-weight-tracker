@@ -122,7 +122,16 @@ export default function Presentation({
   const atEnd = index === frames.length - 1;
   const picture = pictures[index],
     anyPhotos = !!pictures.at(-1);
-  const { src, retry } = usePictures(profile, picture, nextPhotos[index]);
+  const frameRef = useRef<HTMLElement>(null);
+  const previousPhoto = useMemo(() => {
+    for (let i = index - 1; i >= 0; i--)
+      if (pictures[i]?.id !== picture?.id) return pictures[i];
+  }, [pictures, index, picture]);
+  const {
+    src,
+    preview: placeholder,
+    retry,
+  } = usePictures(profile, picture, nextPhotos[index], previousPhoto, frameRef);
   const loading = !!picture && src === undefined;
   const active = playing && !atEnd && !!step;
   const delay = step
@@ -371,13 +380,14 @@ export default function Presentation({
               )}
               {picture && (
                 <figure
+                  ref={frameRef}
                   className={active ? "show-picture moving" : "show-picture"}
                 >
-                  {src ? (
+                  {src || placeholder ? (
                     <img
                       key={pictureKey(profile, picture)}
                       alt={title + " on " + formatDay(dayDate(picture.day))}
-                      src={src}
+                      src={src || placeholder}
                     />
                   ) : loading ? (
                     <small>Loading photo…</small>

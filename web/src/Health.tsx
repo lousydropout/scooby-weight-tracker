@@ -23,6 +23,7 @@ import type { PetDetails } from "./pets";
 import type { Milestone } from "./memoryData";
 import { Sheet } from "./Sheet";
 import * as api from "./api";
+import Splits from "./Splits";
 import { Exercise } from "./Exercise";
 import Push from "./Push";
 import "./health.css";
@@ -90,6 +91,10 @@ function Editor({
   const [seconds, setSeconds] = useState(String((value.seconds ?? 0) % 60));
   const elapsed = Number(minutes) * 60 + Number(seconds);
   const [changed, setChanged] = useState(false);
+  const keepSplits =
+    !changed &&
+    elapsed === value.seconds &&
+    value.startTime === fields.startTime;
   async function submit() {
     if (busy) return;
     const action =
@@ -106,6 +111,7 @@ function Editor({
       exercise && !mode
         ? {
             seconds: elapsed,
+            splits: keepSplits ? value.splits : undefined,
             ...(changed || (!recorded && !entry)
               ? {
                   meters:
@@ -238,6 +244,14 @@ function Editor({
           </label>
           {exercise && (
             <>
+              {value.splits &&
+                (keepSplits ? (
+                  <Splits entry={fields} />
+                ) : (
+                  <small>
+                    Changing the time or distance removes the recorded splits.
+                  </small>
+                ))}
               <div className="care-split">
                 <label>
                   Start time
@@ -553,6 +567,7 @@ export default function Health(props: Props) {
           {e.kind === "exercise" && (
             <>
               <strong className="journal-exercise">{exerciseSummary(e)}</strong>
+              <Splits entry={e} />
               {exerciseInfo(e) && <small>{exerciseInfo(e)}</small>}
             </>
           )}

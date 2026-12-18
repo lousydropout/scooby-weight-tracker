@@ -142,7 +142,14 @@ function Slides({
     return () => onDisplay?.();
   }, [current, onDisplay]);
   const date = formatDay(dayDate(current.day));
-  const { src, retry } = usePictures(profile, current);
+  const frame = useRef<HTMLDivElement>(null);
+  const { src, preview, retry } = usePictures(
+    profile,
+    current,
+    list[(index + 1) % list.length],
+    list[(index - 1 + list.length) % list.length],
+    frame,
+  );
   useEffect(() => {
     if (!playing || list.length < 2 || !src) return;
     const timer = setInterval(() => {
@@ -194,15 +201,16 @@ function Slides({
   return (
     <aside ref={el} className="photo-carousel" aria-label="Weight photos">
       <div
+        ref={frame}
         className="carousel-frame"
         onPointerDown={startSwipe}
         onPointerUp={finishSwipe}
         onPointerCancel={finishSwipe}
         onLostPointerCapture={finishSwipe}
       >
-        {src ? (
+        {src || preview ? (
           <img
-            src={src}
+            src={src || preview}
             draggable={false}
             alt={current.caption || "Photo from " + date}
           />

@@ -10,6 +10,7 @@ import {
 import * as apiGateway from "aws-cdk-lib/aws-apigatewayv2";
 import { CfnTable } from "aws-cdk-lib/aws-dynamodb";
 import { CfnFunction, CfnPermission } from "aws-cdk-lib/aws-lambda";
+import { CfnBucket, CfnBucketPolicy } from "aws-cdk-lib/aws-s3";
 import { Asset } from "aws-cdk-lib/aws-s3-assets";
 import type { Construct } from "constructs";
 
@@ -45,7 +46,67 @@ export class ScoobyStack extends Stack {
     );
     const pool = parameter("UserPoolId", "Existing Cognito user pool ID");
     const client = parameter("ClientId", "Existing Cognito app client ID");
+    const origins = [
+      "https://scooby.doingcloudstuff.com",
+      "https://www.scooby.doingcloudstuff.com",
+    ];
+    const originals = new CfnBucket(this, "Originals", {
+      bucketName: "scooby-originals-doingcloudstuff-us-west-2",
+      ownershipControls: {
+        rules: [{ objectOwnership: "BucketOwnerEnforced" }],
+      },
+      publicAccessBlockConfiguration: {
+        blockPublicAcls: true,
+        blockPublicPolicy: true,
+        ignorePublicAcls: true,
+        restrictPublicBuckets: true,
+      },
+      versioningConfiguration: { status: "Enabled" },
+      bucketEncryption: {
+        serverSideEncryptionConfiguration: [
+          { serverSideEncryptionByDefault: { sseAlgorithm: "AES256" } },
+        ],
+      },
+      corsConfiguration: {
+        corsRules: [
+          {
+            allowedMethods: ["GET", "PUT"],
+            allowedOrigins: origins,
+            allowedHeaders: [
+              "content-type",
+              "if-none-match",
+              "x-amz-checksum-sha256",
+              "cache-control",
+              "pragma",
+            ],
+            maxAge: 600,
+          },
+        ],
+      },
+    });
+    new CfnBucketPolicy(this, "OriginalsPolicy", {
+      bucket: originals.ref,
+      policyDocument: {
+        Version: "2012-10-17",
+        Statement: [
+          {
+            Effect: "Deny",
+            Principal: "*",
+            Action: "s3:*",
+            Resource: [originals.attrArn, originals.attrArn + "/*"],
+            Condition: { Bool: { "aws:SecureTransport": "false" } },
+          },
+          {
+            Effect: "Allow",
+            Principal: { AWS: role },
+            Action: ["s3:GetObject", "s3:PutObject"],
+            Resource: originals.attrArn + "/originals/*",
+          },
+        ],
+      },
+    });
     const variables = {
+      SCOOBY_ORIGINALS: originals.ref,
       SCOOBY_POOL: pool,
       SCOOBY_CLIENT: client,
       SCOOBY_SUBS: parameter(
@@ -90,10 +151,7 @@ export class ScoobyStack extends Stack {
         allowCredentials: true,
         allowHeaders: ["authorization", "content-type", "x-scooby"],
         allowMethods: ["GET", "POST", "OPTIONS"],
-        allowOrigins: [
-          "https://scooby.doingcloudstuff.com",
-          "https://www.scooby.doingcloudstuff.com",
-        ],
+        allowOrigins: origins,
         maxAge: 600,
       },
     });

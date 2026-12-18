@@ -132,7 +132,8 @@ export default function ImportPhotos({
         <>
           <p>
             {title}’s gallery · Shared with all three members. Check each date
-            before uploading. Location data is removed.
+            before uploading. Original files may include GPS location. Previews
+            omit it.
           </p>
           {missing > 1 && !reading && (
             <div className="fallback">

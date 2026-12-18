@@ -227,3 +227,25 @@
 dialog:has(.exercise-form) {
   scroll-padding-bottom: calc(90px + env(safe-area-inset-bottom));
 }
+.walk-splits {
+  grid-column: 1 / -1;
+  width: 100%;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.walk-splits summary {
+  cursor: pointer;
+  padding: 0.8rem 0;
+  font-weight: 700;
+  color: var(--mint);
+}
+.walk-splits table {
+  width: 100%;
+  font-size: clamp(0.72rem, 3.4vw, 0.88rem);
+  border-spacing: 0 0.5rem;
+  text-align: right;
+}
+.walk-splits :is(th, td):first-child {
+  text-align: left;
+}

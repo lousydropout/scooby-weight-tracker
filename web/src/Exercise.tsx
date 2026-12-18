@@ -3,6 +3,7 @@ import { MapPinIcon, PlayIcon, StopIcon } from "@phosphor-icons/react";
 import { localInput } from "./data";
 import { dayOf } from "./gallery";
 import { duration, meter, miles, type CareFields } from "./care";
+import Splits from "./Splits";
 import { Sheet } from "./Sheet";
 
 export function Exercise({
@@ -124,6 +125,7 @@ export function Exercise({
       day: dayOf(new Date(start)),
       startTime: localInput(new Date(start)).slice(11),
       seconds,
+      splits: counter.current!.splits(seconds),
       meters,
       distanceSource,
       note: "",
@@ -160,7 +162,7 @@ export function Exercise({
           </button>
           <p>
             {gps
-              ? "Allow location when prompted. Keep Scooby open with the screen on. Locking your phone or switching apps can leave gaps in distance. Only totals are saved."
+              ? "Allow location when prompted. Keep Scooby open with the screen on. Locking your phone or switching apps can leave gaps in distance. Five-minute splits are saved without a route."
               : "Time only. You can enter a distance when you stop."}
           </p>
           <button className="primary" onClick={begin}>
@@ -193,6 +195,13 @@ export function Exercise({
             <StopIcon weight="fill" />
             Stop exercise
           </button>
+          <Splits
+            entry={{
+              startTime: localInput(new Date(start)).slice(11),
+              ...stats,
+              splits: counter.current!.splits(stats.seconds),
+            }}
+          />
         </div>
       )}
     </Sheet>

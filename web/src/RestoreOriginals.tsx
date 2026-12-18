@@ -1,0 +1,316 @@
+import { useState, useRef, useEffect } from "react";
+import { Sheet } from "./Sheet";
+import { jpegUrl, captureLabel, type PhotoMeta } from "./gallery";
+import { prepare } from "./prepare";
+import { thumbnailCache } from "./thumbnails";
+import * as api from "./api";
+
+type Candidate = { image: PhotoMeta; url: string; pixels: Uint8ClampedArray };
+type Review = {
+  requestId: string;
+  file: File;
+  url: string;
+  captured: string;
+  choices: Candidate[];
+  index: number;
+  checked: boolean;
+  failure?: string;
+};
+
+async function pixels(url: string) {
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 12;
+  const context = canvas.getContext("2d")!;
+  context.drawImage(image, 0, 0, 12, 12);
+  return context.getImageData(0, 0, 12, 12).data;
+}
+
+// Rank by mean RGB difference. A matching camera clock helps separate
+// similar pictures, but can never confirm a pairing by itself.
+export function rankMatches(
+  source: Uint8ClampedArray,
+  captured: string,
+  album: Candidate[],
+) {
+  return album
+    .map((item) => {
+      let delta = 0;
+      for (let i = 0; i < source.length; i++)
+        if (i % 4 !== 3) delta += Math.abs(source[i] - item.pixels[i]);
+      const difference = delta / (source.length * 0.75);
+      const exact =
+        !!captured &&
+        item.image.captured.slice(0, 19) === captured.slice(0, 19);
+      return {
+        item,
+        score: difference - (exact ? 8 : 0),
+        possible: difference <= 24 || exact,
+      };
+    })
+    .sort((a, b) => a.score - b.score);
+}
+
+export default function RestoreOriginals({
+  profile,
+  images,
+  close,
+  sync,
+  authFailed,
+}: {
+  profile: string;
+  images: PhotoMeta[];
+  close: () => void;
+  sync: () => Promise<void>;
+  authFailed: (e: unknown) => boolean;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [reviews, set] = useState<Review[]>([]);
+  const [status, report] = useState("");
+  const [message, tell] = useState("");
+  const [saving, save] = useState(false);
+  const [count, restored] = useState(0);
+  const cancel = useRef(false);
+  useEffect(() => {
+    cancel.current = false;
+    return () => {
+      cancel.current = true;
+    };
+  }, []);
+  const eligible = images.filter((p) => !p.deleted && !p.original);
+  async function compare(files: File[]) {
+    if (!files.length) return;
+    report("Checking gallery…");
+    tell("");
+    const album: Candidate[] = [];
+    const load = thumbnailCache(profile);
+    let skipped = 0;
+    for (let i = 0; i < eligible.length; i += 5) {
+      if (cancel.current) return;
+      report("Checking gallery · " + (i + 1) + " of " + eligible.length);
+      await Promise.all(
+        eligible.slice(i, i + 5).map(async (image) => {
+          try {
+            const url = await new Promise<string | null>((done) =>
+              load(image, done),
+            );
+            if (url) album.push({ image, url, pixels: await pixels(url) });
+          } catch {
+            /* Other matches can still be reviewed. */
+          }
+        }),
+      );
+    }
+    if (!album.length) {
+      tell("Couldn’t load gallery photos. Please retry.");
+      report("");
+      return;
+    }
+    const batch: Review[] = [];
+    for (const [i, file] of files.entries()) {
+      if (cancel.current) return;
+      report("Comparing · " + (i + 1) + " of " + files.length);
+      try {
+        const { thumb, captured } = await prepare(file);
+        const url = jpegUrl(thumb);
+        const ranked = rankMatches(await pixels(url), captured, album);
+        batch.push({
+          requestId: crypto.randomUUID(),
+          file,
+          url,
+          captured,
+          choices: ranked.map((x) => x.item),
+          index: ranked[0].possible ? 0 : -1,
+          checked: false,
+        });
+      } catch {
+        skipped++;
+      }
+    }
+    if (cancel.current) return;
+    set(batch);
+    report("");
+    tell(
+      [
+        skipped ? skipped + " unreadable files." : "",
+        album.length < eligible.length ? "Some previews were unavailable." : "",
+        !batch.length ? "Choose another file." : "",
+      ]
+        .join(" ")
+        .trim(),
+    );
+  }
+  const chosen = reviews.filter((r) => r.checked);
+  const targets = chosen.map((r) => r.choices[r.index].image.id);
+  const duplicate = new Set(targets).size !== targets.length;
+  function patch(r: Review, fields: Partial<Review>) {
+    set((list) => list.map((v) => (v === r ? { ...r, ...fields } : v)));
+  }
+  async function attach() {
+    if (duplicate || saving || !chosen.length) return;
+    save(true);
+    const saved = new Set<string>();
+    for (const [i, r] of chosen.entries()) {
+      report("Restoring · " + (i + 1) + " of " + chosen.length);
+      const { id, version } = r.choices[r.index].image;
+      try {
+        await api.changePhoto(profile, {
+          action: "attachOriginal",
+          file: r.file,
+          id,
+          version,
+          requestId: r.requestId,
+        });
+        saved.add(id);
+      } catch (e) {
+        if (authFailed(e)) return;
+        patch(r, { failure: (e as Error).message });
+      }
+    }
+    await sync();
+    restored((n) => n + saved.size);
+    set((list) =>
+      list
+        .filter((r) => !r.checked || !saved.has(r.choices[r.index].image.id))
+        .map((r) => {
+          const choices = r.choices.filter((c) => !saved.has(c.image.id));
+          return { ...r, choices, index: choices.indexOf(r.choices[r.index]) };
+        }),
+    );
+    save(false);
+    report("");
+  }
+  return (
+    <Sheet
+      title="Restore originals"
+      close={close}
+      busy={saving}
+      dirty={chosen.length > 0}
+    >
+      <p>
+        Compare files on this device with {eligible.length} gallery photos
+        missing originals. Confirm each pair before uploading. Dates, favorites
+        and captions stay unchanged.
+      </p>
+      <small>
+        All three members can download original files, including any GPS
+        location.
+      </small>
+      {count > 0 && (
+        <p role="status">
+          {count} {count === 1 ? "original" : "originals"} restored
+        </p>
+      )}
+      {status && <p role="status">{status}</p>}
+      {message && <p>{message}</p>}
+      {!status && !reviews.length && eligible.length > 0 && (
+        <>
+          <input
+            hidden
+            ref={input}
+            multiple
+            type="file"
+            accept="image/*"
+            aria-label="Choose originals"
+            onChange={(e) => {
+              void compare(Array.from(e.target.files ?? []));
+              e.target.value = "";
+            }}
+          />
+          <button className="primary" onClick={() => input.current?.click()}>
+            Choose originals
+          </button>
+        </>
+      )}
+      {reviews.map((r, i) => {
+        const candidate = r.choices[r.index];
+        return (
+          <div className="restore-pair" key={i}>
+            <div className="restore-images">
+              <div>
+                <strong>Selected file</strong>
+                <img src={r.url} alt={r.file.name} />
+                <small>
+                  {r.file.name} · {captureLabel(r.captured)}
+                </small>
+              </div>
+              <div>
+                <strong>In Scooby</strong>
+                {candidate ? (
+                  <>
+                    <img src={candidate.url} alt={"Gallery photo " + (i + 1)} />
+                    <small>
+                      {candidate.image.day} ·{" "}
+                      {candidate.image.caption ||
+                        captureLabel(candidate.image.captured)}
+                    </small>
+                  </>
+                ) : (
+                  <p>No close match</p>
+                )}
+              </div>
+            </div>
+            <select
+              aria-label={"Match for " + r.file.name}
+              disabled={saving}
+              value={r.index}
+              onChange={(e) =>
+                patch(r, {
+                  index: Number(e.target.value),
+                  requestId: crypto.randomUUID(),
+                  checked: false,
+                  failure: "",
+                })
+              }
+            >
+              <option value={-1}>Choose a gallery photo</option>
+              {r.choices.map(({ image }, idx) => (
+                <option key={image.id} value={idx}>
+                  {idx + 1} · {image.day}{" "}
+                  {image.caption || image.captured.slice(11, 16)}
+                </option>
+              ))}
+            </select>
+            <div className="row spread">
+              <button
+                disabled={saving || !candidate}
+                className={r.checked ? "primary" : "link"}
+                aria-pressed={r.checked}
+                onClick={() => patch(r, { checked: !r.checked })}
+              >
+                {r.checked ? "✓ Confirmed" : "Confirm match"}
+              </button>
+              <button
+                disabled={saving}
+                onClick={() => set((list) => list.filter((x) => x !== r))}
+              >
+                Skip
+              </button>
+            </div>
+            {r.failure && <small role="alert">{r.failure}</small>}
+          </div>
+        );
+      })}
+      {duplicate && (
+        <p role="alert">Choose a different gallery photo for each file.</p>
+      )}
+      {reviews.length > 0 && !saving && (
+        <button
+          className="primary"
+          disabled={duplicate || !chosen.length}
+          onClick={attach}
+        >
+          Restore {chosen.length}{" "}
+          {chosen.length === 1 ? "original" : "originals"}
+        </button>
+      )}
+      {!reviews.length && !status && (
+        <button className="link" onClick={close}>
+          Done
+        </button>
+      )}
+    </Sheet>
+  );
+}

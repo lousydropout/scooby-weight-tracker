@@ -1,3 +1,6 @@
+import { prepare } from "./prepare";
+import { clearPictures } from "./pictureCache";
+import type { Original, PhotoMeta } from "./gallery";
 import type { Change, Reading, HistoryPage } from "./data";
 const base =
   import.meta.env.VITE_API_URL || "https://weights-api.doingcloudstuff.com";
@@ -13,6 +16,7 @@ let access = "",
   expiry = 0;
 let refreshing: Promise<void> | undefined;
 export function clearAccess() {
+  clearPictures();
   access = "";
   expiry = 0;
 }
@@ -156,7 +160,15 @@ export async function history(profile = "me"): Promise<HistoryPage> {
   return data;
 }
 export async function save(profile: string, change: Change): Promise<Reading> {
-  const result = await authenticated("/" + encodeURIComponent(profile), change);
+  const result = await authenticated(
+    "/" + encodeURIComponent(profile),
+    change.galleryPhoto?.file
+      ? {
+          ...change,
+          galleryPhoto: await withOriginal(profile, change.galleryPhoto),
+        }
+      : change,
+  );
   if (!result.record?.id)
     throw new ApiError("Couldn’t confirm the save. Try again.", 502);
   return result.record;
@@ -188,14 +200,17 @@ export async function galleryPhoto(
   profile: string,
   id: string,
   small = false,
+  mediumVersion?: number,
 ): Promise<string> {
   const result = await authenticated(
     "/" +
       encodeURIComponent(profile) +
       "?format=gallery-photo&id=" +
       encodeURIComponent(id) +
-      (small ? "&small=1" : ""),
+      (small ? "&small=1" : mediumVersion ? "&medium=1" : ""),
   );
+  if (result.needsMedium && mediumVersion)
+    void cacheMedium(profile, id, mediumVersion, result.photo).catch(() => {});
   if (!result.photo) throw new ApiError("Photo unavailable.", 404);
   return result.photo;
 }
@@ -204,7 +219,10 @@ export async function changePhoto(
   profile: string,
   body: object,
 ): Promise<import("./gallery").PhotoMeta> {
-  const result = await authenticated("/" + encodeURIComponent(profile), body);
+  const result = await authenticated(
+    "/" + encodeURIComponent(profile),
+    await withOriginal(profile, body),
+  );
   if (!result.image?.id)
     throw new ApiError("Could not confirm photo upload.", 502);
   return result.image;
@@ -228,4 +246,98 @@ export async function changePet(
   if (!result.pet?.name || typeof result.pet.version !== "number")
     throw new ApiError("Refresh to check the pet profile.", 502);
   return result.pet;
+}
+
+async function cacheMedium(
+  profile: string,
+  id: string,
+  version: number,
+  photo: string,
+) {
+  const bytes = Uint8Array.from(atob(photo), (c) => c.charCodeAt(0));
+  const { medium } = await prepare(
+    new File([bytes], "preview.jpg", { type: "image/jpeg" }),
+    "",
+  );
+  await authenticated("/" + encodeURIComponent(profile), {
+    action: "cacheMedium",
+    id,
+    version,
+    medium,
+  });
+}
+
+export async function sha256(file: Blob) {
+  const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return Array.from(new Uint8Array(hash), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+async function withOriginal(profile: string, body: object) {
+  if (!("file" in body) || !(body.file instanceof File)) return body;
+  const { file, ...payload } = body;
+  const original: Original = {
+    filename: file.name,
+    size: file.size,
+    sha256: await sha256(file),
+  };
+  const plan = await authenticated("/" + encodeURIComponent(profile), {
+    action: "uploadOriginal",
+    ...original,
+  });
+  if (!plan.url || !plan.checksum)
+    throw new ApiError("Couldn’t start original upload.", 502);
+  try {
+    const result = await fetch(plan.url, {
+      method: "PUT",
+      body: file,
+      credentials: "omit",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "If-None-Match": "*",
+        "x-amz-checksum-sha256": plan.checksum,
+      },
+      signal: AbortSignal.timeout(180000),
+    });
+    // An identical object may already exist after an interrupted operation.
+    // The API verifies the stored checksum and size in either case.
+    if (!result.ok && result.status !== 412) throw Error();
+  } catch {
+    throw new ApiError(
+      "Original upload interrupted. Check your connection and retry.",
+      0,
+    );
+  }
+  return { ...payload, original };
+}
+
+export async function originalFile(
+  profile: string,
+  image: Pick<PhotoMeta, "id" | "version" | "original">,
+  signal?: AbortSignal,
+) {
+  const { url } = await authenticated(
+    "/" +
+      encodeURIComponent(profile) +
+      "?format=original&id=" +
+      encodeURIComponent(image.id) +
+      "&version=" +
+      image.version,
+  );
+  if (!url) throw Error("Original unavailable.");
+  const response = await fetch(url, {
+    cache: "no-store",
+    credentials: "omit",
+    signal,
+  });
+  if (!response.ok) throw Error("Couldn’t download the original. Try again.");
+  const blob = await response.blob();
+  if (
+    !image.original ||
+    blob.size !== image.original.size ||
+    (await sha256(blob)) !== image.original.sha256
+  )
+    throw Error("Original verification failed. Refresh photos and retry.");
+  return blob;
 }

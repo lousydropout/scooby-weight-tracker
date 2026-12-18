@@ -690,3 +690,35 @@ dialog.lightbox {
 .all-grid .album-tile {
   aspect-ratio: 1;
 }
+.restore-pair {
+  min-width: 0;
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.restore-pair select {
+  width: 100%;
+  margin: 10px 0;
+}
+.restore-images {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.restore-images img {
+  display: block;
+  width: 100%;
+  height: clamp(100px, 23dvh, 220px);
+  object-fit: contain;
+  background: var(--surface);
+  border-radius: 12px;
+  margin-block: 6px;
+}
+.viewer-info .original {
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+}
+.viewer-info .original button {
+  color: var(--mint);
+  font-size: 0.9rem;
+}

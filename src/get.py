@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 
-from helpers import album, dynamodb, profiles, records
+from helpers import album, dynamodb, originals, profiles, records
 from helpers.access import permitted, reply
 from helpers.diagnostics import log_issue
 
@@ -70,7 +70,13 @@ def handler(event: dict, context) -> dict:
     ):
         return reply(404, {"message": "Unknown tracker."})
     query = event.get("queryStringParameters") or {}
-    if query.get("format") in ("history", "photo", "gallery-photo", "gallery"):
+    if query.get("format") in (
+        "history",
+        "photo",
+        "gallery-photo",
+        "gallery",
+        "original",
+    ):
         table = boto3.resource("dynamodb").Table(TABLE_NAME)
         if query["format"] == "history":
             # Older clients treat every non-Scooby option as a person.
@@ -86,8 +92,26 @@ def handler(event: dict, context) -> dict:
             return reply(404, {"message": "Unknown tracker."})
         if query["format"] == "gallery":
             return reply(200, {"images": album.listing(table, name)})
+        if query["format"] == "original":
+            if not viewer:
+                return reply(403, {"message": "Profile unavailable."})
+            try:
+                key = album.key(name, album.identifier(query.get("id")))
+            except (ValueError, AttributeError, TypeError):
+                return reply(400, {"message": "Invalid photo ID."})
+            return originals.download(
+                name,
+                table.get_item(Key=key, ConsistentRead=True).get("Item"),
+                query.get("version"),
+            )
         if query["format"] == "gallery-photo":
-            return album.image(table, name, query.get("id"), query.get("small") == "1")
+            return album.image(
+                table,
+                name,
+                query.get("id"),
+                query.get("small") == "1",
+                query.get("medium") == "1",
+            )
         if query["format"] == "photo":
             return records.photo(table, name, query.get("id"))
     if name != profiles.DOG:

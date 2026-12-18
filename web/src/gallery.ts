@@ -1,6 +1,8 @@
 import { formatDay } from "./data.ts";
 import { dayInput, dayNumber, parseDay } from "./dates.ts";
+export type Original = { filename: string; size: number; sha256: string };
 export type PhotoMeta = {
+  original?: Original;
   loggedBy?: string;
   id: string;
   day: string;
@@ -11,7 +13,13 @@ export type PhotoMeta = {
   favorite: boolean;
   deleted: boolean;
 };
-export type Prepared = { jpeg: string; thumb: string; captured: string };
+export type Prepared = {
+  file?: File;
+  medium?: string;
+  jpeg: string;
+  thumb: string;
+  captured: string;
+};
 export type PhotoWrite = Prepared & { day: string; caption: string };
 export const dayOf = (date: Date) => dayInput(dayNumber(date));
 export const dayDate = (day: string) => new Date(day + "T12:00:00");

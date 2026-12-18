@@ -29,6 +29,7 @@ import { dayInput, parseDay } from "./dates";
 import { formatDay, type Reading } from "./data";
 import { dayDate, type PhotoMeta } from "./gallery";
 import { thumbnailCache } from "./thumbnails";
+import Splits from "./Splits";
 import { Viewer, ordered } from "./PhotoViewer";
 import { Sheet } from "./Sheet";
 import * as api from "./api";
@@ -588,6 +589,7 @@ export function ActivityPanel(props: Shared) {
             <b>{e.title}</b>
             <span>{short(e.day)}</span>
             <small>{exerciseSummary(e)}</small>
+            <Splits entry={e} />
             {exerciseInfo(e) && <small>{exerciseInfo(e)}</small>}
           </div>
         ))

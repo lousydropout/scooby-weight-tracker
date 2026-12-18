@@ -76,6 +76,24 @@ def fields(body):
         ):
             raise ValueError
         data.update(seconds=seconds, meters=meters, distanceSource=source)
+        if "splits" in body:
+            splits = body["splits"]
+            second, values = splits["second"], splits["meters"]
+            if (
+                not clock
+                or type(second) is not int
+                or not 0 <= second < 60
+                or not isinstance(values, list)
+                or len(values)
+                != (int(clock[-2:]) % 5 * 60 + second + seconds + 299) // 300
+                or any(v is not None and (type(v) is not int or v < 0) for v in values)
+                or source == "manual"
+            ):
+                raise ValueError
+            measured = [v for v in values if v is not None]
+            if (sum(measured) if measured else None) != meters:
+                raise ValueError
+            data["splits"] = {"second": second, "meters": values}
     if kind == "medication":
         dosage = album.caption(body.get("dosage", ""))
         if len(dosage) > 120 or type(body["active"]) is not bool:
@@ -87,6 +105,18 @@ def fields(body):
 def present(row):
     data = fields(
         row
+        | (
+            {
+                "splits": {
+                    "second": int(row["splits"]["second"]),
+                    "meters": [
+                        None if v is None else int(v) for v in row["splits"]["meters"]
+                    ],
+                }
+            }
+            if "splits" in row
+            else {}
+        )
         | {
             k: int(row[k])
             for k in ("repeatDays", "seconds", "meters")

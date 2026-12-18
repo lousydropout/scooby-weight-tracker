@@ -127,3 +127,48 @@ it("creates a paginated PDF with recorded weights, health events, current medica
     ).getPageCount(),
   ).toBe(1);
 });
+
+import { splitRows } from "../src/Splits";
+it("divides a 09:03:17 walk at clock boundaries with partial first and last splits", () => {
+  const t = new Date(2026, 11, 1, 9, 3, 17).getTime();
+  const tracker = meter(t);
+  const seconds = 14 * 60;
+  const splits = tracker.splits(seconds);
+  expect(splits).toEqual({ second: 17, meters: [null, null, null, null] });
+  const rows = splitRows("09:03", seconds, splits);
+  expect(rows.map((s) => s.from)).toEqual([
+    "09:03:17",
+    "09:05:00",
+    "09:10:00",
+    "09:15:00",
+  ]);
+  expect(rows.map((s) => s.seconds)).toEqual([103, 300, 300, 137]);
+  expect(rows.at(-1)?.to).toBe("09:17:17");
+});
+it("splits a measured segment across midnight and keeps rounding consistent", () => {
+  const t = new Date(2026, 11, 1, 23, 59, 55).getTime();
+  const tracker = meter(t);
+  tracker.add(fix(t, 0), t);
+  tracker.add(fix(t + 10000, 0.0001), t + 10000);
+  const values = tracker.splits(10);
+  expect(values.meters).toEqual([6, 5]);
+  expect(splitRows("23:59", 10, values).map((r) => r.to)).toEqual([
+    "00:00:00",
+    "00:00:05",
+  ]);
+  expect(values.meters.reduce<number>((sum, m) => sum + (m ?? 0), 0)).toBe(
+    tracker.summary(t + 10000).meters,
+  );
+  expect(JSON.stringify(values)).not.toMatch(/latitude|longitude/);
+});
+it("does not invent distance during missing intervals or append zero-length splits", () => {
+  const t = new Date(2026, 11, 1, 12, 5, 0).getTime();
+  const tracker = meter(t);
+  tracker.add(fix(t, 0), t);
+  tracker.add(fix(t + 10000, 0.0001), t + 10000);
+  tracker.interrupt();
+  tracker.add(fix(t + 601000, 1), t + 601000);
+  tracker.add(fix(t + 611000, 1.0001), t + 611000);
+  expect(tracker.splits(900).meters).toEqual([11, null, 11]);
+  expect(meter(t).splits(300).meters).toEqual([null]);
+});

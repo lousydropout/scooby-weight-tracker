@@ -1,3 +1,4 @@
+import { clearPictures } from "../src/pictureCache";
 import { afterEach, beforeEach, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
@@ -39,6 +40,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  clearPictures();
   vi.useRealTimers();
   if (typeof document !== "undefined") localStorage.clear();
 });

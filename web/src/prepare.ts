@@ -50,7 +50,7 @@ export async function prepare(
         ? data.split(",")[1]
         : "";
     }
-    // Only new JPEG pixels and the capture time leave the browser.
+    // Only the display copies are flattened. Keep the selected file for the private archive.
     const thumb = [240, 184, 128, 96].reduce(
       (saved, n) => (saved && saved.length <= 21840 ? saved : render(n, 0.65)),
       "",
@@ -65,7 +65,18 @@ export async function prepare(
       [640, 0.5],
     ]) {
       const jpeg = render(edge, quality);
-      if (jpeg && jpeg.length <= 327680) return { jpeg, thumb, captured };
+      if (jpeg && jpeg.length <= 327680) {
+        for (const [size, q] of [
+          [800, 0.78],
+          [720, 0.68],
+          [640, 0.55],
+          [480, 0.45],
+        ]) {
+          const medium = render(size, q);
+          if (medium && medium.length <= 122880)
+            return { file, medium, jpeg, thumb, captured };
+        }
+      }
     }
     throw new Error("Choose a smaller photo.");
   } finally {

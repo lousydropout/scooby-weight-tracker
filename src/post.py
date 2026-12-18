@@ -6,7 +6,7 @@ import boto3
 from boto3.dynamodb.types import DYNAMODB_CONTEXT
 from botocore.exceptions import BotoCoreError, ClientError
 
-from helpers import album, care, milestones, profiles, records
+from helpers import album, care, milestones, originals, profiles, records
 from helpers.access import parse_body, permitted, reply, session
 from helpers.diagnostics import log_issue
 
@@ -62,13 +62,22 @@ def handler(event: dict, context) -> dict:
         return reply(404, {"message": "Unknown tracker."})
     if event.get("body") and name:
         try:
-            body = parse_body(event, limit=480000)
+            body = parse_body(event, limit=520000)
         except (ValueError, TypeError):
             return reply(400, {"message": "Invalid request."})
         viewer = profiles.viewer(event)
         actor = viewer if name not in profiles.PEOPLE else None
         if (name != profiles.DOG or "pair" in body) and not viewer:
             return reply(403, {"message": "Profile unavailable."})
+        if (
+            body.get("action") in ("uploadOriginal", "attachOriginal", "cacheMedium")
+            and not viewer
+        ):
+            return reply(403, {"message": "Profile unavailable."})
+        if body.get("action") == "uploadOriginal":
+            return originals.upload(name, body)
+        if body.get("action") == "cacheMedium":
+            return album.cache_medium(SCOOBY_TABLE, name, body)
         if body.get("action") == "setActivityGoals":
             if not profiles.viewer(event):
                 return reply(403, {"message": "Profile unavailable."})

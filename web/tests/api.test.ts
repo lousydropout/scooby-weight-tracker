@@ -212,3 +212,77 @@ it("saves daily goals on the selected profile and rejects an unconfirmed revisio
     status: 502,
   });
 });
+
+it.each([200, 412])(
+  "archives bytes before the gallery write and safely retries an existing file (%i)",
+  async (status) => {
+    const file = new File(["abc"], "Scooby.jpg");
+    tokens();
+    reply({ url: "https://storage.test/put", checksum: "checksum" });
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("", { status }));
+    reply({ image: image() });
+    await api.changePhoto("scooby", {
+      action: "addPhoto",
+      file,
+      thumb: "preview",
+    });
+    const original = {
+      filename: file.name,
+      size: 3,
+      sha256:
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    };
+    expect(request(1).body).toEqual({ action: "uploadOriginal", ...original });
+    expect(vi.mocked(fetch).mock.calls[2][1]).toMatchObject({
+      method: "PUT",
+      body: file,
+      credentials: "omit",
+      headers: { "If-None-Match": "*", "x-amz-checksum-sha256": "checksum" },
+    });
+    expect(request(3).body).toEqual({
+      action: "addPhoto",
+      thumb: "preview",
+      original,
+    });
+  },
+);
+it("does not write a weigh-in if archiving fails", async () => {
+  const file = new File(["abc"], "Scooby.jpg");
+  tokens();
+  reply({ url: "https://storage.test/put", checksum: "checksum" });
+  vi.mocked(fetch).mockResolvedValueOnce(new Response("", { status: 403 }));
+  await expect(
+    api.save("scooby", {
+      action: "add",
+      requestId: "test",
+      galleryPhoto: {
+        file,
+        day: "2025-02-01",
+        caption: "",
+        jpeg: "large",
+        thumb: "tiny",
+        captured: "",
+      },
+    }),
+  ).rejects.toThrow(/interrupted/);
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+it("checks original downloads against the stored digest", async () => {
+  tokens();
+  const file = new Blob(["abc"]);
+  const row = {
+    ...image(),
+    original: {
+      filename: "dog.jpg",
+      size: file.size,
+      sha256: await api.sha256(file),
+    },
+  };
+  for (const content of ["abc", "abd"]) {
+    reply({ url: "https://storage.test/get" });
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(content));
+    const blob = api.originalFile("scooby", row);
+    if (content === "abc") expect(await (await blob).text()).toBe(content);
+    else await expect(blob).rejects.toThrow(/verification/);
+  }
+});
