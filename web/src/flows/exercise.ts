@@ -267,7 +267,11 @@ export const exerciseMachine = setup({
         hidden: {},
         stopping: {
           on: {
+            // Freeze the checkpoint while waiting for the device's final draft.
             STOP: {},
+            STATUS: {},
+            AWAKE: {},
+            SAMPLE: {},
             FINISHED: {
               target: "#exercise.review",
               actions: { type: "review", params: ({ event }) => event.draft },

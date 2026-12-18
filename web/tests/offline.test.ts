@@ -304,6 +304,7 @@ it("bounds exponential retries, waits for manual retry, then drains and stops", 
   actor.send({ type: "STOP" });
   clock.increment(60000);
   expect(actor.getSnapshot().context).toEqual({
+    rescan: false,
     viewer: "",
     attempt: 0,
     error: "",

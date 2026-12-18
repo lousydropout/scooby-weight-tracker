@@ -44,7 +44,12 @@ export function problem(error: unknown) {
 // locally for explicit review while the remaining queue keeps moving.
 export const offlineMachine = setup({
   types: {} as {
-    context: { viewer: string; attempt: number; error: string };
+    context: {
+      viewer: string;
+      attempt: number;
+      error: string;
+      rescan: boolean;
+    };
     events:
       { type: "SYNC"; viewer: string } | { type: "STOP" } | { type: "RETRY" };
   },
@@ -59,11 +64,11 @@ export const offlineMachine = setup({
   },
 }).createMachine({
   initial: "idle",
-  context: { viewer: "", attempt: 0, error: "" },
+  context: { viewer: "", attempt: 0, error: "", rescan: false },
   on: {
     STOP: {
       target: ".idle",
-      actions: assign({ viewer: "", attempt: 0, error: "" }),
+      actions: assign({ viewer: "", attempt: 0, error: "", rescan: false }),
     },
   },
   states: {
@@ -76,6 +81,15 @@ export const offlineMachine = setup({
       },
     },
     sending: {
+      entry: assign({ rescan: false }),
+      on: {
+        // A new item may commit after the last pending() read but before it
+        // resolves empty. Coalesce arrivals without interrupting the write.
+        SYNC: {
+          guard: ({ context, event }) => context.viewer === event.viewer,
+          actions: assign({ rescan: true }),
+        },
+      },
       invoke: {
         src: "write",
         input: ({ context }) => context.viewer,
@@ -88,6 +102,11 @@ export const offlineMachine = setup({
               { type: "processed", params: ({ event }) => event.output! },
               assign({ attempt: 0, error: "" }),
             ],
+          },
+          {
+            guard: ({ context }) => context.rescan,
+            target: "sending",
+            reenter: true,
           },
           { target: "idle", actions: assign({ attempt: 0, error: "" }) },
         ],
