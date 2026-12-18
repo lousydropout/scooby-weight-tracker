@@ -562,7 +562,10 @@ it("handles another member archiving the selected pet on refresh or during a swi
   );
   await heading("Vincent");
   history.mockResolvedValueOnce(page("scooby"));
-  input("Choose profile", "scooby");
+  // Flush the profile switch and its window listeners before reconnecting.
+  await act(async () => {
+    input("Choose profile", "scooby");
+  });
   await heading("Scooby");
   history.mockResolvedValueOnce(archived).mockResolvedValueOnce({
     ...page("vincent"),
@@ -570,6 +573,7 @@ it("handles another member archiving the selected pet on refresh or during a swi
   });
   fireEvent(window, new Event("online"));
   await heading("Vincent");
+  expect(history.mock.calls.slice(-2)).toEqual([["scooby"], ["vincent"]]);
   expect(screen.getByLabelText("Choose profile")).not.toHaveTextContent(
     "Scooby",
   );
