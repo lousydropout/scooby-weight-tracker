@@ -1,0 +1,24 @@
+# The iOS project uses only these native files and four pure web modules.
+/*
+!/mobile
+/mobile/*
+!/mobile/App.tsx
+!/mobile/index.ts
+!/mobile/package.json
+!/mobile/bun.lock
+!/mobile/tsconfig.json
+!/mobile/metro.config.cjs
+!/mobile/app.json
+!/mobile/eas.json
+!/mobile/.env.production.local
+!/mobile/src
+!/mobile/scripts
+!/mobile/assets
+!/web
+/web/*
+!/web/src
+/web/src/*
+!/web/src/data.ts
+!/web/src/dates.ts
+!/web/src/gallery.ts
+!/web/src/weigh.ts

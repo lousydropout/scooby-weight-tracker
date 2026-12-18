@@ -1,5 +1,7 @@
 # Scooby
 
+The [React Native and Expo prototype](mobile/README.md) includes local testing instructions and the iOS release checklist. The web tracker and AWS deployment remain independent.
+
 [Open the tracker](https://scooby.doingcloudstuff.com/). Sign in with an approved email address and the one-time code. A cached installation may need a reload after the upgrade from the PIN screen.
 
 Tap a weigh-in to edit its weight, local date, time or note, or to delete it. Undo is available for ten seconds. After that, use **Settings → Deleted weigh-ins** to restore it. Deleted items stay in DynamoDB and are excluded from the chart and current weight. All approved accounts share the same history and editing rights.

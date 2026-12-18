@@ -1,0 +1,50 @@
+{
+  "name": "scooby-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start",
+    "ios": "expo start --ios",
+    "android": "expo start --android",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test tests",
+    "export:ios": "expo export --platform ios --clear",
+    "prepare:ios": "bun scripts/prepare.mjs",
+    "eas-build-pre-install": "node scripts/prepare.mjs --check",
+    "test:api": "bun test ./checks/family.spec.ts",
+    "check:ios": "node scripts/check-export.mjs"
+  },
+  "dependencies": {
+    "@expo-google-fonts/dm-sans": "^0.4.2",
+    "@react-native-community/datetimepicker": "9.2.1",
+    "@react-native-community/netinfo": "12.0.1",
+    "expo": "~58.1.4",
+    "expo-crypto": "~58.0.9",
+    "expo-file-system": "~58.0.18",
+    "expo-font": "~58.0.12",
+    "expo-image-manipulator": "~58.0.16",
+    "expo-image-picker": "~58.0.10",
+    "expo-local-authentication": "~58.0.3",
+    "expo-notifications": "~58.1.12",
+    "expo-secure-store": "~58.0.4",
+    "expo-splash-screen": "~58.0.15",
+    "expo-sqlite": "~58.0.19",
+    "expo-status-bar": "~58.0.6",
+    "lucide-react-native": "^1.94.0",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-svg": "15.16.0"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3"
+  },
+  "packageManager": "bun@1.4.5",
+  "overrides": {
+    "minimatch": "11.0.17",
+    "css-what": "8.1.0"
+  }
+}

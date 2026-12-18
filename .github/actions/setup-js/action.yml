@@ -14,7 +14,7 @@ runs:
         cd "$GITHUB_WORKSPACE"
         version=1.4.5
         sha256=94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb
-        for manifest in package.json web/package.json; do
+        for manifest in package.json web/package.json mobile/package.json; do
           test "$(node -p "require('./$manifest').packageManager")" = "bun@$version"
         done
         cd "$RUNNER_TEMP"

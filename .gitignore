@@ -21,3 +21,13 @@ coverage/
 web/test-results/
 web/playwright-report/
 web/.e2e-dist/
+mobile/.env*
+mobile/.expo/
+mobile/dist/
+mobile/ios/
+mobile/android/
+mobile/credentials.json
+mobile/*.ipa
+mobile/*.p8
+mobile/*.p12
+mobile/*.mobileprovision

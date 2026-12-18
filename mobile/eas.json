@@ -1,0 +1,15 @@
+{
+  "cli": { "version": ">= 28.5.0", "appVersionSource": "remote" },
+  "build": {
+    "base": { "node": "24.11.0", "bun": "1.4.5" },
+    "simulator": { "extends": "base", "ios": { "simulator": true } },
+    "production": {
+      "extends": "base",
+      "distribution": "store",
+      "autoIncrement": true,
+      "environment": "production",
+      "ios": { "simulator": false }
+    }
+  },
+  "submit": { "production": { "ios": {} } }
+}
