@@ -61,6 +61,8 @@ GitHub Actions runs four checks on pushes and pull requests. Use Python 3.13 and
 - Vitest and React Testing Library cover the PWA and service worker. Line, statement, branch and function coverage must each reach 80% overall.
 - Playwright exercises the production build configuration with a local API in desktop Chromium and mobile WebKit. The server on `127.0.0.1:4281` uses the Python handlers with a fresh in-memory DynamoDB table per test. Login uses a fake code. Tests never send email or write to the live tracker.
 
+The [Scooby tests workflow](https://github.com/lousydropout/scooby-weight-tracker/actions/workflows/tests.yml) has read-only access to repository contents. Scooby's Actions settings allow external actions only at the pinned commits for `actions/checkout`, `actions/setup-node` and `actions/setup-python`. When upgrading one, add the reviewed commit SHA to **Settings → Actions → General** before updating `.github/workflows/tests.yml`. Remove the old entry after the new run passes.
+
 From the repository root, run the Lambda tests and the infrastructure checks.
 
 ```sh
