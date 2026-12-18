@@ -620,19 +620,23 @@ test("photo arrows select the matching weigh-in on history and the full-screen g
   await expect(chart.getByRole("complementary")).toContainText(
     "Photo · May 2, 2024",
   );
-  await expect(chart.locator(".graph-reading")).toContainText("141.0 lb");
-  await expect(chart.locator(".graph-reading")).toContainText(
-    "Nearest weigh-in",
-  );
-  await expect(chart.locator(".graph-reading")).toContainText("May 1, 2024");
-  await expect(chart.locator(".graph-focus")).toBeVisible();
+  await expect(chart.locator(".graph-reading")).toContainText("≈141.5 lb");
+  await expect(chart.locator(".graph-reading")).toContainText("Estimated");
+  await expect(chart.locator(".graph-reading")).toContainText("May 2, 2024");
+  await expect(chart.locator(".graph-focus.estimated")).toBeVisible();
+  await expect(chart.getByRole("button", { name: "Edit" })).toHaveCount(0);
+  await chart.getByRole("button", { name: "Add weigh-in" }).click();
+  await expect(page.getByLabel("Date and time")).toHaveValue(/^2024-05-02T/);
+  await expect(weight(page, "Vincent")).toHaveValue("");
+  await button(page, "Close").click();
   await chart.getByRole("button", { name: "Previous photo" }).click();
   await expect(chart.locator(".graph-reading")).toContainText("143.0 lb");
   await expect(chart.locator(".graph-focus")).toBeVisible();
   await button(page, "Close full screen").click();
   await button(page, "Previous photo").click();
-  await expect(summary).toContainText("Nearest weigh-in");
-  await expect(summary).toContainText("May 1, 2024");
+  await expect(summary).toContainText("Estimated");
+  await expect(summary).toContainText("≈141.5 lb");
+  await expect(summary).toContainText("May 2, 2024");
   await expect(
     page.getByRole("complementary", { name: "Weight photos" }),
   ).toContainText("Photo · May 2, 2024");

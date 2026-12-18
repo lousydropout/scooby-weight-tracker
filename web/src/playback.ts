@@ -47,36 +47,63 @@ function shuffle(list: Picture[], seed: number) {
     [list[i], list[j]] = [list[j], list[i]];
   }
 }
-// Gallery days are local calendar dates. A legacy attachment belongs to one
-// specific reading, while a gallery photo can share its date with several.
-export function readingForPhoto(
-  rows: Reading[],
+
+export type Estimate = {
+  day: number;
+  x: number;
+  y: number;
+  row?: undefined;
+  before: Sample;
+  after: Sample;
+};
+export type ChartPoint = Sample | Estimate;
+const pounds = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+export const chartWeight = (value: number) => pounds.format(value);
+
+// Samples are ordered by local time. Use calendar days for the fraction so
+// a clock change cannot move the estimate. Use that same fraction on both
+// axes so the marker stays on the straight line between the measurements.
+export function pointOnDay(
+  points: Sample[],
+  day: number,
+  preferred?: string | null,
+): ChartPoint | undefined {
+  const i = points.findIndex((p) => p.day >= day);
+  if (i < 0) return;
+  const after = points[i];
+  if (after.day === day) {
+    let exact = after;
+    for (let j = i; j < points.length && points[j].day === day; j++) {
+      exact = points[j];
+      if (exact.row.id === preferred) break;
+    }
+    return exact;
+  }
+  if (!i) return;
+  const before = points[i - 1];
+  const fraction = (day - before.day) / (after.day - before.day);
+  return {
+    day,
+    before,
+    after,
+    x: before.x + (after.x - before.x) * fraction,
+    y: before.y + (after.y - before.y) * fraction,
+  };
+}
+
+export function photoPoint(
+  points: Sample[],
   photo: Picture,
   preferred?: string | null,
 ) {
-  const target = parseDay(photo.day);
-  const preferredId = photo.legacy ? photo.id : preferred;
-  let best: Reading | undefined;
-  let bestDay = Infinity;
-  let distance = Infinity;
-  for (const row of rows) {
-    if (row.deleted) continue;
-    const day = dayNumber(new Date(row.at));
-    const gap = Math.abs(day - target);
-    if (gap > distance || (gap === distance && day > bestDay)) continue;
-    // Equal distances favor the earlier day. Within that day keep the
-    // selected reading when possible, otherwise use the latest measurement.
-    if (
-      day === bestDay &&
-      best &&
-      (best.id === preferredId || (row.id !== preferredId && row.at <= best.at))
-    )
-      continue;
-    best = row;
-    bestDay = day;
-    distance = gap;
-  }
-  return best;
+  return pointOnDay(
+    points,
+    parseDay(photo.day),
+    photo.legacy ? photo.id : preferred,
+  );
 }
 
 export function pictureDays(rows: Reading[], images: PhotoMeta[]) {

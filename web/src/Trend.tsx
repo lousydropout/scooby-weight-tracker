@@ -1,5 +1,5 @@
 import { PhotoCarousel, type ProfilePhotos } from "./PhotoCarousel";
-import type { Picture } from "./playback";
+import { samples, type ChartPoint, type Picture } from "./playback";
 import {
   Area,
   ReferenceDot,
@@ -22,6 +22,7 @@ const windows = [
 export default function Trend({
   rows,
   photos,
+  add,
   preview,
   highlight,
   onBrowse,
@@ -33,7 +34,8 @@ export default function Trend({
   rows: Reading[];
   photos: ProfilePhotos;
   preview?: Picture;
-  highlight?: Reading;
+  highlight?: ChartPoint;
+  add: (day: string) => void;
   onBrowse: (photo?: Picture) => void;
   title: string;
   choose: (r: Reading) => void;
@@ -47,14 +49,15 @@ export default function Trend({
     () => trendData(rows, requestedRange),
     [rows, requestedRange],
   );
-  const range = highlight && !recent.includes(highlight) ? 0 : requestedRange;
+  const range =
+    highlight &&
+    (highlight.row
+      ? !recent.includes(highlight.row)
+      : !recent.includes(highlight.before.row))
+      ? 0
+      : requestedRange;
   const data = useMemo(
-    () =>
-      (range === requestedRange ? recent : trendData(rows, 0)).map((row) => ({
-        x: Date.parse(row.at),
-        y: Number(row.weight),
-        row,
-      })),
+    () => samples(range === requestedRange ? recent : rows),
     [rows, range, recent, requestedRange],
   );
   const vals = data.map((p) => p.y);
@@ -130,11 +133,11 @@ export default function Trend({
                   {highlight && (
                     <ReferenceDot
                       className="photo-point"
-                      x={Date.parse(highlight.at)}
-                      y={Number(highlight.weight)}
+                      x={highlight.x}
+                      y={highlight.y}
                       r={6}
-                      fill="var(--mint)"
-                      stroke="var(--bg)"
+                      fill={highlight.row ? "var(--mint)" : "var(--bg)"}
+                      stroke={highlight.row ? "var(--bg)" : "var(--mint)"}
                       strokeWidth={2}
                     />
                   )}
@@ -158,7 +161,8 @@ export default function Trend({
             rows={rows}
             months={range}
             initialPhoto={preview}
-            initialReading={highlight?.id}
+            initialReading={highlight?.row?.id}
+            add={add}
             photos={photos}
             choose={choose}
             edit={edit}

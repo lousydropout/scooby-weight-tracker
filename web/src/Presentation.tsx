@@ -12,9 +12,16 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import type { Reading } from "./data";
-import { dateOf, formatDay, formatTime, weightText } from "./data";
+import { dateOf, formatDay, formatTime } from "./data";
 import { dayInput, dayNumber } from "./dates";
-import { samples, defaultStart, timeline, frameDelay } from "./playback";
+import {
+  pointOnDay,
+  chartWeight,
+  samples,
+  defaultStart,
+  timeline,
+  frameDelay,
+} from "./playback";
 import { Trace } from "./Trace";
 import { pictureKey, usePictures } from "./usePictures";
 import "./graph.css";
@@ -26,6 +33,7 @@ export default function Presentation({
   profile,
   title,
   edit,
+  add,
   close,
 }: {
   rows: Reading[];
@@ -33,6 +41,7 @@ export default function Presentation({
   profile: string;
   title: string;
   edit: (row: Reading) => void;
+  add: (day: string) => void;
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -55,7 +64,11 @@ export default function Presentation({
     frames.findIndex((p) => p.id === selected),
   );
   const step = frames[index],
-    current = readings[step?.through],
+    current = step?.row
+      ? readings[step.through]
+      : step
+        ? pointOnDay(readings, step.day)
+        : undefined,
     row = current?.row;
   const atEnd = index === frames.length - 1;
   const picture = pictures[index],
@@ -199,22 +212,27 @@ export default function Presentation({
             <div
               className={
                 "show-content" +
-                (!row ? " photos-only" : anyPhotos ? " has-images" : "")
+                (!current ? " photos-only" : anyPhotos ? " has-images" : "")
               }
             >
-              {row && (
+              {current && (
                 <div className="show-info">
                   <div className="row spread">
                     <div>
                       <div className="show-weight">
-                        {weightText(current.y)} <span>lb</span>
+                        {!row && "≈"}
+                        {chartWeight(current.y)} <span>lb</span>
                       </div>
                       <div className="show-date">
-                        {current.day !== step.day && "Last weigh-in · "}
-                        {formatDay(dateOf(row))} · {formatTime(dateOf(row))}
+                        {row
+                          ? formatDay(dateOf(row)) +
+                            " · " +
+                            formatTime(dateOf(row))
+                          : "Estimated · " +
+                            formatDay(dayDate(dayInput(step.day)))}
                       </div>
                     </div>
-                    {step.row && (
+                    {step.row && row && (
                       <button
                         className="edit-point"
                         aria-haspopup="dialog"
@@ -227,8 +245,20 @@ export default function Presentation({
                         Edit
                       </button>
                     )}
+                    {!row && (
+                      <button
+                        className="edit-point"
+                        aria-haspopup="dialog"
+                        onClick={() => {
+                          play(false);
+                          add(dayInput(step.day));
+                        }}
+                      >
+                        Add weigh-in
+                      </button>
+                    )}
                   </div>
-                  {step.row && row.note && (
+                  {step.row && row?.note && (
                     <div className="show-note" key={row.id}>
                       {row.note}
                     </div>
@@ -274,15 +304,14 @@ export default function Presentation({
                   )}
                 </figure>
               )}
-              {row && (
+              {current && (
                 <div
                   className={
                     "graph-area show-graph" + (active ? " animating" : "")
                   }
                   aria-label={
-                    row
-                      ? "Weight trend through " + formatDay(dateOf(row))
-                      : "Weight trend"
+                    "Weight trend through " +
+                    formatDay(dayDate(dayInput(step.day)))
                   }
                 >
                   <Trace
@@ -314,7 +343,11 @@ export default function Presentation({
                     aria-label="Presentation position"
                     aria-valuetext={
                       formatDay(dayDate(dayInput(step.day))) +
-                      (step.row ? ", " + weightText(current.y) + " lb" : "")
+                      (current
+                        ? (row ? ", " : ", estimated ") +
+                          chartWeight(current.y) +
+                          " lb"
+                        : "")
                     }
                     onChange={(e) => seek(Number(e.target.value))}
                   />

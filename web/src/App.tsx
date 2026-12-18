@@ -27,8 +27,8 @@ import "@fontsource-variable/dm-sans";
 import * as api from "./api";
 import { ThemePicker, useAppearance } from "./ThemePicker";
 import { Sheet } from "./Sheet";
-import { readingForPhoto, type Picture } from "./playback";
-import { byDay, dayOf } from "./gallery";
+import { chartWeight, photoPoint, samples, type Picture } from "./playback";
+import { byDay, dayDate, dayOf } from "./gallery";
 import { Editor, AddPet } from "./Editor";
 import { people } from "./weigh";
 import { SavedPhoto } from "./Photo";
@@ -176,7 +176,8 @@ const Gallery = lazy(() => import("./Gallery"));
 const Presentation = lazy(() => import("./Presentation"));
 const Trend = lazy(() => import("./Trend"));
 type Panel =
-  | { mode: "new" | "settings" | "addPet" }
+  | { mode: "new"; day?: string }
+  | { mode: "settings" | "addPet" }
   | { mode: "edit" | "delete"; row: Reading };
 function Tracker({
   page,
@@ -233,14 +234,17 @@ function Tracker({
     ? subset.filter((r) => keyMonth(dateOf(r)) === filter)
     : subset;
   const latest = visible[0];
-  const summary =
-    (preview && visible.find((row) => row.id === chosen)) || latest;
+  const points = useMemo(() => samples(visible), [visible]);
+  const summary = preview ? photoPoint(points, preview, chosen) : points.at(-1);
   function browsePhoto(photo?: Picture) {
     setPreview(photo);
     if (!photo) return;
-    const reading = readingForPhoto(visible, photo, chosen);
+    const reading = photoPoint(points, photo, chosen)?.row;
     setChosen(reading?.id ?? null);
     if (reading) revealReading(reading);
+  }
+  function addOn(day: string) {
+    show({ mode: "new", day });
   }
   function show(next: Panel | null) {
     setError("");
@@ -592,17 +596,24 @@ function Tracker({
           {!bin && latest && (
             <div className="summary">
               <div className="current">
-                <div className="now">
-                  {weightText(Number(summary.weight))} <span>lb</span>
-                </div>
+                {summary && (
+                  <div className="now">
+                    {!summary.row && "≈"}
+                    {chartWeight(summary.y)} <span>lb</span>
+                  </div>
+                )}
                 {preview && (
                   <small className="reading-date-label">
-                    {dayOf(dateOf(summary)) === preview.day
-                      ? "Weigh-in"
-                      : "Nearest weigh-in"}
+                    {!summary
+                      ? "No weigh-in"
+                      : summary.row
+                        ? "Weigh-in"
+                        : "Estimated"}
                   </small>
                 )}
-                <div>{formatDay(dateOf(summary))}</div>
+                <div>
+                  {formatDay(preview ? dayDate(preview.day) : dateOf(latest))}
+                </div>
                 <button
                   className="present-button"
                   onClick={present}
@@ -617,6 +628,7 @@ function Tracker({
                   photos={{ profile, images }}
                   title={title}
                   rows={visible}
+                  add={addOn}
                   preview={preview}
                   highlight={preview ? summary : undefined}
                   onBrowse={browsePhoto}
@@ -854,6 +866,7 @@ function Tracker({
             images={images}
             rows={visible}
             profile={profile}
+            add={addOn}
             edit={edit}
             close={() => setPresenting(false)}
           />
@@ -948,6 +961,7 @@ function Tracker({
           ) : (
             <Editor
               page={{ ...page, ...roster }}
+              initialDay={panel.mode === "new" ? panel.day : undefined}
               row={panel.mode === "edit" ? panel.row : undefined}
               commit={commit}
               busy={busy}

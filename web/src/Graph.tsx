@@ -1,3 +1,4 @@
+import { dayDate } from "./gallery";
 import { PhotoCarousel, type ProfilePhotos } from "./PhotoCarousel";
 import { useEffect, useRef, useState, useMemo } from "react";
 import type { PointerEvent } from "react";
@@ -11,16 +12,9 @@ import {
   PlayIcon,
   ArrowUpRightIcon,
 } from "@phosphor-icons/react";
-import {
-  type Reading,
-  dateOf,
-  formatDay,
-  formatTime,
-  weightText,
-} from "./data";
+import { type Reading, dateOf, formatDay, formatTime } from "./data";
 import {
   days,
-  dayNumber,
   dayInput,
   parseDay,
   preset,
@@ -32,9 +26,10 @@ import "./graph.css";
 
 import {
   type Picture,
-  readingForPhoto,
+  chartWeight,
+  photoPoint,
+  type ChartPoint,
   samples,
-  type Sample,
 } from "./playback";
 import { Trace, horizontal } from "./Trace";
 const intervals = [
@@ -48,6 +43,7 @@ export function Graph({
   rows,
   photos,
   months,
+  add,
   initialPhoto,
   initialReading,
   choose,
@@ -59,6 +55,7 @@ export function Graph({
   rows: Reading[];
   photos: ProfilePhotos;
   months: number;
+  add: (day: string) => void;
   initialPhoto?: Picture;
   initialReading?: string;
   choose: (r: Reading) => void;
@@ -89,17 +86,8 @@ export function Graph({
   const [photo, setPhoto] = useState<Picture | undefined>(initialPhoto);
   const [displayed, setDisplayed] = useState<Picture>();
   function browsePhoto(next?: Picture) {
-    const row = next && readingForPhoto(rows, next, selected);
     setPhoto(next);
-    select(row?.id);
-    // A photo near a zoom boundary can be closer to a reading just outside it.
-    if (row) {
-      const day = dayNumber(dateOf(row));
-      setW((previous) => ({
-        start: Math.min(previous.start, day),
-        end: Math.max(previous.end, day),
-      }));
-    }
+    select(next ? photoPoint(points, next, selected)?.row?.id : undefined);
   }
   function inspect(id?: string) {
     setPhoto(undefined);
@@ -123,16 +111,10 @@ export function Graph({
   // An explicit tap takes priority. During playback follow the displayed
   // photo without changing the user's zoom window.
   const following = photo ?? (!selected ? displayed : undefined);
-  const activeId =
-    selected ??
-    (following &&
-      readingForPhoto(
-        data.map((p) => p.row),
-        following,
-      )?.id);
-  const active =
-    data.find((p) => p.row.id === activeId) ?? data[data.length - 1];
-  const x = (p: Sample) => horizontal(p, w);
+  const active = following
+    ? photoPoint(points, following, selected)
+    : (data.find((p) => p.row.id === selected) ?? data.at(-1));
+  const x = (p: ChartPoint) => horizontal(p, w);
   const width = days(w);
   function move(next: WindowDays) {
     setW(next);
@@ -273,7 +255,7 @@ export function Graph({
             );
           })}
         </div>
-        {active ? (
+        {active?.row ? (
           <div className="graph-inspect row">
             <button
               className="graph-reading"
@@ -282,13 +264,9 @@ export function Graph({
                 choose(active.row);
               }}
             >
-              <b>{weightText(active.y)} lb</b>
+              <b>{chartWeight(active.y)} lb</b>
               <span>
-                <span className="reading-date-label">
-                  {following && following.day !== dayInput(active.day)
-                    ? "Nearest weigh-in"
-                    : "Weigh-in"}
-                </span>
+                <span className="reading-date-label">Weigh-in</span>
                 {formatDay(dateOf(active.row))} ·{" "}
                 {formatTime(dateOf(active.row))}
               </span>
@@ -304,6 +282,28 @@ export function Graph({
             >
               <PencilSimpleIcon />
               Edit
+            </button>
+          </div>
+        ) : following ? (
+          <div className="graph-inspect row">
+            <div className="graph-reading photo-weight" role="status">
+              {active && <b>≈{chartWeight(active.y)} lb</b>}
+              <span>
+                <span className="reading-date-label">
+                  {active ? "Estimated" : "No weigh-in"}
+                </span>
+                {formatDay(dayDate(following.day))}
+              </span>
+            </div>
+            <button
+              className="edit-point"
+              aria-haspopup="dialog"
+              onClick={() => {
+                setPhoto(following);
+                add(following.day);
+              }}
+            >
+              Add weigh-in
             </button>
           </div>
         ) : (

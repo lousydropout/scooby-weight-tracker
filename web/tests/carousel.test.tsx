@@ -2,7 +2,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { it, expect, vi } from "vitest";
 import { PhotoCarousel } from "../src/PhotoCarousel";
-import { readingForPhoto } from "../src/playback";
+import { photoPoint, samples, chartWeight } from "../src/playback";
 import { parseDay } from "../src/dates";
 import * as api from "../src/api";
 import { image, reading } from "./fixtures";
@@ -139,16 +139,17 @@ it("uses the gallery day, retains a matching selection and otherwise picks the l
     { ...reading("gone"), at: "2025-03-01T14:00:00Z", deleted: true },
   ];
   const photo = { ...image(), captured: "2025-03-02T01:00:00+10:00" };
-  expect(readingForPhoto(rows, photo)).toBe(last);
-  expect(readingForPhoto(rows, photo, "gone")).toBe(last);
-  expect(readingForPhoto(rows, photo, "first")).toBe(first);
+  const points = samples(rows);
+  expect(photoPoint(points, photo)?.row).toBe(last);
+  expect(photoPoint(points, photo, "gone")?.row).toBe(last);
+  expect(photoPoint(points, photo, "first")?.row).toBe(first);
   expect(
-    readingForPhoto(rows, { ...photo, legacy: true, id: "first" }, "last"),
+    photoPoint(points, { ...photo, legacy: true, id: "first" }, "last")?.row,
   ).toBe(first);
-  expect(readingForPhoto(rows, image("none", "2025-03-02"), "first")).toBe(
-    first,
-  );
-  expect(readingForPhoto([], photo)).toBeUndefined();
+  expect(
+    photoPoint(points, image("outside", "2025-03-02"), "first"),
+  ).toBeUndefined();
+  expect(photoPoint([], photo)).toBeUndefined();
 });
 it("keeps the selected photo while resuming rotation and clears the manual selection", async () => {
   landscape();
@@ -179,12 +180,33 @@ it("keeps the selected photo while resuming rotation and clears the manual selec
   expect(screen.getByAltText("Park")).toBeVisible();
   expect(button("Pause photo rotation")).toBeVisible();
 });
-it("chooses the earlier day for ties even if the later day was selected, skipping deleted readings", () => {
-  const a = reading("a", "11", "2025-03-08"),
-    b = reading("b", "12", "2025-03-10");
-  const photo = image("between", "2025-03-09");
-  const removed = { ...reading("c", "13", "2025-03-09"), deleted: true };
-  expect(readingForPhoto([a, b, removed], photo, b.id)).toBe(a);
-  expect(readingForPhoto([b, removed, a], photo, b.id)).toBe(a);
-  expect(readingForPhoto([a, b], image("outside", "2025-03-30"))).toBe(b);
+it("interpolates by calendar days across daylight saving without rounding the input or extrapolating", () => {
+  const a = reading("a", "11.123", "2025-03-08"),
+    b = reading("b", "12.22", "2025-03-10");
+  const points = samples([
+    b,
+    { ...reading("x", "20", "2025-03-09"), deleted: true },
+    a,
+  ]);
+  const result = photoPoint(points, image("gap", "2025-03-09"), "b")!;
+  expect(result.row).toBeUndefined();
+  expect(result.y).toBeCloseTo(11.6715);
+  expect(result.x).toBeCloseTo((points[0].x + points[1].x) / 2);
+  expect(chartWeight(result.y)).toBe("11.7");
+  expect(a.weight).toBe("11.123");
+  expect(photoPoint(points, image("before", "2025-03-07"))).toBeUndefined();
+  expect(photoPoint(points, image("after", "2025-03-11"))).toBeUndefined();
+});
+it("uses the last measurement before and first after a photo, with one decimal even for whole pounds", () => {
+  const points = samples([
+    reading("first", "24", "2026-10-14"),
+    { ...reading("second", "36", "2026-10-14"), at: "2026-10-14T15:00:00Z" },
+    reading("third", "36.2", "2026-12-03"),
+    { ...reading("fourth", "38", "2026-12-03"), at: "2026-12-03T16:00:00Z" },
+  ]);
+  const result = photoPoint(points, image("gap", "2026-11-20"))!;
+  expect(result.y).toBeCloseTo(36.148);
+  expect(chartWeight(result.y)).toBe("36.1");
+  expect(chartWeight(36)).toBe("36.0");
+  expect(chartWeight(36.15)).toBe("36.2");
 });

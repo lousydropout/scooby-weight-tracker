@@ -433,3 +433,17 @@ dialog.graph-view {
     display: none;
   }
 }
+.graph-focus.estimated .graph-dot {
+  background: var(--bg);
+  border-color: var(--mint);
+  outline: none;
+}
+.photo-weight {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.graph-inspect .edit-point,
+.show-info .edit-point {
+  flex-shrink: 0;
+}

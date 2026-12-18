@@ -67,6 +67,7 @@ export function AddPet({
 }
 
 export function Editor({
+  initialDay,
   page,
   row,
   commit,
@@ -74,6 +75,7 @@ export function Editor({
   error,
 }: {
   page: HistoryPage;
+  initialDay?: string;
   row?: Reading;
   commit: (v: Change, target: string) => void;
   busy: boolean;
@@ -96,7 +98,11 @@ export function Editor({
   );
   const weight = weights[target] ?? "";
   const [opened] = useState(() => new Date());
-  const [at, setAt] = useState(() => localInput(row ? dateOf(row) : opened));
+  const [at, setAt] = useState(() =>
+    initialDay
+      ? initialDay + localInput(opened).slice(10)
+      : localInput(row ? dateOf(row) : opened),
+  );
   const [note, setNote] = useState(row?.note ?? "");
   const [validation, setValidation] = useState("");
   const pending = useRef<{ target: string; change: Change } | null>(null);

@@ -19,6 +19,7 @@ function props() {
     onBrowse: vi.fn(),
     photos: { profile: "pet-1", images: [] },
     rows,
+    add: vi.fn(),
     edit: vi.fn(),
     present: vi.fn(),
     choose: vi.fn(),
@@ -240,7 +241,7 @@ it("can browse beyond a tapped point, zoom, and edit the photo's matching readin
   expect(callbacks.edit).toHaveBeenCalledWith(rows[0]);
 });
 
-it("moves from Oct 14 to Dec 3 for a Nov 20 photo and keeps the correct Edit target even across a zoom boundary", async () => {
+it("marks a Nov 20 estimate with one decimal inside a zoom window ending before the next measurement", async () => {
   vi.stubGlobal("matchMedia", () => ({
     matches: true,
     addEventListener: vi.fn(),
@@ -270,16 +271,21 @@ it("moves from Oct 14 to Dec 3 for a Nov 20 photo and keeps the correct Edit tar
   const old = parseFloat(cursor());
   click("Previous photo");
   expect(caption()).toHaveTextContent("Photo · Nov 20, 2026");
-  expect(button(/36.2 lb/)).toHaveTextContent("Nearest weigh-in");
-  expect(button(/36.2 lb/)).toHaveTextContent("Dec 3, 2026");
-  expect(screen.getByLabelText("Through")).toHaveValue("2026-12-03");
+  const info = screen.getByRole("status");
+  expect(info).toHaveTextContent("≈36.1 lb");
+  expect(info).toHaveTextContent("Estimated");
+  expect(info).toHaveTextContent("Nov 20, 2026");
+  expect(screen.getByLabelText("Through")).toHaveValue("2026-11-21");
   expect(parseFloat(cursor())).toBeGreaterThan(old);
-  click("Edit");
-  expect(callbacks.edit).toHaveBeenCalledWith(december);
+  expect(container.querySelector(".graph-focus.estimated")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+  click("Add weigh-in");
+  expect(callbacks.add).toHaveBeenCalledWith("2026-11-20");
+  expect(callbacks.edit).not.toHaveBeenCalled();
   await screen.findByAltText("Sunrise");
 });
 
-it("keeps the nearest date in sync when full-screen photo rotation resumes", async () => {
+it("keeps the interpolated value in sync when full-screen photo rotation resumes", async () => {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: query.includes("orientation"),
     addEventListener: vi.fn(),
@@ -298,7 +304,7 @@ it("keeps the nearest date in sync when full-screen photo rotation resumes", asy
   vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(
     new DOMRect(0, 0, 200, 150),
   );
-  expect(button(/12.7 lb/)).toHaveTextContent("Nearest weigh-in");
+  expect(screen.getByRole("status")).toHaveTextContent("≈12.7 lb");
   click("Pause photo rotation");
   click("Start photo rotation");
   await act(async () => {
@@ -307,3 +313,37 @@ it("keeps the nearest date in sync when full-screen photo rotation resumes", asy
   expect(panel).toHaveTextContent("Photo · Jan 1, 2025");
   expect(button(/12.2 lb/)).toHaveTextContent("Jan 1, 2025");
 });
+
+it.each(["chronological", "shuffle"])(
+  "shows one-decimal estimates in %s playback and keeps them out of recorded history",
+  async (mode) => {
+    vi.spyOn(api, "galleryPhoto").mockResolvedValue("YWJj");
+    const cb = show(
+      [image("mid", "2026-11-20"), image("after", "2026-12-05")],
+      [
+        reading("oct", "36.012", "2026-10-14"),
+        reading("dec", "36.201", "2026-12-03"),
+      ],
+    );
+    input("Photo order", mode);
+    expect(document.querySelector(".show-weight")).toHaveTextContent("36.0 lb");
+    click("Next slide");
+    await screen.findByRole("img", { name: /Nov 20/ });
+    expect(document.querySelector(".show-weight")).toHaveTextContent(
+      "≈36.2 lb",
+    );
+    expect(document.querySelector(".show-date")).toHaveTextContent(
+      "Estimated · Nov 20",
+    );
+    expect(document.querySelector(".graph-focus.estimated")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    click("Add weigh-in");
+    expect(cb.add).toHaveBeenCalledWith("2026-11-20");
+    click("Next slide");
+    expect(button("Edit")).toBeVisible();
+    expect(document.querySelector(".graph-focus.estimated")).toBeNull();
+    click("Next slide");
+    await screen.findByRole("img", { name: /Dec 5/ });
+    expect(document.querySelector(".show-weight")).toBeNull();
+  },
+);
