@@ -1,42 +1,87 @@
-import { createMemo, createSignal } from "solid-js";
+import { createMemo, createSignal, Show, untrack } from "solid-js";
 import { duration, miles, type CareFields } from "./care";
 import "./splits.css";
 
-export function splitRows(
-  time: string,
-  seconds: number,
-  splits: NonNullable<CareFields["splits"]>,
-) {
-  const [hour, minute] = time.split(":").map(Number);
-  let clock = hour * 3600 + minute * 60 + splits.second;
-  const end = clock + seconds;
-  return splits.meters.map((meters) => {
-    const from = clock;
-    clock = Math.min(end, from + 300 - (from % 300));
-    return {
-      from: duration(from % 86400),
-      to: duration(clock % 86400),
-      seconds: clock - from,
-      meters,
-    };
-  });
-}
+import {
+  splitRows,
+  splitAmount,
+  splitLabel,
+  type SplitMetric,
+} from "./exerciseInsights";
+export { splitRows } from "./exerciseInsights";
 type Metric = "seconds" | "meters";
 type Row = ReturnType<typeof splitRows>[number];
 
-function Bars(props: { rows: Row[]; metric: Metric; peak?: number }) {
-  const distance = createMemo(() => props.metric === "meters");
-  const peak = createMemo(() =>
-    distance()
-      ? (props.peak ?? Math.max(1, ...props.rows.map((r) => r.meters ?? 0)))
-      : 300,
+const units = {
+  seconds: "elapsed",
+  meters: "mi",
+  pace: "min/mi",
+  speed: "mph",
+};
+const names = {
+  seconds: "Duration per 5-minute split in minutes and seconds",
+  meters: "Distance per 5-minute split in miles",
+  pace: "Pace per 5-minute split in minutes per mile",
+  speed: "Speed per 5-minute split in miles per hour",
+};
+const buttons = {
+  seconds: "Duration (min:sec)",
+  meters: "Distance (mi)",
+  pace: "Pace",
+  speed: "Speed",
+};
+
+function Bars(props: {
+  rows: Row[];
+  base?: Metric;
+  peak?: number;
+  partial: boolean;
+}) {
+  const [metric, select] = createSignal<SplitMetric>(
+    untrack(() => props.base) ?? "seconds",
   );
-  const missing = createMemo(
-    () => distance() && props.rows.every((r) => r.meters === null),
+  const measured = createMemo(() => props.rows.some((r) => r.meters !== null));
+  const choices = createMemo<SplitMetric[]>(() => [
+    "seconds",
+    "meters",
+    ...(measured() ? (["pace", "speed"] as const) : []),
+  ]);
+  const values = createMemo(() =>
+    props.rows.map((row) => splitAmount(row, metric())),
   );
+  const peak = createMemo(() => {
+    if (metric() === "seconds") return 300;
+    if (metric() === "meters" && props.peak) return props.peak;
+    return Math.max(...values().map((n) => n ?? 0)) || 1;
+  });
   return (
     <>
-      {missing() ? (
+      {
+        <div
+          class={
+            props.base ? "split-controls day-split-controls" : "split-controls"
+          }
+          role="group"
+          aria-label="Split chart metric"
+        >
+          {choices().map((m) => (
+            <button
+              type="button"
+              aria-pressed={metric() === m ? "true" : "false"}
+              onClick={() => select(m)}
+            >
+              {props.base && (m === "seconds" || m === "meters")
+                ? m === "seconds"
+                  ? "Time"
+                  : "Miles"
+                : buttons[m]}
+            </button>
+          ))}
+        </div>
+      }
+      {metric() === "pace" && <small>Minutes per mile · Lower is faster</small>}
+      {metric() === "speed" && <small>Average speed · mph</small>}
+      {metric() !== "seconds" && !measured() ? (
         <small class="split-empty">
           No distance recorded for this session.
         </small>
@@ -45,28 +90,21 @@ function Bars(props: { rows: Row[]; metric: Metric; peak?: number }) {
           class="split-plot"
           role="group"
           tabindex="0"
-          aria-label={
-            distance()
-              ? "Distance per 5-minute split in miles"
-              : "Duration per 5-minute split in minutes and seconds"
-          }
+          aria-label={names[metric()]}
         >
-          {props.rows.map((row) => {
-            const amount = () => row[props.metric];
-            const value = () =>
-              distance()
-                ? row.meters === null
-                  ? "—"
-                  : miles(row.meters)
-                : duration(row.seconds).slice(3);
+          {props.rows.map((row, i) => {
+            const amount = () => values()[i];
+            const value = () => splitLabel(amount(), metric());
             const label = () =>
               row.from +
               "–" +
               row.to +
               " · " +
               (amount() === null
-                ? "No measured distance"
-                : value() + (distance() ? " mi" : " elapsed"));
+                ? row.meters === 0
+                  ? "No pace at zero distance"
+                  : "No measured distance"
+                : value() + " " + units[metric()]);
             return (
               <div
                 class="split-column"
@@ -90,11 +128,18 @@ function Bars(props: { rows: Row[]; metric: Metric; peak?: number }) {
           })}
         </div>
       )}
-      {distance() &&
-        !missing() &&
-        props.rows.some((r) => r.meters === null) && (
-          <small>Striped intervals have no measured distance.</small>
+      {metric() !== "seconds" &&
+        measured() &&
+        values().some((n) => n === null) && (
+          <small>
+            {metric() === "pace"
+              ? "Pace needs a positive measured distance."
+              : "Striped intervals have no measured distance."}
+          </small>
         )}
+      {(metric() === "speed" || metric() === "pace") && props.partial && (
+        <small>GPS gaps may affect these estimates.</small>
+      )}
     </>
   );
 }
@@ -107,7 +152,6 @@ export default function Splits(props: {
   dayMetric?: Metric;
   dayPeak?: number;
 }) {
-  const [metric, select] = createSignal<Metric>("seconds");
   const [expanded, expand] = createSignal(false);
   const rows = createMemo(() => {
     const { startTime, seconds, splits } = props.entry;
@@ -119,19 +163,19 @@ export default function Splits(props: {
     <>
       {rows().length > 0 && (
         <div class="walk-splits">
-          {props.dayMetric && (
-            <>
-              <div class="split-caption">
-                5-minute splits ·{" "}
-                {props.dayMetric === "meters" ? "Miles" : "Minutes & seconds"}
-              </div>
-              <Bars
-                rows={rows()}
-                metric={props.dayMetric}
-                peak={props.dayPeak}
-              />
-            </>
-          )}
+          <Show keyed when={props.dayMetric}>
+            {(base) => (
+              <>
+                <div class="split-caption">5-minute splits</div>
+                <Bars
+                  rows={rows()}
+                  base={base}
+                  peak={props.dayPeak}
+                  partial={props.entry.distanceSource === "partial"}
+                />
+              </>
+            )}
+          </Show>
           <details onToggle={(e) => expand(e.currentTarget.open)}>
             <summary>
               {props.dayMetric
@@ -141,29 +185,10 @@ export default function Splits(props: {
             {expanded() && (
               <>
                 {!props.dayMetric && (
-                  <>
-                    <div
-                      class="split-controls"
-                      role="group"
-                      aria-label="Split chart metric"
-                    >
-                      <button
-                        type="button"
-                        aria-pressed={metric() === "meters" ? "true" : "false"}
-                        onClick={() => select("meters")}
-                      >
-                        Distance (mi)
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={metric() === "seconds" ? "true" : "false"}
-                        onClick={() => select("seconds")}
-                      >
-                        Duration (min:sec)
-                      </button>
-                    </div>
-                    <Bars rows={rows()} metric={metric()} />
-                  </>
+                  <Bars
+                    rows={rows()}
+                    partial={props.entry.distanceSource === "partial"}
+                  />
                 )}
                 <table>
                   <thead>

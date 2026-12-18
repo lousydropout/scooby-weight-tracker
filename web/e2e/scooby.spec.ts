@@ -1902,6 +1902,24 @@ test("shows clock-aligned duration and distance bars for separate sessions on on
   await button(page, "View exercise analytics").click();
   await button(page, "Day").click();
   await page.getByLabel("Exercise date").fill(day);
+  await expect(button(page, "Timeline")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await button(page, "Totals").click();
+  await expect(page.locator(".clock-scale")).toHaveCount(0);
+  await button(page, "Timeline").click();
+  await expect(page.locator(".clock-scale")).toContainText("09:0019:00");
+  const firstWalk = page.locator(".session").first();
+  await firstWalk.getByRole("button", { name: "Pace", exact: true }).click();
+  await expect(firstWalk.getByRole("img").first()).toHaveAccessibleName(
+    "09:03:27–09:05:00 · 24:57 min/mi",
+  );
+  await firstWalk.getByRole("button", { name: "Speed", exact: true }).click();
+  await expect(firstWalk.getByRole("img").first()).toHaveAccessibleName(
+    "09:03:27–09:05:00 · 2.4 mph",
+  );
+  await firstWalk.getByRole("button", { name: "Time", exact: true }).click();
   const plots = page.locator(".split-plot");
   await expect(plots).toHaveCount(2);
   await expect(plots.first().getByRole("img")).toHaveCount(4);
@@ -1928,6 +1946,12 @@ test("shows clock-aligned duration and distance bars for separate sessions on on
   await expect(
     page.getByRole("cell", { name: "09:15:00–09:17:27" }),
   ).toBeVisible();
+  await button(page, "Week").click();
+  await expect(page.getByLabel("Weekly comparison")).toContainText("01:14:00");
+  await button(page, "30 days").click();
+  await expect(page.getByLabel("Daily averages")).toContainText("1/30");
+  await button(page, /Fastest 5-minute split/).click();
+  await expect(button(page, "Day")).toHaveAttribute("aria-pressed", "true");
   await button(page, "Health").click();
   await page.getByText("5-minute splits · 4").click();
   await button(page, "Distance (mi)").click();

@@ -273,3 +273,42 @@ it("shows one session total for a legacy session", () => {
   expect(screen.getByLabelText("Session totals")).toHaveTextContent("00:20:00");
   expect(screen.getByText(/No 5-minute splits/)).toBeVisible();
 });
+it("changes session views and highlights the fastest complete split", () => {
+  const { container } = withSessions(evening, morning, { ...play, day: today });
+  click("Day");
+  expect(screen.getByText("Time unknown")).toBeVisible();
+  click("Totals");
+  expect(screen.queryByText("Time unknown")).toBeNull();
+  click("Timeline");
+  const sessions = container.querySelectorAll<HTMLElement>(".session");
+  click("Speed", sessions[0]);
+  expect(screen.getByLabelText("09:03:27–09:05:00 · 2.4 mph")).toBeVisible();
+  expect(screen.getByText(/GPS gaps/)).toBeVisible();
+  click("Pace", sessions[1]);
+  expect(screen.getByLabelText(/No pace at zero distance/)).toBeVisible();
+  expect(screen.getByLabelText(/20:05:00.*40:14 min\/mi/)).toBeVisible();
+  click("Miles", sessions[0]);
+  expect(screen.getByLabelText(/Distance per/)).toBeVisible();
+  click("Week");
+  click(/Fastest 5-minute split/);
+  expect(button("Day")).toHaveAttribute("aria-pressed", "true");
+  click(/Most time in a day/);
+  click(/Most sessions in a day/);
+  expect(screen.getByLabelText("Exercise date")).toHaveValue(today);
+});
+it("updates comparison and averages as the user navigates historical dates", () => {
+  withSessions(morning, play);
+  expect(screen.getByLabelText("Weekly comparison")).toHaveTextContent(
+    "Dec 14–18",
+  );
+  expect(screen.getByText(/Same number of active days/)).toBeVisible();
+  click("30 days");
+  expect(screen.getByLabelText("Daily averages")).toHaveTextContent("2/30");
+  expect(screen.getByLabelText(/Active dates/).children).toHaveLength(30);
+  click("Previous period");
+  expect(screen.getByLabelText("Weekly comparison")).toHaveTextContent(
+    "Dec 7–13",
+  );
+  input("Exercise date", "2026-10-15");
+  expect(screen.getByText(/No sessions in these 30 days/)).toBeVisible();
+});

@@ -27,7 +27,7 @@
 }
 .split-controls {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(4.3rem, 1fr));
   background: var(--field);
   border-radius: 12px;
   gap: 3px;
@@ -97,4 +97,39 @@
   padding: 10px;
   background: var(--field);
   border-radius: 10px;
+}
+.split-controls:has(button:nth-child(4)) {
+  grid-template-columns: 1fr 1fr;
+}
+.split-controls + small {
+  margin-bottom: 6px;
+}
+.split-column {
+  overflow-wrap: anywhere;
+}
+.day-split-controls:has(button:nth-child(4)) {
+  grid-template-columns: repeat(4, 1fr);
+}
+@media (orientation: landscape) and (max-height: 450px) {
+  .session {
+    padding: 4px 0;
+    row-gap: 0;
+  }
+  .session .split-caption {
+    margin: 2px 0;
+    font-size: 13px;
+  }
+  .session .split-controls {
+    margin-bottom: 2px;
+    padding: 0;
+  }
+  .session .split-plot {
+    padding-block: 4px;
+  }
+  .session .split-column {
+    gap: 2px;
+  }
+  .session .split-controls + small {
+    margin-bottom: 2px;
+  }
 }

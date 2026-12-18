@@ -15,7 +15,7 @@ The immediate goal is to make the family’s weight history useful at a glance w
 
 ## Pet health and activity
 
-The pet dashboard combines weight changes, daily goal progress, reminders and recent photos. Activity insights show individual sessions, day, week and month totals, streaks and records. The PWA has an exercise timer, foreground GPS estimates, a health journal, shared reminders, opt-in daily push notifications and private vet reports. The next field check is a physical iPhone walk with a known distance, a screen lock, a low-power interruption and a return to the app. Verify Home Screen push delivery and the notification link on that phone.
+The pet dashboard combines weight changes, daily goal progress, reminders and recent photos. Activity insights show a daily session timeline, five-minute pace and speed, matched weekday comparisons, monthly totals, rolling 7- and 30-day averages, streaks and records. The PWA has an exercise timer, foreground GPS estimates, a health journal, shared reminders, opt-in daily push notifications and private vet reports. The next field check is a physical iPhone walk with a known distance, a screen lock, a low-power interruption and a return to the app. Verify Home Screen push delivery and the notification link on that phone.
 
 ## Next PWA work
 

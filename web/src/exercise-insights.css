@@ -1,0 +1,81 @@
+.session-bars .activity-tabs,
+.exercise-trends .activity-tabs {
+  margin: 0 0 6px;
+}
+.session-bars .session-track {
+  overflow: hidden;
+}
+.clock-scale {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px calc(5.5rem + 8px) 0 calc(max(3.2rem, 22%) + 8px);
+}
+.clock-scale small {
+  font-size: 12px;
+}
+.exercise-trends {
+  background: var(--surface);
+  border-radius: 20px;
+  padding: 14px;
+  margin: 12px 0;
+  font-variant-numeric: tabular-nums;
+}
+.exercise-trends h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.exercise-trends .activity-tabs button {
+  font-size: 14px;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+.exercise-trends table {
+  font-size: clamp(13px, 3.6vw, 15px);
+  width: 100%;
+  text-align: right;
+  border-collapse: collapse;
+  margin-top: 6px;
+}
+.exercise-trends :is(td, th) {
+  padding: 7px 0;
+}
+.exercise-trends th:first-child {
+  text-align: left;
+}
+.exercise-trends thead,
+.exercise-trends tbody tr + tr {
+  color: var(--muted);
+}
+.exercise-trends tbody tr {
+  border-top: 1px solid var(--line);
+}
+.exercise-trends tbody tr:first-child {
+  font-weight: 650;
+}
+.daily-means {
+  display: flex;
+  justify-content: space-between;
+  margin: 12px 0;
+}
+.active-strip {
+  display: flex;
+  gap: 3px;
+  margin-bottom: 6px;
+}
+.active-strip i {
+  height: 12px;
+  flex: 1;
+  border-radius: 3px;
+  background: var(--line);
+}
+.active-strip i.active {
+  background: var(--mint);
+}
+.exercise-trends .row h3:after {
+  display: none;
+}
+@media (max-width: 370px) {
+  .exercise-trends .row {
+    flex-wrap: wrap;
+  }
+}

@@ -30,6 +30,8 @@ import { dayInput, parseDay } from "./dates";
 import { formatDay, type Reading } from "./data";
 import { dayDate, type PhotoMeta } from "./gallery";
 import { thumbnailCache } from "./thumbnails";
+import { bests, sessionRates } from "./exerciseInsights";
+import { DailyTimeline, WeekComparison, DailyAverages } from "./ExerciseTrends";
 import Splits from "./Splits";
 import { Viewer, ordered } from "./PhotoViewer";
 import { Sheet } from "./Sheet";
@@ -439,8 +441,10 @@ export function ActivityPanel(props: Shared) {
     period() === "Day"
       ? result()
           .sessions.slice()
-          .sort((a, b) =>
-            (a.startTime ?? "24:00").localeCompare(b.startTime ?? "24:00"),
+          .sort(
+            (a, b) =>
+              (a.startTime ?? "24:00").localeCompare(b.startTime ?? "24:00") ||
+              (a.splits?.second ?? 0) - (b.splits?.second ?? 0),
           )
       : result().sessions,
   );
@@ -451,9 +455,7 @@ export function ActivityPanel(props: Shared) {
       1,
     ),
   );
-  const maximumSession = createMemo(() =>
-    Math.max(1, ...sessions().map((e) => e[metric()] ?? 0)),
-  );
+  const records = createMemo(() => bests(props.data));
   const maximum = createMemo(() =>
     Math.max(1, ...result().daily.map((d) => d[metric()])),
   );
@@ -614,44 +616,7 @@ export function ActivityPanel(props: Shared) {
           </div>
         )}
         {period() === "Day" && sessions().length > 0 && (
-          <div class="session-bars" role="group" aria-label="Session totals">
-            <small>
-              {sessions().some((e) => e.splits)
-                ? "Tap a session to see 5-minute splits where recorded."
-                : "Tap a session for details."}
-            </small>
-            {sessions().map((e, index) => {
-              const value = () => e[metric()];
-              const total = () =>
-                metric() === "seconds"
-                  ? duration(e.seconds!)
-                  : e.meters == null
-                    ? "—"
-                    : miles(e.meters) + " mi";
-              const time = e.startTime || "Session " + (index + 1);
-              return (
-                <button
-                  class="session-bar"
-                  aria-label={e.title + " · " + time + " · " + total()}
-                  onClick={() => {
-                    const target = document.getElementById("exercise-" + e.id);
-                    target?.focus({ preventScroll: true });
-                    target?.scrollIntoView({ block: "start" });
-                  }}
-                >
-                  <span>{time}</span>
-                  <span class="session-track">
-                    <i
-                      style={{
-                        width: (100 * (value() ?? 0)) / maximumSession() + "%",
-                      }}
-                    />
-                  </span>
-                  <span>{total()}</span>
-                </button>
-              );
-            })}
-          </div>
+          <DailyTimeline sessions={sessions()} metric={metric()} />
         )}
         <div class="activity-counts">
           {plural(result().count, "session")} ·{" "}
@@ -678,6 +643,15 @@ export function ActivityPanel(props: Shared) {
           </small>
         )}
       </div>
+      {period() === "Week" && (
+        <WeekComparison data={props.data} day={day()} today={props.today} />
+      )}
+      {period() !== "Day" && (
+        <DailyAverages
+          data={props.data}
+          through={result().end > props.today ? props.today : result().end}
+        />
+      )}
       <div class="row spread">
         <h3>Sessions</h3>
         <button class="link" onClick={props.health}>
@@ -690,6 +664,7 @@ export function ActivityPanel(props: Shared) {
             <b>{e.title}</b>
             <span>{short(e.day)}</span>
             <small>{exerciseSummary(e)}</small>
+            {sessionRates(e) && <small>Average · {sessionRates(e)}</small>}
             {exerciseInfo(e) && <small>{exerciseInfo(e)}</small>}
             <Splits
               entry={e}
@@ -705,6 +680,9 @@ export function ActivityPanel(props: Shared) {
         ))
       ) : (
         <p>No exercise recorded for this period.</p>
+      )}
+      {period() === "Day" && (
+        <DailyAverages data={props.data} through={day()} />
       )}
       <h3>
         <TrophyIcon />
@@ -727,6 +705,33 @@ export function ActivityPanel(props: Shared) {
             <b>{miles(props.data.furthest.meters!)} mi</b>
           </button>
         )}
+        {records().busiest && (
+          <button onClick={() => inspect(records().busiest!.day)}>
+            <span>
+              Most time in a day<small>{date(records().busiest!.day)}</small>
+            </span>
+            <b>{duration(records().busiest!.seconds)}</b>
+          </button>
+        )}
+        {records().most && (
+          <button onClick={() => inspect(records().most!.day)}>
+            <span>
+              Most sessions in a day<small>{date(records().most!.day)}</small>
+            </span>
+            <b>{records().most!.count}</b>
+          </button>
+        )}
+        {records().fastest && (
+          <button onClick={() => inspect(records().fastest!.day)}>
+            <span>
+              Fastest 5-minute split
+              <small>
+                {date(records().fastest!.day)} · {records().fastest!.from}
+              </small>
+            </span>
+            <b>{records().fastest!.mph} mph</b>
+          </button>
+        )}
         <div>
           <span>Current streak</span>
           <b>{plural(props.data.streak, "day")}</b>
@@ -739,7 +744,7 @@ export function ActivityPanel(props: Shared) {
       <small>
         Any recorded session counts toward a streak. Yesterday’s streak stays
         active through today. Partial GPS sessions don’t count toward farthest
-        distance.
+        distance or fastest full GPS split.
       </small>
     </section>
   );
