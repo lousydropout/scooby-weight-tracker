@@ -1,22 +1,73 @@
-import { Show, createSignal, createMemo } from "solid-js";
+import {
+  useContext,
+  untrack,
+  onSettled,
+  Show,
+  createSignal,
+  createMemo,
+} from "solid-js";
 import { createMachineActor } from "./reactive";
 import { MapPinIcon, PlayIcon, StopIcon } from "./icons";
 import { localInput } from "./data";
-import { exerciseMachine } from "./flows/exercise";
+import { RecoveryContext } from "./offline";
+import type { Checkpoint } from "./offlineStore";
+import { exerciseMachine, walkDraft } from "./flows/exercise";
 import { duration, miles, type CareFields } from "./care";
 import Splits from "./Splits";
 import { Sheet } from "./Sheet";
 export function Exercise(props: {
   title: string;
   close: () => void;
-  finish: (draft: CareFields) => void;
+  profile?: string;
+  resume?: Checkpoint;
+  finish: (draft: CareFields, requestId?: string) => void;
 }) {
-  const [activity, choose] = createSignal("Walk");
-  const [gps, enable] = createSignal(true);
+  const local = useContext(RecoveryContext);
+  const prior = untrack(() => props.resume);
+  const [activity, choose] = createSignal(prior?.value.title ?? "Walk");
+  const [gps, enable] = createSignal(prior?.gps ?? true);
+  const [problem, report] = createSignal(false);
+  const id = prior?.id ?? crypto.randomUUID();
+  let last = 0;
+  function persist(start: number, value: CareFields, stopped: boolean) {
+    if (!props.profile || !local?.owner()) return;
+    void local
+      .checkpoint(id, {
+        id,
+        profile: props.profile,
+        start,
+        gps: gps(),
+        stopped,
+        value,
+      })
+      .then(
+        () => report(false),
+        () => report(true),
+      );
+    return id;
+  }
+  function cancel() {
+    if (start() && local?.owner()) void local.checkpoint(id).catch(() => {});
+    props.close();
+  }
   const [state, send] = createMachineActor(
     exerciseMachine.provide({
       actions: {
-        review: (_, draft) => props.finish(draft),
+        checkpoint: (_, { session, stats }) => {
+          if (!local?.owner() || (!document.hidden && stats.now - last < 5000))
+            return;
+          last = stats.now;
+          persist(
+            session.start,
+            walkDraft(session.start, session.activity, stats),
+            false,
+          );
+        },
+        review: (_, draft) => {
+          const requestId = persist(start(), draft, true);
+          if (requestId) props.finish(draft, requestId);
+          else props.finish(draft);
+        },
       },
     }),
   );
@@ -25,11 +76,15 @@ export function Exercise(props: {
   function begin() {
     send({
       type: "START",
-      start: Date.now(),
+      start: prior?.start ?? Date.now(),
+      previous: prior?.value.splits,
       activity: activity(),
       gps: gps(),
     });
   }
+  onSettled(() => {
+    if (prior) begin();
+  });
   function stop() {
     send({
       type: "STOP",
@@ -39,7 +94,7 @@ export function Exercise(props: {
   return (
     <Sheet
       title={props.title + " · Exercise"}
-      close={props.close}
+      close={cancel}
       dirty={!!start()}
       busy={false}
     >
@@ -104,6 +159,16 @@ export function Exercise(props: {
                 : "Keep the screen awake"}{" "}
               · Keep this page open.
             </p>
+            {problem() ? (
+              <small role="alert">
+                Recovery unavailable. Keep the app open and check device
+                storage.
+              </small>
+            ) : (
+              local?.owner() && (
+                <small>Recovery on · saves progress every 5 seconds</small>
+              )
+            )}
             <button class="primary" onClick={stop}>
               <StopIcon weight="fill" />
               Stop exercise

@@ -89,7 +89,7 @@ function separation(a: Fix, b: Fix) {
   return 12742000 * Math.asin(Math.sqrt(Math.min(1, h)));
 }
 // Keep just one accepted fix in memory. A gap must never become a straight-line route.
-export function meter(start: number) {
+export function meter(start: number, previous?: CareFields["splits"]) {
   const first = new Date(start);
   const offset = (first.getMinutes() % 5) * 60 + first.getSeconds();
   const boundary = start - first.getMilliseconds() - offset * 1000;
@@ -111,6 +111,16 @@ export function meter(start: number) {
     total = 0,
     partial = false,
     segments = 0;
+  // Resume without a prior GPS fix. Never bridge the time the app was closed.
+  if (previous) {
+    partial = true;
+    previous.meters.forEach((value, index) => {
+      if (value === null) return;
+      distances.set(index, value);
+      total += value;
+      segments++;
+    });
+  }
   function interrupt() {
     partial = true;
     anchor = undefined;

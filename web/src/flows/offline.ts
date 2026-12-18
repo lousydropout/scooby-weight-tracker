@@ -1,14 +1,26 @@
 import { assign, fromPromise, setup } from "xstate";
 import { ApiError, syncRecording } from "../api";
-import { pending, load, remove, type Summary } from "../offlineStore";
+import { pending, load, remove, flag, type Summary } from "../offlineStore";
 
 export async function syncFirst(viewer: string, signal: AbortSignal) {
-  const [item] = await pending(viewer);
+  const item = (await pending(viewer)).find((entry) => !entry.issue);
   if (!item) return;
   const value = await load(viewer, item.id);
   if (!value) return item;
   signal.throwIfAborted();
-  await syncRecording(viewer, value, signal);
+  try {
+    await syncRecording(viewer, value, signal);
+  } catch (e) {
+    signal.throwIfAborted();
+    if (
+      !(e instanceof ApiError) ||
+      ![400, 404, 409, 413, 422].includes(e.status)
+    )
+      throw e;
+    const held = { ...item, issue: problem(e) };
+    await flag(viewer, held);
+    return held;
+  }
   signal.throwIfAborted();
   await remove(viewer, item.id);
   return item;
@@ -28,8 +40,8 @@ export function problem(error: unknown) {
   }
   return "Couldn’t read the offline queue. Keep this device’s website data and try again.";
 }
-// Each transition confirms one recording. A failed head stays at the front
-// with its original request ID, even when the server response was lost.
+// Keep the same request ID after a lost reply. Conflicting items are held
+// locally for explicit review while the remaining queue keeps moving.
 export const offlineMachine = setup({
   types: {} as {
     context: { viewer: string; attempt: number; error: string };
@@ -41,7 +53,7 @@ export const offlineMachine = setup({
       syncFirst(input, signal),
     ),
   },
-  actions: { confirmed: (_args, _entry: Summary) => {} },
+  actions: { processed: (_args, _entry: Summary) => {} },
   delays: {
     backoff: ({ context }) => [2000, 8000, 30000][context.attempt - 1],
   },
@@ -73,7 +85,7 @@ export const offlineMachine = setup({
             target: "sending",
             reenter: true,
             actions: [
-              { type: "confirmed", params: ({ event }) => event.output! },
+              { type: "processed", params: ({ event }) => event.output! },
               assign({ attempt: 0, error: "" }),
             ],
           },

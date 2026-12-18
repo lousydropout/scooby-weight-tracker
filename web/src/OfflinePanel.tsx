@@ -7,7 +7,8 @@ import ImportPhotos, { type Selection } from "./ImportPhotos";
 import { people } from "./weigh";
 import { dayOf } from "./gallery";
 import { nameOf } from "./data";
-import type { CareFields } from "./care";
+import type { Checkpoint } from "./offlineStore";
+import { duration, type CareFields } from "./care";
 import { QueueContext, type Offline } from "./offline";
 import "./offline.css";
 
@@ -20,7 +21,13 @@ export default function OfflinePanel(props: {
     untrack(() => props.profile) ?? "scooby",
   );
   const [form, edit] = createSignal<"weight" | "exercise">();
-  const [review, setReview] = createSignal<CareFields>();
+  const [resume, setResume] = createSignal<Checkpoint>();
+  const [review, setReview] = createSignal<{
+    value: CareFields;
+    requestId?: string;
+    recovered?: boolean;
+    profile: string;
+  }>();
   const [batch, choose] = createSignal<Selection>();
   const [confirm, ask] = createSignal("");
   const [busy, setBusy] = createSignal(false);
@@ -44,6 +51,7 @@ export default function OfflinePanel(props: {
   }
   function close() {
     edit(undefined);
+    setResume(undefined);
     report("");
   }
   return (
@@ -56,7 +64,8 @@ export default function OfflinePanel(props: {
               <>
                 <p>
                   Save new weights, exercise and photos on this phone when
-                  you’re offline. History stays online.
+                  offline. Recover unfinished exercise from checkpoints saved
+                  every five seconds. History stays online.
                 </p>
                 <small>
                   Anyone who can open Scooby on this phone can access pending
@@ -90,6 +99,75 @@ export default function OfflinePanel(props: {
                     Set up for {name(owner().viewer)} ·{" "}
                     {local.online() ? "Online" : "Offline"}
                   </small>
+                  <For each={local.walks()}>
+                    {(walk) => (
+                      <div class="unfinished">
+                        <b>
+                          {name(walk.profile)} · {walk.value.title}
+                        </b>
+                        <small>
+                          {walk.value.day} · {walk.value.startTime} ·{" "}
+                          {duration(walk.value.seconds!)}
+                        </small>
+                        {owner().pets[walk.profile] ? (
+                          <>
+                            <button
+                              class="primary"
+                              onClick={() =>
+                                setReview({
+                                  value: walk.value,
+                                  requestId: walk.id,
+                                  recovered: true,
+                                  profile: walk.profile,
+                                })
+                              }
+                            >
+                              Review saved progress
+                            </button>
+                            {!walk.stopped &&
+                              Date.now() - walk.start < 604800000 &&
+                              Date.now() - walk.start >=
+                                walk.value.seconds! * 1000 && (
+                                <>
+                                  <small>
+                                    Resuming includes time away. GPS gaps stay
+                                    blank.
+                                  </small>
+                                  <button
+                                    onClick={() => {
+                                      select(walk.profile);
+                                      setResume(walk);
+                                      edit("exercise");
+                                    }}
+                                  >
+                                    Resume exercise
+                                  </button>
+                                </>
+                              )}
+                          </>
+                        ) : (
+                          <small>Restore this pet online before saving.</small>
+                        )}
+                        {confirm() === walk.id ? (
+                          <div class="row spread">
+                            <button onClick={() => ask("")}>Keep</button>
+                            <button
+                              class="danger"
+                              onClick={() =>
+                                save(() => local.checkpoint(walk.id))
+                              }
+                            >
+                              Discard progress
+                            </button>
+                          </div>
+                        ) : (
+                          <button class="danger" onClick={() => ask(walk.id)}>
+                            Discard unfinished exercise
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </For>
                   <label>
                     Record for
                     <select
@@ -132,7 +210,9 @@ export default function OfflinePanel(props: {
                       : local.waiting()
                         ? "Retrying soon"
                         : local.items().length
-                          ? "Saved on this phone"
+                          ? local.items().some((i) => i.issue)
+                            ? "Needs review"
+                            : "Saved on this phone"
                           : "Up to date"}
                   </strong>
                   {local.items().length > 0 && (
@@ -145,6 +225,7 @@ export default function OfflinePanel(props: {
                         <button onClick={local.close}>Reconnect to sync</button>
                       ) : (
                         local.online() &&
+                        local.items().some((i) => !i.issue) &&
                         !local.busy() && (
                           <button onClick={local.retry}>Retry sync</button>
                         )
@@ -157,6 +238,19 @@ export default function OfflinePanel(props: {
                         <div>
                           <b>{name(item.profile)}</b>
                           <small>{item.label}</small>
+                          {item.issue && (
+                            <>
+                              <small role="alert">{item.issue}</small>
+                              <button
+                                disabled={
+                                  busy() || local.busy() || !local.online()
+                                }
+                                onClick={() => save(() => local.retryOne(item))}
+                              >
+                                Retry this entry
+                              </button>
+                            </>
+                          )}
                         </div>
                         {confirm() === item.id ? (
                           <>
@@ -187,7 +281,10 @@ export default function OfflinePanel(props: {
                   {props.profile && (
                     <button
                       disabled={
-                        busy() || local.busy() || !!local.items().length
+                        busy() ||
+                        local.busy() ||
+                        !!local.items().length ||
+                        !!local.walks().length
                       }
                       onClick={() => save(local.disable)}
                     >
@@ -217,10 +314,16 @@ export default function OfflinePanel(props: {
                   {form() === "exercise" && (
                     <Exercise
                       title={title()}
+                      profile={profile()}
+                      resume={resume()}
                       close={close}
-                      finish={(draft) => {
+                      finish={(draft, requestId) => {
                         close();
-                        setReview(draft);
+                        setReview({
+                          value: draft,
+                          requestId,
+                          profile: profile(),
+                        });
                       }}
                     />
                   )}
@@ -228,9 +331,9 @@ export default function OfflinePanel(props: {
                     <Review
                       viewer={owner().viewer}
                       family={people(owner())}
-                      profile={profile()}
+                      profile={review()!.profile}
                       today={dayOf(new Date())}
-                      draft={{ value: review()!, recorded: true }}
+                      draft={{ ...review()!, recorded: true }}
                       updated={() => {}}
                       authFailed={() => false}
                       close={() => setReview(undefined)}

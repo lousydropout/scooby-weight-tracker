@@ -1,4 +1,4 @@
-import { QueueContext } from "./offline";
+import { RecoveryContext, QueueContext } from "./offline";
 import { useContext, createMemo, createSignal, lazy, Loading } from "solid-js";
 import { createMachineActor } from "./reactive";
 import { careSaveMachine } from "./flows/exercise";
@@ -53,6 +53,8 @@ type Draft = {
   value: CareFields;
   entry?: Entry;
   recorded?: boolean;
+  requestId?: string;
+  recovered?: boolean;
   mode?: "complete" | "restore" | "delete";
 };
 export function Editor(
@@ -93,7 +95,8 @@ export function Editor(
     [storageError, report] = createSignal("");
   const busy = createMemo(() => storing() || saveState().matches("saving")),
     error = createMemo(() => storageError() || saveState().context.error);
-  const requestId = crypto.randomUUID();
+  const recovery = useContext(RecoveryContext);
+  const requestId = props.draft.requestId ?? crypto.randomUUID();
   const patch = (changes: Partial<CareFields>) =>
     set((old) => ({
       ...old,
@@ -152,7 +155,8 @@ export function Editor(
               : {}),
           }
         : {};
-    const offline = queue();
+    const offline =
+      props.draft.requestId && recovery?.owner() ? recovery.queue : queue();
     if (offline && action === "addCare" && exercise()) {
       store(true);
       report("");
@@ -192,7 +196,11 @@ export function Editor(
                   ? "Edit health entry"
                   : "Add health entry"
       }
-      close={props.close}
+      close={() => {
+        if (props.draft.requestId && !props.draft.recovered)
+          void recovery?.checkpoint(props.draft.requestId).catch(() => {});
+        props.close();
+      }}
       busy={busy()}
       dirty={dirty()}
     >
@@ -478,7 +486,7 @@ export function Editor(
             {busy()
               ? "Saving…"
               : exercise()
-                ? queue() && !props.draft.entry
+                ? queue() && !props.draft.entry && !recovery?.online()
                   ? "Save exercise offline"
                   : "Save exercise"
                 : "Save entry"}
@@ -678,14 +686,16 @@ export default function Health(props: Props) {
       )}
       {props.exercise && (
         <Exercise
+          profile={props.profile}
           title={props.title}
           close={() => props.startExercise(false)}
-          finish={(value) => {
+          finish={(value, requestId) => {
             props.startExercise(false);
             filterBy("");
             open({
               value,
               recorded: true,
+              requestId,
             });
           }}
         />

@@ -91,3 +91,15 @@
     padding: 0.25rem 0.5rem;
   }
 }
+.unfinished {
+  display: grid;
+  gap: 8px;
+  background: var(--field);
+  padding: 14px;
+  border-radius: 16px;
+}
+.unfinished button:not(.primary) {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 6px 12px;
+}

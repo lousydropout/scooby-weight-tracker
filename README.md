@@ -44,17 +44,6 @@ Open [http://127.0.0.1:4281](http://127.0.0.1:4281) and use the local sign-in ab
 
 After editing the web app, rerun `bun run build:e2e` from `web/` in a second terminal and reload the page. This keeps your sample data. Stop the server with Ctrl+C to reset it. Stop it before running Playwright, which also uses port 4281.
 
-### Offline recording preview
-
-This feature is local to the offline branch. Use the mock web build above with sample data. Open **Settings → Offline recording → Enable offline recording** while connected. Setup is optional and applies to one signed-in member in that browser.
-
-1. Go offline. Use the regular tracker or reopen the app and choose **Offline recording**. Log a new weight, a paired measurement, a completed exercise session or photos. Stop and save exercise before closing the app.
-2. Check the pending count. History, edits and deletes still require a connection. The offline calendar cannot show weigh-in matches.
-3. Reconnect with Scooby open. If you reopened offline, tap **Reconnect to sync**. Sign in as the same family member if prompted. The app retries temporary failures using the original request IDs. A conflict pauses the queue for review.
-4. Each confirmation removes that pending entry and its original photo from browser storage. **Discard local copy** leaves any server copy intact. Sync or discard all pending items before turning off offline recording.
-
-The queue stores the profile list, pending entries and selected files in IndexedDB. A device-stored key encrypts these records without an additional PIN. Anyone who can open the unlocked app can access pending entries. Sign-out locks the queue until the same member signs in again. Original files can include location metadata. Clearing website data, reinstalling the PWA or losing browser storage may erase pending items. Keep original photos until sync is confirmed.
-
 ### Expo app
 
 Use an Android emulator with `adb` or an iOS Simulator on macOS with Xcode. Start the emulator or simulator first. Use Expo Go compatible with SDK 58. The local API listens on the development computer’s loopback address, so scanning the QR code on a physical phone won’t reach it.
@@ -168,6 +157,19 @@ Tap **Edit** in the full-screen viewer to change the date, caption, or image, or
 
 Image processing happens on the device. The browser must be able to decode each source file, up to 32 MiB. Alongside the original, Scooby uploads a display JPEG up to 1,440 pixels and 240 KiB, a medium JPEG up to 800 pixels and 90 KiB, a thumbnail up to 16 KiB, the original capture time when available, and the chosen date and caption. The new JPEGs omit EXIF metadata, including GPS. Photos share the same three-member access as weights.
 
+## Offline recording
+
+Open **Settings → Offline recording → Enable offline recording** while connected. Setup is optional and applies to one signed-in member in that browser.
+
+1. Go offline. Use the regular tracker or reopen the app and choose **Offline recording**. Log a new weight, a paired measurement, a completed exercise session or photos. Exercise progress is saved on this phone about every five seconds and when you stop.
+2. Check the pending count. History, edits and deletes still require a connection. The offline calendar cannot show weigh-in matches.
+3. Reconnect with Scooby open. If you reopened offline, tap **Reconnect to sync**. Sign in as the same family member if prompted. The app retries temporary failures using the original request IDs. A conflict holds that entry for review while the rest sync. Check the saved history before choosing **Retry this entry** or **Discard local copy**.
+4. Each confirmation removes that pending entry and its original photo from browser storage. **Discard local copy** leaves any server copy intact. Sync or discard all pending items before turning off offline recording.
+
+If the app closes during exercise, open **Offline recording** or **Review unfinished exercise**. **Review saved progress** ends the session at the last checkpoint. **Resume exercise** includes the elapsed time away and restarts GPS if it was enabled. Gaps add no estimated distance. Only reviewed sessions that you save are uploaded. The latest seconds can be lost if the app closes before a checkpoint finishes.
+
+The queue stores the profile list, pending entries and selected files in IndexedDB. A device-stored key encrypts these records without an additional PIN. Anyone who can open the unlocked app can access pending entries. Sign-out locks the queue until the same member signs in again. Original files can include location metadata. Clearing website data, reinstalling the PWA or losing browser storage may erase pending items. Keep original photos until sync is confirmed.
+
 ## Exercise and pet health
 
 Each pet’s **History** dashboard shows the latest weight and change since the previous reading, today’s exercise, a weekly summary, upcoming or overdue reminders and the four most recent photos by gallery date. The strip runs from earlier dates on the left to later dates on the right. Within a day, it uses capture time when available and upload time otherwise. Tap **Set goals** to share optional daily miles and minutes with everyone who manages this pet. Goals start off. Leave either field blank to disable it, then save. Changing a goal does not change the exercise journal.
@@ -176,7 +178,7 @@ Save as many walks, runs or play sessions as you like on one date. Each session 
 
 Tap the weekly summary or **Insights → Activity**. Switch between day, week (Monday through Sunday) and calendar month. Tap distance or duration to change the chart and tap a day for individual sessions. Time-only sessions count toward duration and streaks. Partial GPS distances contribute only the measured portion and are excluded from the farthest-session record. A streak counts consecutive dates with exercise and stays active through the end of the day after the last session.
 
-Select a pet, tap **Exercise**, choose Walk, Run or Play and tap **Start exercise**. GPS is optional. Grant location access only if you want a distance estimate. Keep the app visible and the screen on. Scooby requests a screen wake lock where supported. The browser can suspend GPS while locked or in another app, and reloading or closing the page can lose a session.
+Select a pet, tap **Exercise**, choose Walk, Run or Play and tap **Start exercise**. GPS is optional. Grant location access only if you want a distance estimate. Keep the app visible and the screen on. Scooby requests a screen wake lock where supported. The browser can suspend GPS while locked or in another app, and reloading or closing the page can lose a session unless you enable offline recording.
 
 Open **Insights → Activity → Day** and choose **Distance** or **Duration**. Tap a session bar to jump to its five-minute chart. Read from left to right and scroll sideways for longer sessions. Bars use the interval start time. The duration scale runs to five minutes, and distance bars share the same scale across the day. Stripes indicate a gap in distance measurements. Expand **Exact times and distances** for the table.
 
@@ -234,7 +236,7 @@ Tap **Add to Home Screen** on the sign-in page or dashboard for the [iOS install
 ## Architecture
 
 - [The Solid entry point](web/src/main.tsx) mounts the PWA. [The actor adapter](web/src/reactive.ts) subscribes before starting each XState actor, exposes its snapshots through a signal and stops the actor when its Solid owner is disposed. Drafts live in their editor until submission. Switching profiles disposes the previous tracker. [The photo loader](web/src/usePictures.ts) scopes requests to a profile, photo version and size, ignores late results and prefetches adjacent pictures after the visible image loads.
-- The Solid 2 PWA in `web/` uses Vite. [XState 5 machines](web/src/flows) coordinate sign-in, profile switching and refreshes, weigh-in changes and undo, exercise recording, push settings, photo search and gallery changes, presentation playback, and video, ZIP and PDF preparation. Solid renders each state and holds editable form fields. The machines run in the browser and their snapshots are never persisted. The service worker caches the app shell and static assets. The app keeps readings and the short-lived access token in memory. A connection is required to open history and confirm changes on the server. The local preview supports opt-in [offline recording](#offline-recording-preview).
+- The Solid 2 PWA in `web/` uses Vite. [XState 5 machines](web/src/flows) coordinate sign-in, profile switching and refreshes, weigh-in changes and undo, exercise recording, push settings, photo search and gallery changes, presentation playback, and video, ZIP and PDF preparation. Solid renders each state and holds editable form fields. The machines run in the browser and their snapshots are never persisted. The service worker caches the app shell and static assets. The app keeps readings and the short-lived access token in memory. A connection is required to open history and confirm changes on the server. [Offline recording](#offline-recording) is opt-in and uses an XState sync queue.
 - The dedicated Cognito pool permits only administrator-created accounts. `POST /auth/session` handles email codes, refresh and logout. Sessions last up to 60 days, with refresh-token rotation in a Secure, HttpOnly, SameSite=Strict cookie on the API host. Access tokens expire after 15 minutes.
 - API Gateway checks the Cognito JWT and scope on both weight routes. Both Python 3.13 handlers also check issuer, app client, token type and a list of allowed Cognito subjects. Keep that list in both Lambdas. Never include members or credentials in the frontend.
 - `GET /me?format=history` resolves the default profile from the verified Cognito subject and returns the allowed profiles. `GET /{profile}?format=history` returns readings and photo metadata. The server pages through both DynamoDB partitions. `GET /{profile}?format=photo&id={id}` fetches an older weigh-in attachment on demand. `POST /{profile}` accepts JSON actions `add`, `edit`, `delete` and `restore`. Each change carries a request UUID for retries. A stale version or duplicate primary key returns 409.

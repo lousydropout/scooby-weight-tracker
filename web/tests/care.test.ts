@@ -172,3 +172,22 @@ it("does not invent distance during missing intervals or append zero-length spli
   expect(tracker.splits(900).meters).toEqual([11, null, 11]);
   expect(meter(t).splits(300).meters).toEqual([null]);
 });
+
+it("resumes measured splits without connecting positions across a gap", () => {
+  const start = new Date(2026, 1, 1, 10, 0, 0).valueOf();
+  const saved = { second: 0, meters: [100, null, 120] };
+  const resumed = meter(start, saved);
+  const point = (time: number, latitude: number) =>
+    ({
+      timestamp: start + time,
+      coords: { latitude, longitude: 1, accuracy: 4 },
+    }) as GeolocationPosition;
+  resumed.add(point(1500000, 48), start + 1500000);
+  expect(resumed.summary(start + 1500000)).toMatchObject({
+    meters: 220,
+    distanceSource: "partial",
+  });
+  resumed.add(point(1510000, 48.0001), start + 1510000);
+  expect(resumed.splits(1510).meters).toEqual([100, null, 120, null, null, 11]);
+  expect(saved.meters).toEqual([100, null, 120]);
+});

@@ -1785,7 +1785,7 @@ test("upgrades an installed React shell to Solid without losing the session or c
     await registration.update();
     await activated;
   });
-  await expect.poll(shellCaches).toEqual(["scooby-shell-v10"]);
+  await expect.poll(shellCaches).toEqual(["scooby-shell-v11"]);
   await page.reload();
   await expect(page.locator(".readingLine")).toContainText("34.5 lb");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -2081,4 +2081,82 @@ test("offline recording locks after sign-out and opens only after signing in aga
   await button(page, "Settings").click();
   await button(page, "Offline recording").click();
   await expect(sheet(page)).toContainText("Set up for Vincent");
+});
+
+test("offline recording recovers an interrupted walk and only syncs after review", async ({
+  page,
+  context,
+}) => {
+  await enableOffline(page);
+  await page.clock.install({ time: new Date("2026-01-01T17:03:16Z") });
+  await page.clock.pauseAt(new Date("2026-01-01T17:03:27Z"));
+  await button(page, "Exercise").click();
+  await button(page, /GPS distance/).click();
+  await button(page, "Start exercise").click();
+  await page.clock.fastForward(360000);
+  await expect(page.getByRole("timer")).toHaveText("00:06:00");
+  await page.clock.resume();
+  await context.setOffline(true);
+  await page.reload();
+  await button(page, "Offline recording").click();
+  await expect(page.locator(".unfinished")).toContainText("00:06:");
+  await button(page, "Resume exercise").click();
+  await expect(page.getByRole("timer")).toContainText("00:06:");
+  await button(page, "Stop exercise").click();
+  await expect(button(page, "Save exercise offline")).toBeVisible();
+  await expect(page.locator(".unfinished")).not.toContainText(
+    "Resume exercise",
+  );
+  await page.reload();
+  await button(page, "Offline recording").click();
+  await expect(button(page, "Resume exercise")).toHaveCount(0);
+  await button(page, "Review saved progress").click();
+  await button(page, "Save exercise offline").click();
+  await expect(page.locator(".unfinished")).toHaveCount(0);
+  await expect(page.getByText(/1 pending ·/)).toBeVisible();
+  const writes: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().endsWith("/mock/scooby"))
+      writes.push(r.postDataJSON().requestId);
+  });
+  await context.setOffline(false);
+  await button(page, "Reconnect to sync").click();
+  await expect(heading(page, "Scooby")).toBeVisible();
+  await expect(button(page, /pending/)).toHaveCount(0);
+  await button(page, "Health").click();
+  await expect(page.getByText("5-minute splits · 2")).toBeVisible();
+  expect(writes).toHaveLength(1);
+});
+
+test("offline recording isolates a timestamp conflict and syncs the next entry", async ({
+  page,
+  context,
+}) => {
+  await enableOffline(page);
+  await seed(page, "scooby", "30.1", "2025-01-01T18:00:00.000Z");
+  await context.setOffline(true);
+  for (const [value, at] of [
+    ["30.6", "2025-01-01T10:00"],
+    ["31.2", "2025-01-01T10:15"],
+  ]) {
+    await button(page, "Log weight").click();
+    await weight(page, "Scooby").fill(value);
+    await page.getByLabel("Date and time").fill(at);
+    await button(page, "Save weight offline").click();
+    await expect(sheet(page)).toHaveCount(0);
+  }
+  await expect(button(page, /2 pending/)).toBeVisible();
+  await context.setOffline(false);
+  await expect(
+    button(page, /Review offline recordings · 1 pending/),
+  ).toBeVisible();
+  await expect(button(page, /31.2 lb/)).toBeVisible();
+  await page.reload();
+  await button(page, /Review offline recordings/).click();
+  await expect(sheet(page)).toContainText("30.6 lb");
+  await expect(sheet(page)).toContainText("conflict");
+  await button(page, "Discard").click();
+  await button(page, "Discard local copy").click();
+  await button(page, "Close").click();
+  await expect(button(page, /30.1 lb/)).toBeVisible();
 });

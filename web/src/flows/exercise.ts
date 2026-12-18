@@ -4,7 +4,12 @@ import { localInput } from "../data";
 import { dayOf } from "../gallery";
 import * as api from "../api";
 
-type Start = { start: number; gps: boolean; activity: string };
+type Start = {
+  previous?: CareFields["splits"];
+  start: number;
+  gps: boolean;
+  activity: string;
+};
 type Stats = ReturnType<ReturnType<typeof meter>["summary"]> & {
   splits: CareFields["splits"];
   now: number;
@@ -24,10 +29,29 @@ type Event =
 
 // The meter and its single GPS anchor are private to this device actor.
 // Only aggregate readings and accuracy messages leave it.
+export function walkDraft(
+  start: number,
+  activity: string,
+  { seconds, meters, distanceSource, splits }: Stats,
+): CareFields {
+  return {
+    kind: "exercise",
+    title: activity,
+    day: dayOf(new Date(start)),
+    startTime: localInput(new Date(start)).slice(11),
+    seconds,
+    meters,
+    distanceSource,
+    splits,
+    note: "",
+    due: "",
+    repeatDays: 0,
+  };
+}
 const device = fromCallback<{ type: "STOP"; now: number }, Start>(
   ({ input, sendBack, receive }) => {
     const { start, gps, activity } = input;
-    const tracker = meter(start);
+    const tracker = meter(start, input.previous);
     const emit = (event: DeviceEvent) => sendBack(event);
     const stats = (now: number) => {
       const totals = tracker.summary(now);
@@ -120,24 +144,13 @@ const device = fromCallback<{ type: "STOP"; now: number }, Start>(
       }
     }
     receive(({ now }) => {
-      const { seconds, meters, distanceSource, splits } = stats(now);
+      const totals = stats(now);
       emit({
         type: "FINISHED",
-        draft: {
-          kind: "exercise",
-          title: activity,
-          day: dayOf(new Date(start)),
-          startTime: localInput(new Date(start)).slice(11),
-          seconds,
-          meters,
-          distanceSource,
-          splits,
-          note: "",
-          due: "",
-          repeatDays: 0,
-        },
+        draft: walkDraft(start, activity, totals),
       });
     });
+
     function warn(e: BeforeUnloadEvent) {
       e.preventDefault();
       e.returnValue = true;
@@ -160,7 +173,10 @@ export const exerciseMachine = setup({
     context: { session?: Start; stats?: Stats; awake: boolean; signal: string };
   },
   actors: { device },
-  actions: { review: (_args, _draft: CareFields) => {} },
+  actions: {
+    checkpoint: (_args, _data: { session: Start; stats: Stats }) => {},
+    review: (_args, _draft: CareFields) => {},
+  },
 }).createMachine({
   id: "exercise",
   initial: "ready",
@@ -175,6 +191,7 @@ export const exerciseMachine = setup({
               start: event.start,
               gps: event.gps,
               activity: event.activity,
+              previous: event.previous,
             }),
           }),
         },
@@ -188,7 +205,18 @@ export const exerciseMachine = setup({
       },
       initial: "starting",
       on: {
-        SAMPLE: { actions: assign({ stats: ({ event }) => event.stats }) },
+        SAMPLE: {
+          actions: [
+            assign({ stats: ({ event }) => event.stats }),
+            {
+              type: "checkpoint",
+              params: ({ context, event }) => ({
+                session: context.session!,
+                stats: event.stats,
+              }),
+            },
+          ],
+        },
         AWAKE: { actions: assign({ awake: ({ event }) => event.value }) },
         STATUS: [
           {

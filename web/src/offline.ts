@@ -26,6 +26,7 @@ export function createOffline(
 ) {
   const [online, connected] = createSignal(navigator.onLine);
   const [owner, setOwner] = createSignal<disk.DeviceRoster>();
+  const [walks, setWalks] = createSignal<disk.Checkpoint[]>([]);
   const [items, setItems] = createSignal<disk.Summary[]>([]);
   const [problem, report] = createSignal("");
   const [opened, show] = createSignal(false);
@@ -57,7 +58,13 @@ export function createOffline(
   const [sync, send] = createMachineActor(
     offlineMachine.provide({
       actions: {
-        confirmed: (_, item) => {
+        processed: (_, item) => {
+          if (item.issue) {
+            setItems((list) =>
+              list.map((entry) => (entry.id === item.id ? item : entry)),
+            );
+            return;
+          }
           setItems((list) => list.filter((i) => i.id !== item.id));
           changed((n) => n + 1);
         },
@@ -93,9 +100,13 @@ export function createOffline(
       }
       if (!same && (session !== "failed" || found.locked)) return;
       if (same && found.locked) await disk.setLock(false, user);
-      const entries = await disk.pending(found.roster.viewer);
+      const [entries, drafts] = await Promise.all([
+        disk.pending(found.roster.viewer),
+        disk.checkpoints(found.roster.viewer),
+      ]);
       if (current !== epoch) return;
       setOwner(found.roster);
+      setWalks(drafts);
       setItems(entries);
       if (same && navigator.onLine)
         void warm().catch(() => {
@@ -137,6 +148,7 @@ export function createOffline(
       send({ type: "STOP" });
       setOwner(undefined);
       setItems([]);
+      setWalks([]);
       show(false);
       report("");
       if (session === "ready" || session === "failed" || session === "login")
@@ -167,6 +179,22 @@ export function createOffline(
     setOwner(roster);
     report("");
   }
+  let writing = Promise.resolve();
+  function checkpoint(id: string, walk?: disk.Checkpoint) {
+    const current = epoch;
+    const viewer = owner()?.viewer;
+    const next = writing.then(async () => {
+      if (!viewer || epoch !== current) return;
+      await disk.checkpoint(viewer, id, walk);
+      if (current === epoch)
+        setWalks((list) => [
+          ...list.filter((w) => w.id !== id),
+          ...(walk ? [walk] : []),
+        ]);
+    });
+    writing = next.catch(() => {});
+    return next;
+  }
   const queue: Queue = async (profile, body) => {
     const local = owner();
     if (!local || !local.profiles.includes(profile))
@@ -174,17 +202,22 @@ export function createOffline(
     const current = epoch;
     let item: disk.Summary;
     try {
+      if (body.action === "addCare") await writing;
       item = await disk.enqueue(local.viewer, profile, body);
     } catch {
       throw Error("Not saved. Check device storage and try again.");
     }
     if (current !== epoch) return;
+    if (body.action === "addCare")
+      setWalks((list) => list.filter((w) => w.id !== item.id));
     setItems((entries) => [...entries, item]);
     if (online() && state() === "ready")
       send({ type: "SYNC", viewer: local.viewer });
   };
   return {
     online,
+    walks,
+    checkpoint,
     remember,
     owner,
     items,
@@ -201,6 +234,18 @@ export function createOffline(
       if (sync().matches("blocked") || sync().matches("waiting"))
         send({ type: "RETRY" });
       else start();
+    },
+    async retryOne(item: disk.Summary) {
+      if (busy()) return;
+      const current = epoch;
+      const ready = { ...item, issue: undefined };
+      await disk.flag(owner()!.viewer, ready);
+      if (current !== epoch) return;
+      setItems((list) =>
+        list.map((entry) => (entry.id === item.id ? ready : entry)),
+      );
+      if (state() === "ready" && online())
+        send({ type: "SYNC", viewer: owner()!.viewer });
     },
     async discard(id: string) {
       if (busy()) return;
@@ -222,6 +267,7 @@ export function createOffline(
       send({ type: "STOP" });
       setOwner(undefined);
       setItems([]);
+      setWalks([]);
     },
     close() {
       show(false);
@@ -230,3 +276,5 @@ export function createOffline(
   };
 }
 export type Offline = ReturnType<typeof createOffline>;
+
+export const RecoveryContext = createContext<Offline | null>(null);

@@ -9,7 +9,16 @@ export type Upload = PhotoWrite & { action: "addPhoto"; requestId: string };
 export type Walk = CareFields & { action: "addCare"; requestId: string };
 export type EntryBody = Change | Upload | Walk;
 export type Pending = { profile: string; body: EntryBody };
+export type Checkpoint = {
+  id: string;
+  profile: string;
+  start: number;
+  gps: boolean;
+  stopped: boolean;
+  value: CareFields;
+};
 export type Summary = {
+  issue?: string;
   id: string;
   label: string;
   profile: string;
@@ -24,13 +33,16 @@ type Stored = {
 };
 interface LocalDB extends DBSchema {
   device: { key: string; value: Device };
+  walks: { key: string; value: Cipher };
   summaries: { key: string; value: Cipher };
   records: { key: string; value: { payload: Cipher; original?: Cipher } };
 }
 const encoder = new TextEncoder();
 function database() {
-  return openDB<LocalDB>("scooby-offline", 1, {
-    upgrade(db) {
+  return openDB<LocalDB>("scooby-offline", 2, {
+    upgrade(db, version) {
+      db.createObjectStore("walks");
+      if (version >= 1) return;
       db.createObjectStore("device");
       db.createObjectStore("summaries");
       db.createObjectStore("records");
@@ -200,11 +212,17 @@ export function enqueue(viewer: string, profile: string, entry: EntryBody) {
       : undefined;
     const header = await seal(device.key, "summary:" + id, summary);
     // Never acknowledge a write until both halves have committed together.
-    const tx = db.transaction(["device", "records", "summaries"], "readwrite");
+    const tx = db.transaction(
+      ["device", "records", "summaries", "walks"],
+      "readwrite",
+    );
     const active = await tx.objectStore("device").get("current");
     if (active?.id !== device.id || active.locked) throw changed();
     await Promise.all([
       tx.objectStore("records").add({ payload, original }, id),
+      body.action === "addCare"
+        ? tx.objectStore("walks").delete(id)
+        : undefined,
       tx.objectStore("summaries").add(header, id),
       tx.done,
     ]);
@@ -252,10 +270,13 @@ export function remove(viewer: string, id: string) {
 }
 export function disable(viewer: string) {
   return forOwner(viewer, async (db, device) => {
-    const tx = db.transaction(["device", "records"], "readwrite");
+    const tx = db.transaction(["device", "records", "walks"], "readwrite");
     if ((await tx.objectStore("device").get("current"))?.id !== device.id)
       throw changed();
-    if (await tx.objectStore("records").count())
+    if (
+      (await tx.objectStore("records").count()) ||
+      (await tx.objectStore("walks").count())
+    )
       throw Error(
         "Sync or discard pending recordings before turning off offline recording.",
       );
@@ -272,6 +293,53 @@ export function updateRoster(next: DeviceRoster) {
     const active = await tx.store.get("current");
     if (active?.id !== device.id || active.locked) throw changed();
     await tx.store.put({ ...active, roster }, "current");
+    await tx.done;
+  });
+}
+
+// Checkpoints contain elapsed time and per-interval totals only. They never
+// enter the sync queue until the user reviews and saves a session.
+export function checkpoints(viewer: string) {
+  return forOwner(viewer, async (db, device) => {
+    const tx = db.transaction("walks");
+    const [keys, values] = await Promise.all([
+      tx.store.getAllKeys(),
+      tx.store.getAll(),
+    ]);
+    return Promise.all(
+      values.map((value, i) =>
+        read<Checkpoint>(device.key, "walk:" + keys[i], value),
+      ),
+    );
+  });
+}
+export function checkpoint(viewer: string, id: string, walk?: Checkpoint) {
+  return forOwner(viewer, async (db, device) => {
+    const sealed = walk && (await seal(device.key, "walk:" + id, walk));
+    const tx = db.transaction(["device", "walks", "records"], "readwrite");
+    const active = await tx.objectStore("device").get("current");
+    if (active?.id !== device.id || active.locked) throw changed();
+    if (!sealed) await tx.objectStore("walks").delete(id);
+    else if (!(await tx.objectStore("records").count(id)))
+      await tx.objectStore("walks").put(sealed, id);
+    await tx.done;
+  });
+}
+
+// A conflict on one entry must not prevent a different walk from syncing.
+export function flag(viewer: string, item: Summary) {
+  return forOwner(viewer, async (db, device) => {
+    const cipher = await seal(device.key, "summary:" + item.id, item);
+    const tx = db.transaction(["device", "summaries"], "readwrite");
+    const active = await tx.objectStore("device").get("current");
+    const store = tx.objectStore("summaries");
+    if (
+      active?.id !== device.id ||
+      active.locked ||
+      !(await store.count(item.id))
+    )
+      throw changed();
+    await store.put(cipher, item.id);
     await tx.done;
   });
 }

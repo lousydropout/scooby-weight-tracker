@@ -8,7 +8,12 @@ import {
   lazy,
   Loading,
 } from "solid-js";
-import { createOffline, QueueContext, type Offline } from "./offline";
+import {
+  createOffline,
+  QueueContext,
+  RecoveryContext,
+  type Offline,
+} from "./offline";
 import { cell, createMachineActor, watch } from "./reactive";
 import type { JSX } from "@solidjs/web";
 import { waitFor } from "xstate";
@@ -894,15 +899,21 @@ function Tracker(props: {
         </button>
       </header>
       {!bin() && props.banner}
-      {props.local.owner() && (offline() || props.local.items().length > 0) ? (
+      {props.local.owner() &&
+      (offline() ||
+        props.local.items().length > 0 ||
+        props.local.walks().length > 0) ? (
         <button class="offline-banner" onClick={() => props.local.show(true)}>
-          {offline()
-            ? "Offline recording"
-            : props.local.busy()
-              ? "Syncing…"
-              : props.local.error()
-                ? "Review offline recordings"
-                : "Offline recordings"}{" "}
+          {props.local.walks().length
+            ? "Review unfinished exercise"
+            : offline()
+              ? "Offline recording"
+              : props.local.busy()
+                ? "Syncing…"
+                : props.local.error() ||
+                    props.local.items().some((i) => i.issue)
+                  ? "Review offline recordings"
+                  : "Offline recordings"}{" "}
           · {props.local.items().length} pending
         </button>
       ) : offline() ? (
@@ -1696,7 +1707,7 @@ export function App() {
     });
   }
   return (
-    <>
+    <RecoveryContext value={local}>
       {state() === "login" ||
       state() === "ready" ||
       state() === "signingOut" ? (
@@ -1766,6 +1777,9 @@ export function App() {
               <button class="primary" onClick={() => local.show(true)}>
                 Offline recording
               </button>
+              {local.walks().length > 0 && (
+                <small>Unfinished exercise saved on this phone</small>
+              )}
               {local.items().length > 0 && (
                 <small>{local.items().length} pending on this phone</small>
               )}
@@ -1797,6 +1811,6 @@ export function App() {
           />
         </Loading>
       )}
-    </>
+    </RecoveryContext>
   );
 }

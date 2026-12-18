@@ -8,7 +8,10 @@ import * as api from "../src/api";
 import { App } from "../src/App";
 import { createOffline } from "../src/offline";
 vi.mock("../src/offlineStore", () => ({
+  flag: vi.fn(),
   configured: vi.fn(),
+  checkpoint: vi.fn(),
+  checkpoints: vi.fn(),
   enable: vi.fn(),
   disable: vi.fn(),
   pending: vi.fn(),
@@ -44,6 +47,7 @@ function network(online: boolean) {
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(disk.checkpoints).mockResolvedValue([]);
   vi.stubGlobal("indexedDB", {});
   vi.mocked(api.history).mockResolvedValue(page());
   vi.mocked(disk.pending).mockResolvedValue([]);
@@ -216,6 +220,7 @@ it("retains a network failure, exposes permanent errors, then refreshes after ma
     .mockResolvedValueOnce([item])
     .mockResolvedValueOnce([item])
     .mockResolvedValueOnce([item])
+    .mockResolvedValueOnce([{ ...item, issue: "Conflict" }])
     .mockResolvedValueOnce([item]);
   vi.mocked(api.syncRecording)
     .mockRejectedValueOnce(new api.ApiError("", 503))
@@ -228,7 +233,8 @@ it("retains a network failure, exposes permanent errors, then refreshes after ma
   click("Retry sync");
   await screen.findByText(/recording conflict/);
   expect(disk.remove).not.toHaveBeenCalled();
-  click("Retry sync");
+  await waitFor(() => expect(button("Retry this entry")).toBeEnabled());
+  click("Retry this entry");
   await screen.findByText(/0 pending/);
   expect(disk.remove).toHaveBeenCalledWith(viewer, "first");
   await waitFor(() => expect(api.history).toHaveBeenCalledTimes(2));
@@ -279,4 +285,89 @@ it("reopens automatically on reconnect when no draft is in progress", async () =
   await waitFor(() => expect(result.current.owner()).toBeDefined());
   network(true);
   expect(open).toHaveBeenCalledOnce();
+});
+const draft = {
+  id: "walk",
+  profile: "scooby",
+  start: Date.now() - 600000,
+  gps: false,
+  stopped: false,
+  value: {
+    kind: "exercise" as const,
+    title: "Walk",
+    seconds: 120,
+    startTime: "09:00",
+    day: "2026-01-01",
+    meters: null,
+    distanceSource: "none" as const,
+    due: "",
+    note: "",
+    repeatDays: 0,
+    splits: { second: 0, meters: [null] },
+  },
+};
+it("reviews an unfinished walk without automatically uploading it", async () => {
+  vi.mocked(disk.configured).mockResolvedValue(device);
+  vi.mocked(disk.checkpoints).mockResolvedValue([draft]);
+  await mount();
+  click(/Review unfinished/);
+  await find("Review saved progress");
+  click("Review saved progress");
+  expect(api.syncRecording).not.toHaveBeenCalled();
+  click("Save exercise");
+  await waitFor(() =>
+    expect(disk.enqueue).toHaveBeenCalledWith(
+      viewer,
+      "scooby",
+      expect.objectContaining({ requestId: "walk", seconds: 120 }),
+    ),
+  );
+});
+it("allows resuming from the latest checkpoint and stopping without fabricated distance", async () => {
+  vi.mocked(disk.configured).mockResolvedValue(device);
+  vi.mocked(disk.checkpoints).mockResolvedValue([draft]);
+  await mount();
+  network(false);
+  click(/Review unfinished/);
+  await find("Resume exercise");
+  click("Resume exercise");
+  await find("Stop exercise");
+  click("Stop exercise");
+  click("Save exercise offline");
+  await waitFor(() =>
+    expect(disk.enqueue).toHaveBeenCalledWith(
+      viewer,
+      "scooby",
+      expect.objectContaining({
+        requestId: "walk",
+        meters: null,
+        seconds: expect.any(Number),
+      }),
+    ),
+  );
+  const saved = vi.mocked(disk.enqueue).mock.calls[0][2];
+  expect(saved.action === "addCare" && saved.seconds).toBeGreaterThanOrEqual(
+    600,
+  );
+});
+it("asks before deleting progress and warns when checkpoint storage fails", async () => {
+  vi.mocked(disk.configured).mockResolvedValue(device);
+  vi.mocked(disk.checkpoints).mockResolvedValue([{ ...draft, stopped: true }]);
+  await mount();
+  click(/Review unfinished/);
+  await find("Discard unfinished exercise");
+  expect(screen.queryByText("Resume exercise")).toBeNull();
+  click("Discard unfinished exercise");
+  click("Keep");
+  click("Discard unfinished exercise");
+  click("Discard progress");
+  await waitFor(() =>
+    expect(button("Turn off offline recording")).toBeEnabled(),
+  );
+  expect(disk.checkpoint).toHaveBeenCalledWith(viewer, "walk", undefined);
+  vi.mocked(disk.checkpoint).mockRejectedValue(Error("Full"));
+  click("Record exercise");
+  click(/GPS distance/);
+  click("Start exercise");
+  await screen.findByText(/Recovery unavailable/);
 });

@@ -278,7 +278,7 @@ it("bounds exponential retries, waits for manual retry, then drains and stops", 
   const actor = createActor(
     offlineMachine.provide({
       actors: { write: fromPromise(run) },
-      actions: { confirmed },
+      actions: { processed: confirmed },
     }),
     { clock },
   ).start();
@@ -309,4 +309,101 @@ it("bounds exponential retries, waits for manual retry, then drains and stops", 
     error: "",
   });
   actor.stop();
+});
+
+const progress: disk.Checkpoint = {
+  id: "walk",
+  profile,
+  start: 1767316200000,
+  gps: true,
+  stopped: false,
+  value: walk,
+};
+it("keeps interrupted sessions separate from the outbox and moves a reviewed session atomically", async () => {
+  await disk.enable(roster);
+  await disk.checkpoint(viewer, "walk", progress);
+  expect(await disk.pending(viewer)).toEqual([]);
+  expect(await disk.checkpoints(viewer)).toEqual([progress]);
+  await expect(disk.disable(viewer)).rejects.toThrow(/Sync or discard/);
+  await expect(disk.checkpoints("jackie")).rejects.toThrow(/changed/);
+  await disk.checkpoint(viewer, "walk", { ...progress, stopped: true });
+  expect((await disk.checkpoints(viewer))[0].stopped).toBe(true);
+  await disk.enqueue(viewer, profile, walk);
+  await disk.checkpoint(viewer, "walk", progress);
+  expect(await disk.checkpoints(viewer)).toEqual([]);
+  expect(await disk.pending(viewer)).toHaveLength(1);
+  expect((await disk.load(viewer, "walk"))?.body).toEqual(walk);
+});
+it("upgrades the original database and allows explicit draft discard", async () => {
+  const db = await openDB(dbName, 1, {
+    upgrade(db) {
+      for (const table of ["records", "summaries", "device"])
+        db.createObjectStore(table);
+    },
+  });
+  db.close();
+  await disk.enable(roster);
+  await disk.checkpoint(viewer, "walk", progress);
+  await disk.checkpoint(viewer, "walk");
+  await disk.disable(viewer);
+  expect(await disk.configured()).toBeUndefined();
+});
+it("holds a conflicting weigh-in while other entries sync, retaining the original until confirmation", async () => {
+  await disk.enable(roster);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+  const first = await disk.enqueue(viewer, profile, weight);
+  clock.mockRestore();
+  await disk.enqueue(viewer, profile, walk);
+  const http = replies(
+    token,
+    roster,
+    Response.json({}, { status: 409 }),
+    token,
+    roster,
+    { care: { id: "walk" } },
+    token,
+    roster,
+    { record: { id: "saved" } },
+  );
+  const conflict = await syncFirst(viewer, signal());
+  expect(conflict?.id).toBe(first.id);
+  expect(conflict?.issue).toMatch(/conflict/);
+  expect((await syncFirst(viewer, signal()))?.id).toBe("walk");
+  expect(await syncFirst(viewer, signal())).toBeUndefined();
+  expect(await disk.pending(viewer)).toEqual([conflict]);
+  await disk.flag(viewer, first);
+  await syncFirst(viewer, signal());
+  expect(http.mock.calls[2][1].body).toEqual(http.mock.calls[8][1].body);
+  expect(await disk.pending(viewer)).toEqual([]);
+  await expect(disk.flag(viewer, first)).rejects.toThrow(/changed/);
+});
+it("does not report a save if storage fills while reading the original", async () => {
+  await disk.enable(roster);
+  const failing = new File(["bytes"], "sample.jpg");
+  vi.spyOn(failing, "arrayBuffer").mockRejectedValue(
+    new DOMException("Full", "QuotaExceededError"),
+  );
+  await expect(
+    disk.enqueue(viewer, profile, { ...upload, file: failing }),
+  ).rejects.toMatchObject({ name: "QuotaExceededError" });
+  expect(await disk.pending(viewer)).toHaveLength(0);
+  expect(await disk.load(viewer, upload.requestId)).toBeUndefined();
+});
+
+it("rolls back both halves and keeps the walk checkpoint on a failed storage transaction", async () => {
+  await disk.enable(roster);
+  await disk.checkpoint(viewer, "walk", progress);
+  const add = IDBObjectStore.prototype.add;
+  const writes = vi
+    .spyOn(IDBObjectStore.prototype, "add")
+    .mockImplementation(function (this: IDBObjectStore, value, key) {
+      const result = add.call(this, value, key);
+      if (this.name === "summaries") this.transaction.abort();
+      return result;
+    });
+  await expect(disk.enqueue(viewer, profile, walk)).rejects.toThrow();
+  writes.mockRestore();
+  expect(await disk.pending(viewer)).toEqual([]);
+  expect(await disk.load(viewer, walk.requestId)).toBeUndefined();
+  expect(await disk.checkpoints(viewer)).toEqual([progress]);
 });
