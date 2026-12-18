@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDownload } from "./flows/job";
+import { useEffect, useMemo, useState } from "react";
 import {
   DownloadSimpleIcon,
   FileCsvIcon,
@@ -52,11 +53,8 @@ export default function ExportProfile({
   authFailed: (e: unknown) => boolean;
 }) {
   const [part, setPart] = useState(0);
-  const [done, setDone] = useState<number>();
-  const [error, setError] = useState("");
-  const [zip, setZip] = useState<Blob>();
-  const active = useRef<AbortController | undefined>(undefined);
-  useEffect(() => () => active.current?.abort(), []);
+  const { busy, error, result: zip, send, progress } = useDownload(authFailed);
+  const done = busy ? progress : undefined;
   const csv = useMemo(
     () =>
       new Blob([weightsCsv(title, rows)], { type: "text/csv;charset=utf-8" }),
@@ -72,33 +70,24 @@ export default function ExportProfile({
       );
   const batch = parts[part];
   const fileName = title.replace(/[^\p{L}\p{N}_-]+/gu, "_");
-  async function prepare() {
-    if (active.current) return;
-    const task = new AbortController();
-    active.current = task;
-    setDone(0);
-    setError("");
-    try {
-      const bytes = await archive(
-        profile,
-        title,
-        batch,
-        task.signal,
-        setDone,
-        part,
-        originals,
-      );
-      if (!task.signal.aborted)
-        setZip(new Blob([bytes], { type: "application/zip" }));
-    } catch (e) {
-      if (!task.signal.aborted && !authFailed(e))
-        setError((e as Error).message);
-    } finally {
-      if (active.current === task) {
-        active.current = undefined;
-        setDone(undefined);
-      }
-    }
+  function prepare() {
+    if (!batch) return;
+    send({
+      type: "START",
+      async run(signal, progress) {
+        const bytes = await archive(
+          profile,
+          title,
+          batch,
+          signal,
+          progress,
+          part,
+          originals,
+        );
+        signal.throwIfAborted();
+        return new Blob([bytes], { type: "application/zip" });
+      },
+    });
   }
   return (
     <div className="exports">
@@ -131,8 +120,7 @@ export default function ExportProfile({
             onChange={(e) => {
               choose(e.target.value === "original");
               setPart(0);
-              setZip(undefined);
-              setError("");
+              send({ type: "RESET" });
             }}
           >
             <option value="jpeg">Display JPEGs · {photos.length}</option>
@@ -156,8 +144,7 @@ export default function ExportProfile({
                 value={part}
                 disabled={done !== undefined}
                 onChange={(e) => {
-                  setZip(undefined);
-                  setError("");
+                  send({ type: "RESET" });
                   setPart(Number(e.target.value));
                 }}
               >
@@ -192,9 +179,7 @@ export default function ExportProfile({
               </span>
               <button
                 onClick={() => {
-                  active.current?.abort();
-                  active.current = undefined;
-                  setDone(undefined);
+                  send({ type: "CANCEL" });
                 }}
               >
                 Cancel

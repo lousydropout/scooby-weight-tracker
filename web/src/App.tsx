@@ -1,3 +1,6 @@
+import { waitFor } from "xstate";
+import { profileMachine } from "./flows/profile";
+import { noticeMachine } from "./flows/weights";
 import { useMachine } from "@xstate/react";
 import {
   createSignIn,
@@ -298,17 +301,172 @@ function Tracker({
     undefined,
   );
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [working, setBusy] = useState(false),
-    [error, setError] = useState(""),
+  const [error, setError] = useState(""),
     [sync, setSync] = useState("");
-  const busy = working || signingOut;
-  const [toast, setToast] = useState<{ text: string; undo?: Reading } | null>(
-    page.confirmation ? { text: page.confirmation } : null,
+  const [notice, notify] = useMachine(
+    noticeMachine.provide({
+      actions: { restore: (_, row) => act("restore", row) },
+    }),
+    { input: { confirmation: page.confirmation } },
   );
-  const [offline, setOffline] = useState(!navigator.onLine);
-  const lock = useRef(false);
-  const alive = useRef(true);
-  const rev = useRef(0);
+  const toast = notice.context.notice;
+  function setToast(value: { text: string; undo?: Reading } | null) {
+    notify(value ? { type: "SHOW", notice: value } : { type: "DISMISS" });
+  }
+  const [operation, send, coordinator] = useMachine(
+    profileMachine.provide({
+      actions: {
+        logout,
+        clearError: () => setError(""),
+        startWrite: () => {
+          setToast(null);
+          setError("");
+          setSync("");
+        },
+        failure: (_, { stage, error }) => {
+          if (authFailed(error)) return;
+          if (stage === "refresh")
+            setSync("Refresh failed. Showing the last loaded history.");
+          else if (stage === "switch")
+            setSync("Couldn’t switch profiles. Still viewing " + title + ".");
+          else
+            setError(
+              stage === "added"
+                ? "Pet added. Retry to open this profile."
+                : (error as Error).message,
+            );
+        },
+        refreshed: (_, fresh) => {
+          if (fresh.profile !== profile) {
+            switchTo(fresh);
+            return;
+          }
+          setRoster(makeRoster(fresh));
+          setRows(fresh.records.slice().sort(newest));
+          setPreview(undefined);
+          setImages(fresh.images ?? []);
+          setSaved(fresh.milestones ?? []);
+          setCare(fresh.care ?? []);
+          setGoals(fresh.activityGoals ?? noGoals);
+          setSync("");
+        },
+        opened: (_, { page: fresh, confirmation, switched }) => {
+          if (fresh.petDetails?.[fresh.profile]?.archived) {
+            setSync("This pet was archived. Refresh to update the list.");
+            return;
+          }
+          switchTo({
+            ...fresh,
+            confirmation,
+            insights: switched && view === "insights",
+            activity: switched && view === "insights" && showActivity,
+          });
+          setEditingPet(undefined);
+          setPanel(null);
+          window.scrollTo(0, 0);
+        },
+        edited: (_, result) => {
+          setRoster((old) => ({
+            ...old,
+            pets: { ...old.pets, [profile]: result.name },
+            details: { ...old.details, [profile]: result },
+          }));
+          setEditingPet(undefined);
+          setToast({ text: "Profile saved" });
+        },
+        measured: (
+          _,
+          { change, target, saved, error: e, page: fresh, images },
+        ) => {
+          if (e && authFailed(e)) return;
+          if (!saved) {
+            const message = (e as Error).message;
+            if (
+              e instanceof api.ApiError &&
+              e.status === 409 &&
+              panel?.mode !== "edit" &&
+              panel?.mode !== "new"
+            ) {
+              setPanel(null);
+              setSync(message);
+            } else if (panel) setError(message);
+            else setSync(message);
+            return;
+          }
+          const pair = change.pair;
+          const confirmation = pair
+            ? "Both weights saved · " +
+              nameOf(pair.pet, pets) +
+              " " +
+              weightText(Number(pairedWeights(pair.combined, pair.human).pet)) +
+              " lb · " +
+              nameOf(pair.person, pets) +
+              " " +
+              weightText(Number(pair.human)) +
+              " lb"
+            : "Weight saved";
+          if (target !== profile) {
+            setPanel(null);
+            if (fresh) {
+              switchTo({ ...fresh, confirmation });
+              window.scrollTo(0, 0);
+            } else
+              setSync(
+                "Saved. Select " +
+                  nameOf(target, pets) +
+                  " to view the new weight.",
+              );
+            return;
+          }
+          if (images) setImages(images);
+          else if (change.galleryPhoto)
+            setSync("Photo saved. Refresh to load it.");
+          setRows((prev) =>
+            [saved, ...prev.filter((r) => r.id !== saved.id)].sort(newest),
+          );
+          setPanel(null);
+          setPreview(undefined);
+          setChosen(saved.deleted ? null : saved.id);
+          if (change.action === "add") {
+            setFilter("");
+            setBin(false);
+            setLimit(40);
+          }
+          if (
+            change.action === "edit" &&
+            filter &&
+            keyMonth(dateOf(saved)) !== filter
+          ) {
+            setFilter("");
+          }
+          if (change.action === "restore" && bin) {
+            setBin(false);
+            setFilter("");
+          }
+          const message = {
+            delete: "Weigh-in deleted",
+            restore: "Weigh-in restored",
+            edit: "Changes saved",
+            add: confirmation,
+          }[change.action];
+          setToast({
+            text:
+              presenting && !pair
+                ? message +
+                  " · " +
+                  weightText(Number(saved.weight)) +
+                  " lb · " +
+                  formatDay(dateOf(saved))
+                : message,
+            undo: saved.deleted ? saved : undefined,
+          });
+        },
+      },
+    }),
+    { input: { profile, viewer, offline: !navigator.onLine } },
+  );
+  const busy = !operation.matches("available") || signingOut;
+  const offline = operation.context.offline;
   const visible = useMemo(() => rows.filter((r) => !r.deleted), [rows]);
   const subset = bin ? rows.filter((r) => r.deleted) : visible;
   const choices = [...new Set(subset.map((r) => keyMonth(dateOf(r))))];
@@ -348,265 +506,62 @@ function Tracker({
     }
     return false;
   }
-  async function createPet(name: string, token: string) {
-    if (lock.current) return;
-    lock.current = true;
-    setBusy(true);
-    setError("");
-    rev.current++;
-    let added = false;
-    try {
-      const id = await api.addPet(name, token);
-      added = true;
-      const fresh = await api.history(id);
-      switchTo(fresh);
-      window.scrollTo(0, 0);
-    } catch (e) {
-      if (!authFailed(e))
-        setError(
-          added
-            ? "Pet added. Retry to open this profile."
-            : (e as Error).message,
-        );
-    } finally {
-      lock.current = false;
-      setBusy(false);
-    }
+  function createPet(name: string, token: string) {
+    send({ type: "CREATE", create: { name, token } });
   }
-  async function changeProfile(next: string) {
-    if (next === "add-pet") {
-      show({ mode: "addPet" });
-      return;
-    }
-
-    if (lock.current || next === profile) return;
-    lock.current = true;
-    setBusy(true);
-    rev.current++;
-    try {
-      const updated = await api.history(next);
-      if (updated.petDetails?.[next]?.archived) {
-        setSync("This pet was archived. Refresh to update the list.");
-        return;
-      }
-      switchTo({
-        ...updated,
-        insights: view === "insights",
-        activity: view === "insights" && showActivity,
-      });
-      window.scrollTo(0, 0);
-    } catch (e) {
-      if (!authFailed(e))
-        setSync("Couldn’t switch profiles. Still viewing " + title + ".");
-    } finally {
-      setBusy(false);
-      lock.current = false;
-    }
+  function changeProfile(next: string) {
+    if (next === "add-pet") show({ mode: "addPet" });
+    else send({ type: "SWITCH", destination: next });
   }
   async function reload() {
-    if (lock.current) return;
-    const request = ++rev.current;
-    try {
-      const fresh = await api.history(profile);
-      if (request === rev.current && alive.current) {
-        if (fresh.petDetails?.[profile]?.archived) {
-          const fallback = await api.history(viewer);
-          if (request === rev.current && alive.current) switchTo(fallback);
-          return;
-        }
-        setRoster(makeRoster(fresh));
-        setRows(fresh.records.sort(newest));
-        setPreview(undefined);
-        setImages(fresh.images ?? []);
-        setSaved(fresh.milestones ?? []);
-        setCare(fresh.care ?? []);
-        setGoals(fresh.activityGoals ?? noGoals);
-        setSync("");
-      }
-    } catch (e) {
-      if (request === rev.current && !authFailed(e))
-        setSync("Refresh failed. Showing the last loaded history.");
-    }
+    send({ type: "REFRESH" });
+    // The timeline uses this promise for its pull-to-refresh indicator.
+    await waitFor(
+      coordinator,
+      (s) => !s.matches({ available: "refreshing" }),
+    ).catch(() => {
+      /* profile closed */
+    });
   }
   useEffect(() => {
     function online() {
-      setOffline(false);
-      reload();
+      send({ type: "ONLINE" });
+      send({ type: "REFRESH" });
     }
     function offlineNow() {
-      setOffline(true);
+      send({ type: "OFFLINE" });
     }
     function focus() {
-      if (document.visibilityState === "visible") reload();
+      if (document.visibilityState === "visible") send({ type: "REFRESH" });
     }
     window.addEventListener("online", online);
     window.addEventListener("offline", offlineNow);
     document.addEventListener("visibilitychange", focus);
     return () => {
-      alive.current = false;
       window.removeEventListener("online", online);
       window.removeEventListener("offline", offlineNow);
       document.removeEventListener("visibilitychange", focus);
     };
-  }, []);
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), toast.undo ? 10000 : 3500);
-    return () => clearTimeout(t);
-  }, [toast]);
-  async function commit(change: Change, target = profile) {
-    if (lock.current) return;
-    lock.current = true;
-    rev.current++;
-    setBusy(true);
-    setToast(null);
-    setError("");
-    setSync("");
-    try {
-      const saved = await api.save(target, change);
-      const pair = change.pair;
-      const confirmation = pair
-        ? "Both weights saved · " +
-          nameOf(pair.pet, pets) +
-          " " +
-          weightText(Number(pairedWeights(pair.combined, pair.human).pet)) +
-          " lb · " +
-          nameOf(pair.person, pets) +
-          " " +
-          weightText(Number(pair.human)) +
-          " lb"
-        : "Weight saved";
-      if (target !== profile) {
-        setPanel(null);
-        try {
-          const fresh = await api.history(target);
-          switchTo({ ...fresh, confirmation });
-          window.scrollTo(0, 0);
-        } catch (e) {
-          if (!authFailed(e))
-            setSync(
-              "Saved. Select " +
-                nameOf(target, pets) +
-                " to view the new weight.",
-            );
-        }
-        return;
-      }
-      if (change.galleryPhoto) {
-        try {
-          setImages(await api.gallery(profile));
-        } catch {
-          setSync("Photo saved. Refresh to load it.");
-        }
-      }
-      setRows((prev) =>
-        [saved, ...prev.filter((r) => r.id !== saved.id)].sort(newest),
-      );
-      setPanel(null);
-      setPreview(undefined);
-      setChosen(saved.deleted ? null : saved.id);
-      if (change.action === "add") {
-        setFilter("");
-        setBin(false);
-        setLimit(40);
-      }
-      if (
-        change.action === "edit" &&
-        filter &&
-        keyMonth(dateOf(saved)) !== filter
-      ) {
-        setFilter("");
-      }
-      if (change.action === "restore" && bin) {
-        setBin(false);
-        setFilter("");
-      }
-      const message = {
-        delete: "Weigh-in deleted",
-        restore: "Weigh-in restored",
-        edit: "Changes saved",
-        add: confirmation,
-      }[change.action];
-      setToast({
-        text:
-          presenting && !pair
-            ? message +
-              " · " +
-              weightText(Number(saved.weight)) +
-              " lb · " +
-              formatDay(dateOf(saved))
-            : message,
-        undo: saved.deleted ? saved : undefined,
-      });
-    } catch (e) {
-      if (!authFailed(e)) {
-        if (e instanceof api.ApiError && e.status === 409) {
-          if (panel?.mode === "edit" || panel?.mode === "new") {
-            setError(e.message);
-          } else {
-            setPanel(null);
-            setSync(e.message);
-          }
-        } else if (panel) setError((e as Error).message);
-        else setSync((e as Error).message);
-      }
-    } finally {
-      setBusy(false);
-      lock.current = false;
-    }
+  }, [send]);
+  function commit(change: Change, target = profile) {
+    send({ type: "WEIGHT", weight: { change, target, profile } });
   }
   function openPet() {
     show(null);
     setEditingPet({ title, pet });
   }
-  async function savePet(body: PetChange) {
-    if (lock.current) return;
-    lock.current = true;
-    setBusy(true);
-    rev.current++;
-    setError("");
-    try {
-      const result = await api.changePet(body);
-      if (body.action === "editPet") {
-        setRoster((old) => ({
-          ...old,
-          pets: { ...old.pets, [profile]: result.name },
-          details: { ...old.details, [profile]: result },
-        }));
-        setEditingPet(undefined);
-        setToast({ text: "Profile saved" });
-      } else {
-        const destination = result.archived ? viewer : body.id;
-        const fresh = await api.history(destination);
-        switchTo({
-          ...fresh,
-          confirmation:
-            result.name + (result.archived ? " archived" : " restored"),
-        });
-        setEditingPet(undefined);
-        setPanel(null);
-        window.scrollTo(0, 0);
-      }
-    } catch (e) {
-      if (!authFailed(e)) setError((e as Error).message);
-    } finally {
-      setBusy(false);
-      lock.current = false;
-    }
+  function savePet(change: PetChange) {
+    send({ type: "CHANGE", change });
   }
   function signOut() {
-    if (lock.current) return;
-    rev.current++;
-    lock.current = true;
-    setError("");
-    logout();
+    send({ type: "LOGOUT" });
   }
   useEffect(() => {
     if (logoutFailed) {
-      lock.current = false;
+      send({ type: "REVOKE_FAILED" });
       setError("Reconnect to finish signing out.");
     }
-  }, [logoutFailed]);
+  }, [logoutFailed, send]);
   function act(action: "restore" | "delete", row: Reading) {
     commit({
       action,
@@ -665,7 +620,7 @@ function Tracker({
     authFailed,
     health: () => openPetView("health"),
     onGoals: (next: Goals) => {
-      rev.current++;
+      send({ type: "INVALIDATE" });
       setGoals(next);
     },
   };
@@ -848,7 +803,7 @@ function Tracker({
               setView("photos");
             }}
             updated={(item) => {
-              rev.current++;
+              send({ type: "INVALIDATE" });
               setCare((old) => [item, ...old.filter((e) => e.id !== item.id)]);
             }}
           />
@@ -874,7 +829,7 @@ function Tracker({
               setView("photos");
             }}
             updated={(event) => {
-              rev.current++;
+              send({ type: "INVALIDATE" });
               setSaved((old) => [
                 event,
                 ...old.filter((e) => e.id !== event.id),
@@ -895,7 +850,7 @@ function Tracker({
             rows={visible}
             present={present}
             updated={(list) => {
-              rev.current++;
+              send({ type: "INVALIDATE" });
               setImages(list);
             }}
             authFailed={authFailed}
@@ -1226,7 +1181,8 @@ function Tracker({
               {toast.undo && (
                 <button
                   className="link"
-                  onClick={() => act("restore", toast.undo!)}
+                  disabled={busy}
+                  onClick={() => notify({ type: "UNDO" })}
                 >
                   Undo
                 </button>

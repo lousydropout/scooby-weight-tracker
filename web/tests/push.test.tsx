@@ -125,3 +125,46 @@ it("does not assume permission means a subscription exists", async () => {
   expect(button(label)).toHaveAttribute("aria-pressed", "false");
   expect(update).not.toHaveBeenCalled();
 });
+
+it("keeps a local subscription when the server still reports enabled", async () => {
+  const { subscription } = browser("granted", true);
+  update.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+  render(<Push />);
+  await waitFor(() =>
+    expect(button(label)).toHaveAttribute("aria-pressed", "true"),
+  );
+  click(label);
+  expect(await screen.findByRole("alert")).toHaveTextContent(/turn off/);
+  expect(subscription.unsubscribe).not.toHaveBeenCalled();
+  expect(button(label)).toHaveAttribute("aria-pressed", "true");
+});
+it("shows server opt-out even if local cleanup fails", async () => {
+  const { subscription } = browser("granted", true);
+  subscription.unsubscribe.mockRejectedValueOnce(Error("device offline"));
+  update.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  render(<Push />);
+  await waitFor(() =>
+    expect(button(label)).toHaveAttribute("aria-pressed", "true"),
+  );
+  click(label);
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Alerts are off/);
+  expect(button(label)).toHaveAttribute("aria-pressed", "false");
+});
+it("rechecks consent after returning from settings without prompting", async () => {
+  const { requestPermission } = browser("granted", true);
+  update.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  render(<Push />);
+  await waitFor(() =>
+    expect(button(label)).toHaveAttribute("aria-pressed", "true"),
+  );
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(button(label)).toHaveAttribute("aria-pressed", "false");
+  vi.stubGlobal("Notification", { permission: "denied", requestPermission });
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(update).toHaveBeenCalledTimes(2);
+  expect(requestPermission).not.toHaveBeenCalled();
+});

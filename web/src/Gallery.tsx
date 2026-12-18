@@ -1,3 +1,5 @@
+import { useMachine } from "@xstate/react";
+import { galleryEditMachine } from "./flows/galleryEdit";
 import { memo, useCallback, useMemo, useEffect, useRef, useState } from "react";
 import {
   CameraIcon,
@@ -15,14 +17,13 @@ import {
 } from "@phosphor-icons/react";
 import * as api from "./api";
 import RestoreOriginals from "./RestoreOriginals";
-import { prepare } from "./prepare";
+
 import {
   dayOf,
   byDay,
   dayDate,
   jpegUrl,
   captureLabel,
-  type Prepared,
   type PhotoMeta,
 } from "./gallery";
 import { type Reading, dateOf, formatDay } from "./data";
@@ -187,47 +188,39 @@ function EditPhoto({
 }: Context & { image: PhotoMeta; history: WeighIns }) {
   const [day, setDay] = useState(image.day);
   const [caption, setCaption] = useState(image.caption);
-  const [replacement, replace] = useState<Prepared>();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState(false);
+  const [state, send] = useMachine(
+    galleryEditMachine.provide({
+      actions: {
+        close,
+        failed: (_, { cause }) => {
+          authFailed(cause);
+        },
+      },
+    }),
+    { input: { profile, id: image.id, version: image.version, sync } },
+  );
+  const { error, replacement } = state.context;
+  const confirm = state.matches("confirming");
+  const busy = !confirm && !state.matches("editing");
   const input = useRef<HTMLInputElement>(null);
   const changed =
     !!replacement || day !== image.day || caption !== image.caption;
-  async function pick(file?: File) {
-    if (!file) return;
-    setBusy(true);
-    setError("");
-    try {
-      replace(await prepare(file));
-    } catch {
-      setError("Can’t open this photo. Try a JPEG or PNG.");
-    } finally {
-      setBusy(false);
-    }
+  function pick(file?: File) {
+    if (file) send({ type: "PICK", file });
   }
-  async function save(action: string, extra: object = {}) {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      await api.changePhoto(profile, {
-        id: image.id,
-        version: image.version,
-        requestId: crypto.randomUUID(),
-        action,
-        ...extra,
-      });
-      await sync();
-      close();
-    } catch (e) {
-      if (!authFailed(e)) {
-        setError((e as Error).message);
-        if (e instanceof api.ApiError && e.status === 409) await sync();
-      }
-    } finally {
-      setBusy(false);
-    }
+  function save(
+    action: "editPhoto" | "favoritePhoto" | "restorePhoto" | "deletePhoto",
+  ) {
+    send({
+      type: "SAVE",
+      requestId: crypto.randomUUID(),
+      update:
+        action === "editPhoto"
+          ? { action, day, caption }
+          : action === "favoritePhoto"
+            ? { action, favorite: !image.favorite }
+            : { action },
+    });
   }
   return (
     <Sheet
@@ -259,7 +252,7 @@ function EditPhoto({
             You can restore it from Deleted photos. Weigh-ins stay in history.
           </p>
           <div className="row spread">
-            <button disabled={busy} onClick={() => setConfirm(false)}>
+            <button disabled={busy} onClick={() => send({ type: "KEEP" })}>
               Cancel
             </button>
             <button
@@ -291,9 +284,7 @@ function EditPhoto({
               className="link"
               disabled={busy || changed}
               aria-pressed={image.favorite}
-              onClick={() =>
-                save("favoritePhoto", { favorite: !image.favorite })
-              }
+              onClick={() => save("favoritePhoto")}
             >
               <StarIcon weight={image.favorite ? "fill" : "regular"} />
               {image.favorite ? "Unfavorite" : "Favorite"}
@@ -301,7 +292,7 @@ function EditPhoto({
             <button
               disabled={busy}
               onClick={() =>
-                replacement ? replace(undefined) : input.current?.click()
+                replacement ? send({ type: "UNDO" }) : input.current?.click()
               }
             >
               {replacement ? "Undo replace" : "Replace"}
@@ -321,7 +312,7 @@ function EditPhoto({
               disabled={busy || changed}
               className="danger"
               aria-label="Delete photo"
-              onClick={() => setConfirm(true)}
+              onClick={() => send({ type: "ASK_DELETE" })}
             >
               <TrashIcon size={21} />
             </button>
@@ -331,7 +322,7 @@ function EditPhoto({
             className="photo-form"
             onSubmit={(e) => {
               e.preventDefault();
-              save("editPhoto", { day, caption, ...replacement });
+              save("editPhoto");
             }}
           >
             <PhotoDate
@@ -863,8 +854,8 @@ export default function Gallery({
           history={history}
           authFailed={authFailed}
           close={() => setOperation(undefined)}
-          done={async (failed) => {
-            await sync();
+          sync={sync}
+          done={(failed) => {
             setOperation(undefined);
             setSelection(failed.length ? new Set(failed) : undefined);
             setNotice(

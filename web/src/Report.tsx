@@ -1,3 +1,4 @@
+import { useDownload } from "./flows/job";
 import { useEffect, useMemo, useState } from "react";
 import { dayInput, parseDay, preset } from "./dates";
 import { type Reading, dateOf, formatDay } from "./data";
@@ -56,16 +57,18 @@ export default function Report({
   const [notes, include] = useState(false);
   const [chosen, select] = useState<string[]>([]);
   const [limit, more] = useState(12);
-  const [busy, wait] = useState(false);
-  const [error, report] = useState("");
+  const { busy, error, result, send, progress: done } = useDownload(authFailed);
   const [url, setUrl] = useState("");
   const load = useMemo(() => thumbnailCache(profile), [profile]);
-  useEffect(
-    () => () => {
-      if (url) URL.revokeObjectURL(url);
-    },
-    [url],
-  );
+  useEffect(() => {
+    if (!result) {
+      setUrl("");
+      return;
+    }
+    const href = URL.createObjectURL(result);
+    setUrl(href);
+    return () => URL.revokeObjectURL(href);
+  }, [result]);
   const inRange = (s: string) => s >= from && s <= to;
   const history = rows
     .filter((r) => !r.deleted && inRange(dayOf(dateOf(r))))
@@ -81,63 +84,67 @@ export default function Report({
   function reset() {
     select([]);
     more(12);
-    report("");
+    send({ type: "RESET" });
   }
-  async function prepare() {
-    wait(true);
-    report("");
-    try {
-      const { vetPdf } = await import("./vetPdf");
-      const photos = [];
-      const selected = gallery.filter((i) => chosen.includes(i.id));
-      for (const p of selected)
-        photos.push({
-          jpeg: await api.galleryPhoto(profile, p.id),
-          day: p.day,
+  function prepare() {
+    send({
+      type: "START",
+      async run(signal, progress) {
+        const { vetPdf } = await import("./vetPdf");
+        signal.throwIfAborted();
+        const photos = [];
+        const selected = gallery.filter((i) => chosen.includes(i.id));
+        for (const p of selected) {
+          signal.throwIfAborted();
+          photos.push({
+            jpeg: await api.galleryPhoto(profile, p.id),
+            day: p.day,
+          });
+          progress(photos.length);
+        }
+        signal.throwIfAborted();
+        const file = await vetPdf({
+          from,
+          to,
+          title,
+          details: [
+            pet?.breed,
+            pet?.birthday && "Born " + formatDay(dayDate(pet.birthday)),
+          ]
+            .filter(Boolean)
+            .join("   ·   "),
+          rows: history,
+          care,
+          visits: vet,
+          photos,
+          notes,
         });
-      const file = await vetPdf({
-        from,
-        to,
-        title,
-        details: [
-          pet?.breed,
-          pet?.birthday && "Born " + formatDay(dayDate(pet.birthday)),
-        ]
-          .filter(Boolean)
-          .join("   ·   "),
-        rows: history,
-        care,
-        visits: vet,
-        photos,
-        notes,
-      });
-      const fresh = await api.history(profile);
-      const stale = (
-        list: { id: string; version: number }[],
-        current: { id: string; version: number; deleted: boolean }[] = [],
-      ) =>
-        list.some(
-          (e) =>
-            !current.some(
-              (q) => q.id === e.id && !q.deleted && q.version === e.version,
-            ),
-        );
-      if (
-        stale(history, fresh.records) ||
-        stale(care, fresh.care) ||
-        stale(vet, fresh.milestones) ||
-        stale(selected, fresh.images) ||
-        pet?.version !== fresh.petDetails?.[profile]?.version
-      )
-        throw Error(
-          "Records changed. Refresh before preparing another report.",
-        );
-      setUrl(URL.createObjectURL(file));
-    } catch (e) {
-      if (!authFailed(e)) report((e as Error).message);
-    } finally {
-      wait(false);
-    }
+        signal.throwIfAborted();
+        const fresh = await api.history(profile);
+        signal.throwIfAborted();
+        const stale = (
+          list: { id: string; version: number }[],
+          current: { id: string; version: number; deleted: boolean }[] = [],
+        ) =>
+          list.some(
+            (e) =>
+              !current.some(
+                (q) => q.id === e.id && !q.deleted && q.version === e.version,
+              ),
+          );
+        if (
+          stale(history, fresh.records) ||
+          stale(care, fresh.care) ||
+          stale(vet, fresh.milestones) ||
+          stale(selected, fresh.images) ||
+          pet?.version !== fresh.petDetails?.[profile]?.version
+        )
+          throw Error(
+            "Records changed. Refresh before preparing another report.",
+          );
+        return file;
+      },
+    });
   }
   return (
     <Sheet title="Vet report" busy={busy} close={close}>
@@ -155,7 +162,7 @@ export default function Report({
           >
             Download PDF
           </a>
-          <button className="link" onClick={() => setUrl("")}>
+          <button className="link" onClick={() => send({ type: "RESET" })}>
             Change report
           </button>
         </div>
@@ -254,8 +261,21 @@ export default function Report({
               !(history.length + care.length + vet.length + chosen.length)
             }
           >
-            {busy ? "Preparing…" : "Prepare PDF"}
+            {busy
+              ? chosen.length && done < chosen.length
+                ? "Preparing photos · " + done + " / " + chosen.length
+                : "Preparing…"
+              : "Prepare PDF"}
           </button>
+          {busy && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => send({ type: "CANCEL" })}
+            >
+              Cancel report
+            </button>
+          )}
         </form>
       )}
     </Sheet>

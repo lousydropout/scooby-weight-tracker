@@ -1,74 +1,28 @@
-import { useEffect, useState } from "react";
-import { device } from "./api";
-import { pushKey } from "./pushKey";
-
+import { useEffect } from "react";
+import { useMachine } from "@xstate/react";
+import { pushMachine } from "./flows/push";
 export default function Push() {
   const supported =
     "serviceWorker" in navigator &&
     "PushManager" in window &&
     "Notification" in window;
-  const [enabled, set] = useState(false);
-  const [busy, wait] = useState(false);
-  const [error, report] = useState("");
+  const [state, send] = useMachine(pushMachine, {
+    input: {
+      supported,
+      granted: supported && Notification.permission === "granted",
+    },
+  });
+  const { enabled, error } = state.context;
+  const busy = !state.matches("ready");
   useEffect(() => {
-    if (!supported || Notification.permission !== "granted") return;
-    let active = true;
-    wait(true);
-    navigator.serviceWorker
-      .getRegistration()
-      .then(async (reg) => {
-        const sub = await reg?.pushManager.getSubscription();
-        if (sub) {
-          const value = await device("pushStatus", sub);
-          if (active) set(value);
-        }
-      })
-      .catch(() => {
-        if (active)
-          report("Couldn’t check notifications. Reconnect and try again.");
-      })
-      .finally(() => {
-        if (active) wait(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [supported]);
-  async function toggle() {
-    wait(true);
-    report("");
-    try {
-      if (!enabled && (await Notification.requestPermission()) !== "granted")
-        throw Error(
-          "To receive alerts, allow notifications for Scooby in device settings.",
-        );
-      const reg = await navigator.serviceWorker.getRegistration();
-      if (!reg?.active)
-        throw Error("Refresh to finish installing Scooby and try again.");
-      const sub = await reg.pushManager.getSubscription();
-      if (enabled) {
-        if (sub) {
-          await device("disablePush", sub);
-          await sub.unsubscribe();
-        }
-        set(false);
-      } else {
-        const next =
-          sub ??
-          (await reg.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: pushKey,
-          }));
-        if (!(await device("enablePush", next)))
-          throw Error("Couldn’t save notification settings.");
-        set(true);
-      }
-    } catch (e) {
-      report((e as Error).message);
-    } finally {
-      wait(false);
+    if (!supported) return;
+    function check() {
+      if (!document.hidden)
+        send({ type: "CHECK", granted: Notification.permission === "granted" });
     }
-  }
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, [supported, send]);
   return (
     <div className="push-settings">
       {supported ? (
@@ -76,7 +30,7 @@ export default function Push() {
           <button
             className="care-toggle"
             aria-pressed={enabled}
-            onClick={toggle}
+            onClick={() => send({ type: "TOGGLE" })}
             disabled={busy}
           >
             Daily notifications

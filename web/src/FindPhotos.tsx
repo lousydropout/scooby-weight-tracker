@@ -1,3 +1,5 @@
+import { useMachine } from "@xstate/react";
+import { createJob } from "./flows/job";
 import { useEffect, useRef, useState } from "react";
 import { FolderOpenIcon, ImagesIcon } from "@phosphor-icons/react";
 import { Sheet } from "./Sheet";
@@ -35,6 +37,7 @@ type Results = {
   skipped: number;
 };
 
+export const searchMachine = createJob<Results>();
 function Preview({ file }: { file: File }) {
   const img = useRef<HTMLImageElement>(null);
   useEffect(() => {
@@ -58,54 +61,57 @@ export default function FindPhotos({
 }) {
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
-  const scanning = useRef(false);
-  const [progress, setProgress] = useState("");
-  const [results, setResults] = useState<Results>();
+  const [state, send] = useMachine(searchMachine);
+  const { result: results, error } = state.context;
+  const [count, setCount] = useState(0);
+  const progress = state.matches("running")
+    ? "Checking " + (state.context.progress || 1) + " of " + count + "…"
+    : "";
   const [showUndated, setShowUndated] = useState(false);
   const [picked, setPicked] = useState(new Set<File>());
   const [page, setPage] = useState(0);
   const size = 24;
-  useEffect(
-    () => () => {
-      scanning.current = false;
-    },
-    [],
-  );
-
-  async function scan(input: HTMLInputElement) {
+  function scan(input: HTMLInputElement) {
     const list = Array.from(input.files ?? []);
     input.value = "";
-    if (!list.length || scanning.current) return;
-    scanning.current = true;
-    const days = matchWindow(dates);
-    const found: Results = { matches: [], undated: [], outside: 0, skipped: 0 };
-    for (const [i, file] of list.entries()) {
-      if (!scanning.current) return;
-      if (i % 10 === 0)
-        setProgress("Checking " + (i + 1) + " of " + list.length + "…");
-      if (
-        file.size > maxPhotoBytes ||
-        !(
-          file.type.startsWith("image/") ||
-          /\.(jpe?g|png|heic|heif|avif|webp)$/i.test(file.name)
-        )
-      ) {
-        found.skipped++;
-        continue;
-      }
-      const captured = await taken(file);
-      if (!captured) {
-        found.undated.push(file);
-        continue;
-      }
-      const match = days.get(parseDay(captured.slice(0, 10)));
-      if (match) found.matches.push({ file, captured, ...match });
-      else found.outside++;
-    }
-    if (!scanning.current) return;
-    scanning.current = false;
-    setProgress("");
-    setResults(found);
+    if (!list.length || state.matches("running")) return;
+    setCount(list.length);
+    send({
+      type: "START",
+      async run(signal, report) {
+        const days = matchWindow(dates);
+        const found: Results = {
+          matches: [],
+          undated: [],
+          outside: 0,
+          skipped: 0,
+        };
+        for (const [i, file] of list.entries()) {
+          signal.throwIfAborted();
+          if (i % 10 === 0) report(i + 1);
+          if (
+            file.size > maxPhotoBytes ||
+            !(
+              file.type.startsWith("image/") ||
+              /\.(jpe?g|png|heic|heif|avif|webp)$/i.test(file.name)
+            )
+          ) {
+            found.skipped++;
+            continue;
+          }
+          const captured = await taken(file);
+          if (!captured) {
+            found.undated.push(file);
+            continue;
+          }
+          const match = days.get(parseDay(captured.slice(0, 10)));
+          if (match) found.matches.push({ file, captured, ...match });
+          else found.outside++;
+        }
+        signal.throwIfAborted();
+        return found;
+      },
+    });
   }
 
   const matches = results?.matches ?? [];
@@ -121,10 +127,17 @@ export default function FindPhotos({
   ];
   return (
     <Sheet title="Find matching photos" busy={false} close={close}>
+      {error && <p role="alert">{error}</p>}
       {progress ? (
         <>
           <p role="status">{progress}</p>
-          <button className="link" onClick={close}>
+          <button
+            className="link"
+            onClick={() => {
+              send({ type: "CANCEL" });
+              close();
+            }}
+          >
             Cancel search
           </button>
         </>
@@ -273,7 +286,7 @@ export default function FindPhotos({
           <button
             className="link"
             onClick={() => {
-              setResults(undefined);
+              send({ type: "RESET" });
               setShowUndated(false);
               setPage(0);
               setPicked(new Set());

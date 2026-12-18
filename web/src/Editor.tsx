@@ -1,3 +1,5 @@
+import { useMachine } from "@xstate/react";
+import { draftMachine } from "./flows/weights";
 import { useRef, useState, type FormEvent } from "react";
 import {
   type Reading,
@@ -94,7 +96,19 @@ export function Editor({
   const [human, setHuman] = useState("");
   const [combined, setCombined] = useState("");
   const [photo, setPhoto] = useState<Prepared | null>();
-  const [processing, setProcessing] = useState(false);
+  const [draft, send] = useMachine(
+    draftMachine.provide({
+      actions: { commit: (_, { change, target }) => commit(change, target) },
+    }),
+  );
+  const processing = draft.matches("preparing");
+  function setProcessing(value: boolean) {
+    send({ type: value ? "PREPARE" : "PREPARED" });
+  }
+  const validation = draft.context.validation;
+  function setValidation(message: string) {
+    send({ type: "VALIDATION", message });
+  }
   const [weights, setWeights] = useState<Record<string, string>>(() =>
     row ? { [profile]: weightText(Number(row.weight)) } : {},
   );
@@ -119,8 +133,6 @@ export function Editor({
         ? weight !== weightText(Number(row.weight))
         : Object.values(weights).some(Boolean)),
   );
-  const [validation, setValidation] = useState("");
-  const pending = useRef<{ target: string; change: Change } | null>(null);
   let result = "",
     problem = "";
   if (paired && combined && human) {
@@ -151,19 +163,9 @@ export function Editor({
         photo: row?.hasPhoto && photo === null ? null : undefined,
         pair: entry.pair,
       };
-      const old = pending.current?.change;
-      if (
-        !old ||
-        pending.current?.target !== target ||
-        old.weight !== v.weight ||
-        old.at !== v.at ||
-        old.note !== v.note ||
-        old.galleryPhoto?.jpeg !== photo?.jpeg ||
-        old.galleryPhoto?.file !== photo?.file ||
-        old.photo !== payload.photo ||
-        JSON.stringify(old.pair) !== JSON.stringify(entry.pair)
-      ) {
-        pending.current = {
+      send({
+        type: "VALID",
+        submission: {
           target,
           change: {
             ...payload,
@@ -172,10 +174,8 @@ export function Editor({
             id: row?.id,
             version: row?.version,
           },
-        };
-      }
-      setValidation("");
-      commit(pending.current!.change, target);
+        },
+      });
     } catch (e) {
       setValidation((e as Error).message);
     }

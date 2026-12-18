@@ -5,7 +5,7 @@ type Prepare = { run: (signal: AbortSignal) => Promise<void> };
 type Job = {
   id: string;
   write: () => Promise<unknown>;
-  failed: (error: unknown) => void;
+  failed?: (error: unknown) => void;
   saved?: () => void;
 };
 type Batch = {
@@ -42,7 +42,7 @@ export const photoMachine = setup({
         await job.write();
       } catch (error) {
         if (signal.aborted || authFailed(error)) return "expired";
-        job.failed(error);
+        job.failed?.(error);
         return error instanceof ApiError && !error.status
           ? "offline"
           : "failed";
