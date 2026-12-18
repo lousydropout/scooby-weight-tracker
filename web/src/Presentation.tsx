@@ -1,6 +1,6 @@
 import { dayDate, type PhotoMeta } from "./gallery";
 import type { Mode } from "./playback";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowCounterClockwiseIcon,
   CameraIcon,
@@ -33,6 +33,7 @@ export default function Presentation({
   profile,
   title,
   edit,
+  notice,
   add,
   close,
 }: {
@@ -41,6 +42,7 @@ export default function Presentation({
   profile: string;
   title: string;
   edit: (row: Reading) => void;
+  notice?: string;
   add: (day: string) => void;
   close: () => void;
 }) {
@@ -61,7 +63,11 @@ export default function Presentation({
   );
   const index = Math.max(
     0,
-    frames.findIndex((p) => p.id === selected),
+    // A new reading can take over the frame previously keyed by this photo.
+    frames.findIndex(
+      (p, i) =>
+        p.id === selected || (p.newPhoto && "p" + pictures[i]?.id === selected),
+    ),
   );
   const step = frames[index],
     current = step?.row
@@ -86,7 +92,7 @@ export default function Presentation({
       )
     : 0;
   const nextId = frames[index + 1]?.id;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const modal = dialog.current!;
     modal.showModal();
     function visibility() {
@@ -153,6 +159,11 @@ export default function Presentation({
         }
       }}
     >
+      {notice && (
+        <div className="presentation-notice" role="status">
+          {notice}
+        </div>
+      )}
       <div className="show-layout">
         <div className="row show-title">
           <h2>{title}</h2>
@@ -232,7 +243,7 @@ export default function Presentation({
                             formatDay(dayDate(dayInput(step.day)))}
                       </div>
                     </div>
-                    {step.row && row && (
+                    {row && (
                       <button
                         className="edit-point"
                         aria-haspopup="dialog"

@@ -14,6 +14,7 @@ import { prepare } from "./prepare";
 import { captureLabel, type Prepared } from "./gallery";
 
 export function PhotoInput({
+  owner,
   profile,
   row,
   photo,
@@ -22,6 +23,7 @@ export function PhotoInput({
   setProcessing,
   disabled,
 }: {
+  owner?: string;
   profile: string;
   row?: Reading;
   photo?: Prepared | null;
@@ -53,7 +55,7 @@ export function PhotoInput({
   return (
     <div className="photo-field">
       <div className="row spread">
-        <b>Add to this date’s gallery</b>
+        <b>{owner ? "Photo for " + owner : "Add to this date’s gallery"}</b>
         <small>Optional</small>
       </div>
       {existing && row && <SavedPhoto profile={profile} row={row} preview />}

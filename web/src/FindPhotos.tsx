@@ -30,7 +30,7 @@ export function matchWindow(dates: string[]) {
 type Match = { file: File; captured: string; day: string; distance: number };
 type Results = {
   matches: Match[];
-  undated: number;
+  undated: File[];
   outside: number;
   skipped: number;
 };
@@ -61,6 +61,7 @@ export default function FindPhotos({
   const scanning = useRef(false);
   const [progress, setProgress] = useState("");
   const [results, setResults] = useState<Results>();
+  const [showUndated, setShowUndated] = useState(false);
   const [picked, setPicked] = useState(new Set<File>());
   const [page, setPage] = useState(0);
   const size = 24;
@@ -77,7 +78,7 @@ export default function FindPhotos({
     if (!list.length || scanning.current) return;
     scanning.current = true;
     const days = matchWindow(dates);
-    const found: Results = { matches: [], undated: 0, outside: 0, skipped: 0 };
+    const found: Results = { matches: [], undated: [], outside: 0, skipped: 0 };
     for (const [i, file] of list.entries()) {
       if (!scanning.current) return;
       if (i % 10 === 0)
@@ -94,7 +95,7 @@ export default function FindPhotos({
       }
       const captured = await taken(file);
       if (!captured) {
-        found.undated++;
+        found.undated.push(file);
         continue;
       }
       const match = days.get(parseDay(captured.slice(0, 10)));
@@ -108,6 +109,16 @@ export default function FindPhotos({
   }
 
   const matches = results?.matches ?? [];
+  const undated = results?.undated ?? [];
+  const visible = showUndated
+    ? undated.map((file) => ({ file, captured: "", day: "", distance: 0 }))
+    : matches;
+  const selected = () => [
+    ...matches.filter((m) => picked.has(m.file)),
+    ...undated
+      .filter((file) => picked.has(file))
+      .map((file) => ({ file, day: "", captured: "" })),
+  ];
   return (
     <Sheet title="Find matching photos" busy={false} close={close}>
       {progress ? (
@@ -165,20 +176,46 @@ export default function FindPhotos({
               ? matches.length + (matches.length === 1 ? " match" : " matches")
               : "No matches"}{" "}
             for {title}. {results.outside} outside the date range.{" "}
-            {results.undated} without a readable date.{" "}
+            {undated.length} without a readable date.{" "}
             {results.skipped > 0 &&
               results.skipped + " non-images or large files skipped."}
           </p>
-          {results.undated > 0 && (
-            <small>Use Add photos to choose dates for undated pictures.</small>
+          {undated.length > 0 && (
+            <>
+              {!matches.length && undated.length <= size && !showUndated && (
+                <button
+                  className="primary"
+                  onClick={() =>
+                    review(
+                      undated.map((file) => ({ file, day: "", captured: "" })),
+                    )
+                  }
+                >
+                  Choose dates for {undated.length}{" "}
+                  {undated.length === 1 ? "photo" : "photos"}
+                </button>
+              )}
+              <button
+                className="link"
+                onClick={() => {
+                  setPage(0);
+                  setShowUndated(!showUndated);
+                }}
+              >
+                {showUndated
+                  ? "Back to search results"
+                  : "Select undated photos"}
+              </button>
+            </>
           )}
-          {matches.length > 0 && (
+          {visible.length > 0 && (
             <>
               <p>
-                Choose photos to review. Scooby suggests the closest weigh-in
-                for each. You can change the date before uploading.
+                {showUndated
+                  ? "Choose undated photos to include. You’ll assign dates in review."
+                  : "Choose photos to review. Scooby suggests the closest weigh-in for each. You can change the date before uploading."}
               </p>
-              {matches
+              {visible
                 .slice(page * size, (page + 1) * size)
                 .map(({ file, captured, day, distance }, i) => (
                   <label key={page * size + i} className="match-row">
@@ -186,13 +223,15 @@ export default function FindPhotos({
                     <span>
                       <b>{captureLabel(captured)}</b>{" "}
                       <small>
-                        {distance
-                          ? formatDay(dayDate(day)) +
-                            " weigh-in · " +
-                            distance +
-                            (distance === 1 ? " day" : " days") +
-                            " apart"
-                          : "Same-day weigh-in"}
+                        {!day
+                          ? "Choose date in review"
+                          : distance
+                            ? formatDay(dayDate(day)) +
+                              " weigh-in · " +
+                              distance +
+                              (distance === 1 ? " day" : " days") +
+                              " apart"
+                            : "Same-day weigh-in"}
                       </small>{" "}
                       <small>{file.name}</small>
                     </span>
@@ -208,7 +247,7 @@ export default function FindPhotos({
                     />
                   </label>
                 ))}
-              {matches.length > size && (
+              {visible.length > size && (
                 <div className="row spread">
                   <button
                     className="link"
@@ -218,11 +257,11 @@ export default function FindPhotos({
                     Previous
                   </button>
                   <small>
-                    {page + 1} / {Math.ceil(matches.length / size)}
+                    {page + 1} / {Math.ceil(visible.length / size)}
                   </small>
                   <button
                     className="link"
-                    disabled={(page + 1) * size >= matches.length}
+                    disabled={(page + 1) * size >= visible.length}
                     onClick={() => setPage(page + 1)}
                   >
                     Next
@@ -235,20 +274,19 @@ export default function FindPhotos({
             className="link"
             onClick={() => {
               setResults(undefined);
+              setShowUndated(false);
               setPage(0);
               setPicked(new Set());
             }}
           >
             Search again
           </button>
-          {matches.length > 0 && (
+          {(visible.length > 0 || picked.size > 0) && (
             <div className="import-bar">
               <button
                 className="primary"
                 disabled={!picked.size}
-                onClick={() =>
-                  review(matches.filter((m) => picked.has(m.file)))
-                }
+                onClick={() => review(selected())}
               >
                 Review {picked.size} {picked.size === 1 ? "photo" : "photos"}
               </button>

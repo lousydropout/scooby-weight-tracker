@@ -36,6 +36,7 @@ import { InstallSteps, useInstallGuide } from "./InstallGuide";
 import {
   type Reading,
   type HistoryPage,
+  pairedWeights,
   nameOf,
   type Change,
   formatDay,
@@ -179,6 +180,7 @@ type Panel =
   | { mode: "new"; day?: string }
   | { mode: "settings" | "addPet" }
   | { mode: "edit" | "delete"; row: Reading };
+type TrackerPage = HistoryPage & { confirmation?: string };
 function Tracker({
   page,
   switchTo,
@@ -188,8 +190,8 @@ function Tracker({
   appearance,
 }: {
   appearance: ReactNode;
-  page: HistoryPage;
-  switchTo: (data: HistoryPage) => void;
+  page: TrackerPage;
+  switchTo: (data: TrackerPage) => void;
   exit: () => void;
   banner: ReactNode;
   onInstall?: () => void;
@@ -209,6 +211,8 @@ function Tracker({
   const groups = useMemo(() => byDay(images), [images]);
   const [rows, setRows] = useState(() => initial.slice().sort(newest));
   const [preview, setPreview] = useState<Picture>();
+  const [displayed, setDisplayed] = useState<Picture>();
+  const photo = preview ?? displayed;
   const [chosen, setChosen] = useState<string | null>(
     initial.find((r) => !r.deleted)?.id ?? null,
   );
@@ -221,7 +225,7 @@ function Tracker({
     [error, setError] = useState(""),
     [sync, setSync] = useState("");
   const [toast, setToast] = useState<{ text: string; undo?: Reading } | null>(
-    null,
+    page.confirmation ? { text: page.confirmation } : null,
   );
   const [offline, setOffline] = useState(!navigator.onLine);
   const lock = useRef(false);
@@ -235,7 +239,7 @@ function Tracker({
     : subset;
   const latest = visible[0];
   const points = useMemo(() => samples(visible), [visible]);
-  const summary = preview ? photoPoint(points, preview, chosen) : points.at(-1);
+  const summary = photo ? photoPoint(points, photo, chosen) : points.at(-1);
   function browsePhoto(photo?: Picture) {
     setPreview(photo);
     if (!photo) return;
@@ -256,6 +260,7 @@ function Tracker({
     show({ mode: "edit", row });
   }
   function present() {
+    setToast(null);
     setPresenting(true);
   }
   function authFailed(e: unknown) {
@@ -366,11 +371,23 @@ function Tracker({
     setSync("");
     try {
       const saved = await api.save(target, change);
+      const pair = change.pair;
+      const confirmation = pair
+        ? "Both weights saved · " +
+          nameOf(pair.pet, pets) +
+          " " +
+          weightText(Number(pairedWeights(pair.combined, pair.human).pet)) +
+          " lb · " +
+          nameOf(pair.person, pets) +
+          " " +
+          weightText(Number(pair.human)) +
+          " lb"
+        : "Weight saved";
       if (target !== profile) {
         setPanel(null);
         try {
           const fresh = await api.history(target);
-          switchTo(fresh);
+          switchTo({ ...fresh, confirmation });
           window.scrollTo(0, 0);
         } catch (e) {
           if (!authFailed(e))
@@ -415,9 +432,19 @@ function Tracker({
         delete: "Weigh-in deleted",
         restore: "Weigh-in restored",
         edit: "Changes saved",
-        add: change.pair ? "Both weights saved" : "Weight saved",
+        add: confirmation,
       }[change.action];
-      setToast({ text: message, undo: saved.deleted ? saved : undefined });
+      setToast({
+        text:
+          presenting && !pair
+            ? message +
+              " · " +
+              weightText(Number(saved.weight)) +
+              " lb · " +
+              formatDay(dateOf(saved))
+            : message,
+        undo: saved.deleted ? saved : undefined,
+      });
     } catch (e) {
       if (!authFailed(e)) {
         if (e instanceof api.ApiError && e.status === 409) {
@@ -602,7 +629,7 @@ function Tracker({
                     {chartWeight(summary.y)} <span>lb</span>
                   </div>
                 )}
-                {preview && (
+                {photo && (
                   <small className="reading-date-label">
                     {!summary
                       ? "No weigh-in"
@@ -612,8 +639,13 @@ function Tracker({
                   </small>
                 )}
                 <div>
-                  {formatDay(preview ? dayDate(preview.day) : dateOf(latest))}
+                  {formatDay(photo ? dayDate(photo.day) : dateOf(latest))}
                 </div>
+                {photo && summary?.row !== latest && (
+                  <small className="latest-reading">
+                    Latest · {chartWeight(Number(latest.weight))} lb
+                  </small>
+                )}
                 <button
                   className="present-button"
                   onClick={present}
@@ -630,7 +662,9 @@ function Tracker({
                   rows={visible}
                   add={addOn}
                   preview={preview}
-                  highlight={preview ? summary : undefined}
+                  displayed={displayed}
+                  onDisplay={setDisplayed}
+                  highlight={photo ? summary : undefined}
                   onBrowse={browsePhoto}
                   choose={choose}
                   edit={edit}
@@ -829,7 +863,7 @@ function Tracker({
             </button>
           )}
           <footer>
-            {toast && (
+            {toast && !presenting && (
               <div className="toast row" role="status">
                 <CheckCircleIcon />
                 {toast.text}
@@ -868,6 +902,7 @@ function Tracker({
             profile={profile}
             add={addOn}
             edit={edit}
+            notice={toast?.text}
             close={() => setPresenting(false)}
           />
         </Suspense>
@@ -936,7 +971,7 @@ function Tracker({
           ) : panel.mode === "delete" ? (
             <>
               <p>
-                {weightText(Number(panel.row.weight))} lb ·{" "}
+                {title} · {weightText(Number(panel.row.weight))} lb ·{" "}
                 {formatDay(dateOf(panel.row))} at{" "}
                 {formatTime(dateOf(panel.row))}
               </p>
@@ -980,7 +1015,7 @@ export function App() {
   const [state, setState] = useState<"loading" | "login" | "ready" | "failed">(
     "loading",
   );
-  const [data, setData] = useState<HistoryPage | null>(null);
+  const [data, setData] = useState<TrackerPage | null>(null);
   function exit() {
     setData(null);
     setState("login");

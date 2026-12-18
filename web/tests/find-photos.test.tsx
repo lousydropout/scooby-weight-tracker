@@ -114,3 +114,32 @@ it("stops reading after cancelling a search", async () => {
   complete("");
   await waitFor(() => expect(taken).toHaveBeenCalledTimes(1));
 });
+it("passes undated originals to date review without requiring reselection", async () => {
+  const { review, search } = setup();
+  const files = [photoFile(), photoFile()];
+  vi.mocked(taken).mockResolvedValue("");
+  search(files);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Choose dates for 2 photos" }),
+  );
+  expect(review).toHaveBeenCalledWith(
+    files.map((file) => ({ file, captured: "", day: "" })),
+  );
+});
+it("keeps dated matches checked and includes only explicitly chosen undated photos", async () => {
+  const { review, search } = setup();
+  const files = [photoFile(), photoFile(), photoFile()];
+  vi.mocked(taken)
+    .mockResolvedValueOnce("2025-03-09T12:00:00Z")
+    .mockResolvedValue("");
+  search(files);
+  fireEvent.click(await screen.findByRole("checkbox"));
+  expect(button("Review 1 photo")).toBeVisible();
+  click("Select undated photos");
+  fireEvent.click(screen.getAllByRole("checkbox")[1]);
+  click("Review 2 photos");
+  expect(review.mock.calls[0][0]).toEqual([
+    expect.objectContaining({ file: files[0], day: "2025-03-09" }),
+    { file: files[2], captured: "", day: "" },
+  ]);
+});

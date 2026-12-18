@@ -9,6 +9,7 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { useMemo, useState } from "react";
+import { preset, dayNumber } from "./dates";
 import { Graph } from "./Graph";
 import { CaretDownIcon, ArrowsOutSimpleIcon } from "@phosphor-icons/react";
 import { type Reading, trendData } from "./data";
@@ -24,6 +25,8 @@ export default function Trend({
   photos,
   add,
   preview,
+  displayed,
+  onDisplay,
   highlight,
   onBrowse,
   choose,
@@ -34,6 +37,8 @@ export default function Trend({
   rows: Reading[];
   photos: ProfilePhotos;
   preview?: Picture;
+  displayed?: Picture;
+  onDisplay?: (photo?: Picture) => void;
   highlight?: ChartPoint;
   add: (day: string) => void;
   onBrowse: (photo?: Picture) => void;
@@ -44,22 +49,36 @@ export default function Trend({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [requestedRange, setRange] = useState(6);
+  const [filterPhotos, setFilterPhotos] = useState(false);
+  const photoRange =
+    filterPhotos && requestedRange
+      ? preset({ start: -Infinity, end: dayNumber(new Date()) }, requestedRange)
+      : undefined;
   // Temporarily show an older photo's reading without losing the chosen range.
   const recent = useMemo(
     () => trendData(rows, requestedRange),
     [rows, requestedRange],
   );
   const range =
+    !filterPhotos &&
     highlight &&
     (highlight.row
       ? !recent.includes(highlight.row)
       : !recent.includes(highlight.before.row))
       ? 0
       : requestedRange;
-  const data = useMemo(
+  const visible = useMemo(
     () => samples(range === requestedRange ? recent : rows),
     [rows, range, recent, requestedRange],
   );
+  // A photo just inside the chosen window can precede its first real reading.
+  const data =
+    filterPhotos &&
+    highlight &&
+    !highlight.row &&
+    !recent.includes(highlight.before.row)
+      ? [highlight, ...visible]
+      : visible;
   const vals = data.map((p) => p.y);
   const min = Math.floor(Math.min(...vals)),
     max = Math.ceil(Math.max(...vals));
@@ -76,6 +95,7 @@ export default function Trend({
             value={range}
             onChange={(e) => {
               onBrowse();
+              setFilterPhotos(true);
               setRange(Number(e.target.value));
             }}
           >
@@ -160,7 +180,7 @@ export default function Trend({
           <Graph
             rows={rows}
             months={range}
-            initialPhoto={preview}
+            initialPhoto={preview ?? displayed}
             initialReading={highlight?.row?.id}
             add={add}
             photos={photos}
@@ -175,7 +195,9 @@ export default function Trend({
       <PhotoCarousel
         rows={rows}
         photos={photos}
+        range={photoRange}
         selected={preview}
+        onDisplay={onDisplay}
         onBrowse={onBrowse}
       />
     </>

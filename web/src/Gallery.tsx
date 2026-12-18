@@ -166,6 +166,7 @@ function EditPhoto({
             : "Photo details"
       }
       busy={busy}
+      dirty={changed}
       close={close}
     >
       {replacement ? (
@@ -275,9 +276,11 @@ function EditPhoto({
               />
             </label>
             {changed && (
-              <button className="primary" disabled={busy}>
-                {replacement ? "Save replacement" : "Save changes"}
-              </button>
+              <div className="import-bar">
+                <button className="primary" disabled={busy}>
+                  {replacement ? "Save replacement" : "Save changes"}
+                </button>
+              </div>
             )}
           </form>
         </>

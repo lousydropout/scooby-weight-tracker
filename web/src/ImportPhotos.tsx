@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { XIcon } from "@phosphor-icons/react";
 import PhotoDate, { type WeighIns } from "./PhotoDate";
 import { Sheet } from "./Sheet";
@@ -65,7 +65,9 @@ export default function ImportPhotos({
     };
   }, [batch]);
   const ready = drafts.filter((d) => d.photo);
-  const missing = ready.filter((d) => !d.day).length;
+  const undated = ready.filter((d) => !d.day);
+  const nextDate = useRef<HTMLButtonElement>(null);
+  const missing = undated.length;
   function patch(id: string, fields: Partial<Draft>) {
     setDrafts((list) =>
       list.map((d) => (d.id === id ? { ...d, ...fields } : d)),
@@ -190,6 +192,7 @@ export default function ImportPhotos({
                   <>
                     <PhotoDate
                       index={i + 1}
+                      triggerRef={undated[0] === d ? nextDate : undefined}
                       history={history}
                       captured={d.photo.captured}
                       day={d.day}
@@ -216,10 +219,20 @@ export default function ImportPhotos({
                   Check errors above. Retry keeps successful uploads.
                 </small>
               )}
-              {reading || busy || ready.length ? (
+              {!reading && !busy && missing ? (
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => nextDate.current?.click()}
+                >
+                  {missing === 1
+                    ? "Choose missing date"
+                    : "Choose next date · " + missing + " left"}
+                </button>
+              ) : reading || busy || ready.length ? (
                 <button
                   className="primary"
-                  disabled={reading || busy || !!missing || !ready.length}
+                  disabled={reading || busy || !ready.length}
                 >
                   {progress ||
                     (reading
@@ -228,16 +241,9 @@ export default function ImportPhotos({
                         " of " +
                         batch.length +
                         "…"
-                      : missing
-                        ? "Choose " +
-                          missing +
-                          " missing " +
-                          (missing === 1 ? "date" : "dates")
-                        : (ready.some((d) => d.failure)
-                            ? "Retry "
-                            : "Upload ") +
-                          ready.length +
-                          (ready.length === 1 ? " photo" : " photos"))}
+                      : (ready.some((d) => d.failure) ? "Retry " : "Upload ") +
+                        ready.length +
+                        (ready.length === 1 ? " photo" : " photos"))}
                 </button>
               ) : (
                 <button type="button" className="primary" onClick={close}>

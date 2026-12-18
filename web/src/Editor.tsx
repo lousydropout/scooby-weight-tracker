@@ -11,6 +11,7 @@ import {
   fields,
 } from "./data";
 import { type Prepared } from "./gallery";
+import { useUnsavedChanges } from "./Sheet";
 import { PhotoInput } from "./Photo";
 import {
   destination,
@@ -30,6 +31,7 @@ export function AddPet({
   create: (name: string, token: string) => void;
 }) {
   const [name, setName] = useState("");
+  useUnsavedChanges(!!name.trim());
   const request = useRef<{ name: string; token: string } | null>(null);
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -98,12 +100,25 @@ export function Editor({
   );
   const weight = weights[target] ?? "";
   const [opened] = useState(() => new Date());
-  const [at, setAt] = useState(() =>
+  const [initialTime] = useState(() =>
     initialDay
       ? initialDay + localInput(opened).slice(10)
       : localInput(row ? dateOf(row) : opened),
   );
+  const [at, setAt] = useState(initialTime);
   const [note, setNote] = useState(row?.note ?? "");
+  useUnsavedChanges(
+    note !== (row?.note ?? "") ||
+      at !== initialTime ||
+      processing ||
+      !!photo ||
+      (photo === null && !!row?.hasPhoto) ||
+      !!combined ||
+      !!human ||
+      (row
+        ? weight !== weightText(Number(row.weight))
+        : Object.values(weights).some(Boolean)),
+  );
   const [validation, setValidation] = useState("");
   const pending = useRef<{ target: string; change: Change } | null>(null);
   let result = "",
@@ -283,10 +298,7 @@ export function Editor({
               {problem}
             </small>
           )}
-          <small>
-            Both weights will be saved. The note and photo go to {label(target)}
-            .
-          </small>
+          <small>Both weights will be saved.</small>
         </div>
       ) : (
         <label>
@@ -316,8 +328,26 @@ export function Editor({
           onChange={(e) => setAt(e.target.value)}
         />
       </label>
+      {paired && (
+        <fieldset className="attachment-owner">
+          <legend>Attach note and photo to</legend>
+          <div className="mode-switch">
+            {(["pet", "person"] as const).map((recipient) => (
+              <button
+                key={recipient}
+                type="button"
+                aria-pressed={target === selection[recipient]}
+                disabled={busy}
+                onClick={() => select({ ...selection, recipient })}
+              >
+                {label(selection[recipient])}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
       <label>
-        Note <small>Optional</small>
+        Note{paired ? " for " + label(target) : ""} <small>Optional</small>
         <textarea
           placeholder="At home, after a walk…"
           rows={2}
@@ -328,6 +358,7 @@ export function Editor({
         />
       </label>
       <PhotoInput
+        owner={paired ? label(target) : undefined}
         profile={target}
         row={row}
         photo={photo}
@@ -341,6 +372,11 @@ export function Editor({
       </small>
       <div className="save-weight">
         {(validation || error) && <p role="alert">{validation || error}</p>}
+        {paired && result && (
+          <span className="compact-result" aria-hidden="true">
+            {label(pet)} · {weightText(Number(result))} lb
+          </span>
+        )}
         <button className="primary" disabled={busy || processing || !!problem}>
           {busy
             ? "Saving…"

@@ -33,6 +33,7 @@ export function closestDates(dates: string[], day: string) {
 }
 
 type Props = {
+  triggerRef?: React.Ref<HTMLButtonElement>;
   history: WeighIns;
   day: string;
   onChange: (value: string) => void;
@@ -149,6 +150,7 @@ function Calendar({
 }
 
 export default function PhotoDate({
+  triggerRef,
   history,
   day,
   onChange,
@@ -167,7 +169,9 @@ export default function PhotoDate({
       <button
         type="button"
         className="date-trigger"
+        ref={triggerRef}
         aria-haspopup="dialog"
+        aria-expanded={open}
         disabled={disabled}
         aria-label={
           (index ? name + " " + index : name) +

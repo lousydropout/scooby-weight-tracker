@@ -43,6 +43,7 @@ export const localInput = (d: Date) =>
 export const keyMonth = (d: Date) => localInput(d).slice(0, 7);
 export function trendData(rows: Reading[], months: number, now = new Date()) {
   const from = new Date(now);
+  from.setHours(0, 0, 0, 0);
   const day = from.getDate();
   from.setDate(1);
   from.setMonth(from.getMonth() - months);

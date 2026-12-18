@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 const library = [192, 512].map((n) =>
@@ -205,7 +205,7 @@ const tiles = (page: Page) => button(page, /^Open .* photo \d/);
 async function uploadPair(page: Page) {
   await button(page, "Photos").click();
   await page.getByLabel("Choose photos").setInputFiles(library);
-  await expect(button(page, "Choose 2 missing dates")).toBeDisabled();
+  await expect(button(page, "Choose next date · 2 left")).toBeEnabled();
   await button(page, /^Date for undated photos/).click();
   await page.getByLabel("Year", { exact: true }).selectOption("2024");
   await page
@@ -306,6 +306,10 @@ test("saves a weigh-in photo, moves and restores it independently of the reading
   );
   await button(page, "May 7, 2024, No weigh-in").click();
   await page.getByLabel("Caption").fill("Park walk");
+  await button(page, "Close").click();
+  await button(page, "Keep editing").click();
+  await expect(page.getByLabel("Caption")).toHaveValue("Park walk");
+  await expect(button(page, /^Gallery date,/)).toContainText("May 7");
   await button(page, "Save changes").click();
   await expect(page.getByText("No weigh-in", { exact: true })).toBeVisible();
   await button(page, /^Open .*Park walk/).click();
@@ -582,7 +586,42 @@ test("checks a chosen folder including subfolders without uploading", async ({
   await expect(tiles(page)).toHaveCount(0);
 });
 
-test("photo arrows follow edited gallery dates on history and the full-screen graph", async ({
+// Exercise real touch input in Chromium and pointer dragging in WebKit.
+async function swipePhoto(panel: Locator, direction: "left" | "right") {
+  const page = panel.page();
+  const img = panel.locator("img");
+  await expect(img).toBeVisible();
+  const box = (await img.boundingBox())!;
+  const y = box.y + box.height / 2;
+  const dx = ((direction === "left" ? -1 : 1) * box.width) / 2;
+  const x = box.x + box.width / 2 - dx / 2;
+  if (page.context().browser()?.browserType().name() === "chromium") {
+    const session = await page.context().newCDPSession(page);
+    try {
+      await session.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x, y }],
+      });
+      await session.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: x + dx, y }],
+      });
+      await session.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+      });
+    } finally {
+      await session.detach();
+    }
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y, { steps: 5 });
+    await page.mouse.up();
+  }
+}
+
+test("photo swipes and arrows follow edited gallery dates on history and the full-screen graph", async ({
   page,
 }) => {
   await seed(page, "vincent", "140", "2024-05-01T15:00:00Z");
@@ -609,7 +648,8 @@ test("photo arrows follow edited gallery dates on history and the full-screen gr
   const summary = page.locator(".summary .current");
   const panel = page.getByRole("complementary", { name: "Weight photos" });
   await expect(panel).toContainText("May 5, 2024");
-  await button(page, "Previous photo").click();
+  await swipePhoto(panel, "right");
+  await expect(button(page, "Start photo rotation")).toBeVisible();
   await expect(summary).toContainText("May 2, 2024");
   await button(page, "Previous photo").click();
   await expect(summary).toContainText("141.0 lb");
@@ -623,7 +663,7 @@ test("photo arrows follow edited gallery dates on history and the full-screen gr
   const chart = sheet(page);
   await expect(chart.locator(".graph-reading")).toContainText("141.0 lb");
   await expect(chart.getByRole("complementary")).toContainText("May 1, 2024");
-  await chart.getByRole("button", { name: "Next photo" }).click();
+  await swipePhoto(chart.getByRole("complementary"), "left");
   await expect(chart.getByRole("complementary")).toContainText(
     "Photo · May 2, 2024",
   );
@@ -638,11 +678,11 @@ test("photo arrows follow edited gallery dates on history and the full-screen gr
   await button(page, "Close").click();
   await chart.getByRole("button", { name: "Next photo" }).click();
   await expect(chart.locator(".graph-reading")).toContainText("143.0 lb");
-  await chart.getByRole("button", { name: "Previous photo" }).click();
+  await swipePhoto(chart.getByRole("complementary"), "right");
   await expect(chart.locator(".graph-reading")).toContainText("May 2, 2024");
   await expect(chart.locator(".graph-focus")).toBeVisible();
   await button(page, "Close full screen").click();
-  await button(page, "Next photo").click();
+  await swipePhoto(panel, "left");
   await expect(summary).toContainText("Estimated");
   await expect(summary).toContainText("≈141.5 lb");
   await expect(summary).toContainText("May 2, 2024");
@@ -652,4 +692,117 @@ test("photo arrows follow edited gallery dates on history and the full-screen gr
   await expect(summary).toContainText("141.0 lb");
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(summary).toContainText("143.0 lb");
+  await button(page, "Present").click();
+  const show = page.getByRole("dialog", { name: "Vincent presentation" });
+  await show.getByRole("button", { name: "All time" }).click();
+  await show.getByRole("button", { name: "Next slide" }).click();
+  await show.getByRole("button", { name: "Next slide" }).click();
+  await expect(show).toContainText("3 / 4");
+  await show.getByRole("button", { name: "Add weigh-in" }).click();
+  await weight(page, "Vincent").fill("142");
+  await button(page, "Save weight").click();
+  await expect(show).toContainText("Weight saved · 142.0 lb · May 2, 2024");
+  await expect(show).toContainText("3 / 4");
+  await expect(show.locator(".show-weight")).toHaveText("142.0 lb");
+  await expect(show.getByRole("button", { name: "Edit" })).toBeVisible();
+  await expect(
+    show.getByRole("button", { name: "Play", exact: true }),
+  ).toBeVisible();
+});
+test("protects a paired draft and saves the photo and note on the chosen profile only", async ({
+  page,
+}) => {
+  await login(page);
+  await page.setViewportSize({ width: 667, height: 375 });
+  await button(page, "Log weight").click();
+  await button(page, "Person + pet").click();
+  await page.getByLabel("Together (lb)").fill("180");
+  await page.getByLabel("Vincent alone (lb)").fill("143");
+  await expect(page.locator(".compact-result")).toBeInViewport();
+  await expect(button(page, "Save both weights")).toBeInViewport();
+  await sheet(page)
+    .getByRole("button", { name: "Scooby", exact: true })
+    .click();
+  await page.getByLabel(/Note for Scooby/).fill("After breakfast");
+  await page.getByLabel("Choose a photo").setInputFiles(library[0]);
+  await expect(page.getByAltText("Selected weigh-in")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(button(page, "Keep editing")).toBeFocused();
+  await button(page, "Keep editing").click();
+  await expect(page.getByLabel(/Note for Scooby/)).toHaveValue(
+    "After breakfast",
+  );
+  await button(page, "Save both weights").click();
+  await expect(heading(page, "Scooby")).toBeVisible();
+  await expect(page.locator(".toast")).toContainText(
+    "Scooby 37.0 lb · Vincent 143.0 lb",
+  );
+  await expect(
+    page.getByText("After breakfast", { exact: true }),
+  ).toBeVisible();
+  await button(page, "Photos").click();
+  await expect(tiles(page)).toHaveCount(1);
+  await button(page, "History").click();
+  await switchTo(page, "Vincent");
+  await expect(button(page, /143\.0 lb/)).toBeVisible();
+  await expect(page.getByText("After breakfast", { exact: true })).toHaveCount(
+    0,
+  );
+  await button(page, "Photos").click();
+  await expect(tiles(page)).toHaveCount(0);
+});
+test("reviews an undated search result without reselecting the file", async ({
+  page,
+}) => {
+  await seed(page, "vincent", "141", "2024-03-03T18:00:00Z");
+  await login(page);
+  await button(page, "Photos").click();
+  await button(page, "Find matching photos").click();
+  await page
+    .getByLabel("Photos to search", { exact: true })
+    .setInputFiles(library[0]);
+  await button(page, "Choose dates for 1 photo").click();
+  await button(page, "Choose missing date").click();
+  await expect(heading(page, "Gallery date")).toBeVisible();
+  await button(page, /^Mar 3, 2024,/).click();
+  await button(page, "Upload 1 photo").click();
+  await expect(tiles(page)).toHaveCount(1);
+});
+test("keeps zoom controls in place when the selected reading has no photos in range", async ({
+  page,
+}) => {
+  await seed(page, "vincent", "130", "2024-01-01T12:00:00Z");
+  await seed(page, "vincent", "133", "2024-05-05T12:00:00Z");
+  await login(page);
+  await uploadPair(page);
+  await expect(tiles(page)).toHaveCount(2);
+  await button(page, "History").click();
+  for (const [width, height] of [
+    [667, 375],
+    [844, 390],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(page.locator(".carousel-frame")).toBeVisible();
+    const open = button(page, "Open full screen graph");
+    await open.focus();
+    await open.press("Enter");
+    const chart = sheet(page);
+    const slider = chart.getByRole("slider", { name: "Inspect weigh-ins" });
+    await slider.press("Home");
+    await expect(chart).toContainText("No photo on Jan 1");
+    const zoom = button(page, "Zoom in");
+    const position = await zoom.boundingBox();
+    await zoom.click();
+    await expect(chart.getByRole("button", { name: "Next photo" })).toHaveCount(
+      0,
+    );
+    await expect(
+      chart.getByRole("button", { name: "Add photo" }),
+    ).toBeVisible();
+    expect(await zoom.boundingBox()).toEqual(position);
+    await button(page, "Zoom out").click();
+    expect(await zoom.boundingBox()).toEqual(position);
+    await button(page, "Close full screen").click();
+    await expect(open).toBeFocused();
+  }
 });

@@ -188,3 +188,45 @@ it.each([true, false])(
     expect(close).toHaveBeenCalledTimes(busy ? 0 : 3);
   },
 );
+it("lets a pet-first pair attach the note and photo to the selected person", async () => {
+  const save = setup();
+  click("Person + pet");
+  expect(button("Mochi")).toHaveAttribute("aria-pressed", "true");
+  click("Vincent");
+  input("Person", "jackie");
+  expect(button("Jackie")).toHaveAttribute("aria-pressed", "true");
+  input("Together (lb)", "130");
+  input("Jackie alone (lb)", "119");
+  input(/Note for Jackie/, "Morning");
+  vi.mocked(prepare).mockResolvedValueOnce(prepared);
+  await userEvent.upload(screen.getByLabelText("Choose a photo"), photoFile());
+  await screen.findByAltText("Selected weigh-in");
+  click("Save both weights");
+  expect(save).toHaveBeenCalledWith(
+    expect.objectContaining({
+      weight: "119",
+      note: "Morning",
+      galleryPhoto: expect.objectContaining(prepared),
+      pair: { pet: "pet-1", person: "jackie", human: "119", combined: "130" },
+    }),
+    "jackie",
+  );
+});
+it("retains a dirty form on cancel, then requires explicit discard on backdrop close", () => {
+  const close = vi.fn();
+  render(
+    <Sheet title="Log" busy={false} close={close}>
+      <Editor page={page("pet-1")} commit={vi.fn()} busy={false} error="" />
+    </Sheet>,
+  );
+  const modal = screen.getByRole("dialog");
+  input(/Note/, "Test draft");
+  fireEvent(modal, new Event("cancel", { cancelable: true }));
+  expect(button("Keep editing")).toHaveFocus();
+  click("Keep editing");
+  expect(screen.getByLabelText(/Note/)).toHaveValue("Test draft");
+  fireEvent.click(modal);
+  expect(close).not.toHaveBeenCalled();
+  click("Discard changes");
+  expect(close).toHaveBeenCalledOnce();
+});

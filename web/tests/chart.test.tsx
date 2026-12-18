@@ -347,3 +347,83 @@ it.each(["chronological", "shuffle"])(
     expect(document.querySelector(".show-weight")).toBeNull();
   },
 );
+it("inspects real readings with the keyboard and clears unrelated photos", async () => {
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  vi.spyOn(api, "galleryPhoto").mockResolvedValue("YWJj");
+  const cb = props();
+  render(
+    <Graph
+      {...cb}
+      photos={{
+        profile: "pet-1",
+        images: [image("first", "2025-01-01"), image("last", "2025-12-31")],
+      }}
+      months={0}
+    />,
+  );
+  const graph = screen.getByRole("slider", { name: "Inspect weigh-ins" });
+  fireEvent.keyDown(graph, { key: "Home" });
+  expect(graph).toHaveAttribute(
+    "aria-valuetext",
+    expect.stringContaining("12.2 lb"),
+  );
+  fireEvent.keyDown(graph, { key: "ArrowRight" });
+  expect(screen.getByText(/No photo on Apr 1/)).toBeVisible();
+  expect(screen.queryByRole("img")).toBeNull();
+  click("Add photo");
+  expect(cb.edit).toHaveBeenCalledWith(rows[1]);
+  click("Previous photo");
+  expect(graph).toHaveAttribute(
+    "aria-valuetext",
+    expect.stringContaining("12.2 lb"),
+  );
+  fireEvent.keyDown(graph, { key: "End" });
+  expect(graph).toHaveAttribute(
+    "aria-valuetext",
+    expect.stringContaining("13.2 lb"),
+  );
+  fireEvent.keyDown(graph, { key: "ArrowLeft" });
+  click("Next photo");
+  expect(graph).toHaveAttribute(
+    "aria-valuetext",
+    expect.stringContaining("13.2 lb"),
+  );
+});
+it.each(["chronological", "shuffle"])(
+  "keeps the same photo when saving an estimated slide in %s",
+  async (mode) => {
+    vi.spyOn(api, "galleryPhoto").mockResolvedValue("YWJj");
+    const args = {
+      ...props(),
+      profile: "pet-1",
+      images: [
+        { ...image("a", "2025-02-01"), caption: "A" },
+        { ...image("b", "2025-02-01"), caption: "B" },
+      ],
+    };
+    const view = render(<Presentation {...args} />);
+    click("All time");
+    input("Photo order", mode);
+    click("Next slide");
+    const alt = (await screen.findByRole("img")).getAttribute("alt");
+    click("Add weigh-in");
+    view.rerender(
+      <Presentation
+        {...args}
+        rows={[...rows, reading("added", "12.5", "2025-02-01")]}
+        notice="Weight saved"
+      />,
+    );
+    expect(screen.getByRole("img")).toHaveAttribute("alt", alt);
+    expect(document.querySelector(".show-weight")).toHaveTextContent("12.5 lb");
+    expect(button("Edit")).toBeVisible();
+    expect(button("Play")).toBeVisible();
+    expect(screen.getByText("Weight saved")).toBeVisible();
+    expect(screen.getByLabelText("Presentation position")).toHaveValue("1");
+    expect(screen.getByText("2 / 5")).toBeVisible();
+  },
+);

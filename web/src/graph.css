@@ -297,6 +297,9 @@ dialog.graph-view {
   background: var(--surface);
 }
 .carousel-frame {
+  touch-action: pan-y pinch-zoom;
+  -webkit-user-select: none;
+  user-select: none;
   position: relative;
   flex: 1;
   min-height: 100px;
@@ -446,4 +449,26 @@ dialog.graph-view {
 .graph-inspect .edit-point,
 .show-info .edit-point {
   flex-shrink: 0;
+}
+.graph-area:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+.no-photo {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  text-align: center;
+  color: var(--muted);
+  padding: 10px;
+}
+.photo-carousel .no-photo button {
+  width: auto;
+}
+.latest-reading {
+  display: block;
+  font-size: 13px;
+  margin-top: 3px;
 }

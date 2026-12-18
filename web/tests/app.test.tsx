@@ -319,7 +319,7 @@ it("keeps the last successful history after a failed refresh and recovers on ret
   await screen.findByRole("button", { name: /13.7 lb/ });
   expect(screen.queryByText(/Refresh failed/)).toBeNull();
 });
-it("reveals an older photo's reading without scrolling away and restores the trend range on play", async () => {
+it("reveals an older photo's reading without scrolling away and keeps the displayed photo in range on play", async () => {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: query.includes("orientation") || query.includes("reduced-motion"),
     addEventListener: vi.fn(),
@@ -340,7 +340,7 @@ it("reveals an older photo's reading without scrolling away and restores the tre
   await screen.findByAltText("Newer");
   input("Filter history by month", "2020-03");
   expect(screen.queryByRole("button", { name: /12.0 lb/ })).toBeNull();
-  expect(screen.getByLabelText("Trend range")).toHaveValue("6");
+  expect(screen.getByLabelText("Trend range")).toHaveValue("0");
   click("Previous photo");
   await screen.findByAltText("Older");
   expect(button(/12.0 lb/)).toHaveAttribute("aria-expanded", "true");
@@ -348,5 +348,32 @@ it("reveals an older photo's reading without scrolling away and restores the tre
   expect(screen.getByLabelText("Trend range")).toHaveValue("0");
   expect(HTMLElement.prototype.scrollIntoView).not.toHaveBeenCalled();
   click("Start photo rotation");
+  expect(screen.getByLabelText("Trend range")).toHaveValue("0");
+  input("Trend range", "6");
+  await screen.findByText("No photos in this range");
   expect(screen.getByLabelText("Trend range")).toHaveValue("6");
+});
+it("keeps the automatic photo estimate, latest value and expanded graph in sync across pause", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("orientation"),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  vi.mocked(api.galleryPhoto).mockResolvedValue("YWJj");
+  const data = page("scooby", [
+    reading("last", "36.4", "2026-12-18"),
+    reading("first", "36", "2026-10-14"),
+  ]);
+  data.images = [image("mid", "2026-11-20"), image("first", "2026-10-14")];
+  await ready(data);
+  await screen.findByText("Photo · Nov 20, 2026");
+  const current = document.querySelector(".summary .current");
+  expect(current).toHaveTextContent("≈36.2 lb");
+  expect(current).toHaveTextContent("Latest · 36.4 lb");
+  click("Pause photo rotation");
+  expect(current).toHaveTextContent("≈36.2 lb");
+  click("Open full screen graph");
+  expect(document.querySelector(".graph-reading")).toHaveTextContent(
+    "≈36.2 lb",
+  );
 });

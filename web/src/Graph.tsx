@@ -1,6 +1,6 @@
 import { dayDate } from "./gallery";
 import { PhotoCarousel, type ProfilePhotos } from "./PhotoCarousel";
-import { useEffect, useRef, useState, useMemo } from "react";
+import { useLayoutEffect, useEffect, useRef, useState, useMemo } from "react";
 import type { PointerEvent } from "react";
 import {
   CaretLeftIcon,
@@ -65,7 +65,7 @@ export function Graph({
   title: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const d = dialog.current!;
     d.showModal();
     return () => d.close();
@@ -114,6 +114,34 @@ export function Graph({
   const active = following
     ? photoPoint(points, following, selected)
     : (data.find((p) => p.row.id === selected) ?? data.at(-1));
+  const stops =
+    active && !active.row ? [...data, active].sort((a, b) => a.x - b.x) : data;
+  const cursor = active ? stops.indexOf(active) : -1;
+  const selectionText = active
+    ? (active.row
+        ? formatDay(dateOf(active.row)) + " " + formatTime(dateOf(active.row))
+        : "Estimate for " + formatDay(dayDate(dayInput(active.day)))) +
+      ", " +
+      chartWeight(active.y) +
+      " lb"
+    : "No weigh-in on this date";
+  function inspectKey(e: React.KeyboardEvent) {
+    if (!data.length) return;
+    const previous = cursor < 0 ? data.length - 1 : cursor - 1;
+    const next = cursor + 1;
+    const positions: Record<string, number> = {
+      ArrowLeft: previous,
+      ArrowDown: previous,
+      ArrowRight: next,
+      ArrowUp: next,
+      Home: stops.indexOf(data[0]),
+      End: stops.indexOf(data[data.length - 1]),
+    };
+    if (!Object.hasOwn(positions, e.key)) return;
+    e.preventDefault();
+    const row = stops[positions[e.key]]?.row;
+    if (row) inspect(row.id);
+  }
   const x = (p: ChartPoint) => horizontal(p, w);
   const width = days(w);
   function move(next: WindowDays) {
@@ -311,6 +339,14 @@ export function Graph({
         )}
         <div
           className="graph-area"
+          tabIndex={data.length ? 0 : undefined}
+          role={data.length ? "slider" : undefined}
+          aria-label={data.length ? "Inspect weigh-ins" : undefined}
+          aria-valuemin={data.length ? (cursor < 0 ? 0 : 1) : undefined}
+          aria-valuemax={data.length ? stops.length : undefined}
+          aria-valuenow={data.length ? cursor + 1 : undefined}
+          aria-valuetext={data.length ? selectionText : undefined}
+          onKeyDown={inspectKey}
           onPointerDown={start}
           onPointerMove={drag}
           onPointerUp={finish}
@@ -391,8 +427,12 @@ export function Graph({
           }
           onBrowse={browsePhoto}
           onDisplay={setDisplayed}
+          addPhoto={active?.row ? () => edit(active.row) : undefined}
         />
-        <small>Tap a point to inspect it. Pinch to zoom or drag to move.</small>
+        <small>
+          Tap a point or use arrow keys to inspect readings. Pinch to zoom or
+          drag to move.
+        </small>
       </div>
     </dialog>
   );

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { it, expect, vi } from "vitest";
 import { PhotoCarousel } from "../src/PhotoCarousel";
 import { photoPoint, samples, chartWeight } from "../src/playback";
@@ -106,6 +106,87 @@ it("steps by assigned day in both directions even when upload and capture order 
     expect(onBrowse).toHaveBeenLastCalledWith(photo);
   }
 });
+const finger = {
+  pointerId: 1,
+  pointerType: "touch",
+  isPrimary: true,
+  button: 0,
+  clientX: 120,
+  clientY: 40,
+};
+async function swipePanel(images = photos.images) {
+  landscape();
+  const onBrowse = vi.fn();
+  render(
+    <PhotoCarousel
+      photos={{ ...photos, images }}
+      rows={[]}
+      onBrowse={onBrowse}
+    />,
+  );
+  const img = await screen.findByAltText("Beach");
+  const frame = img.parentElement!;
+  frame.setPointerCapture = vi.fn();
+  return { frame, img, onBrowse };
+}
+it("swipes one photo at a time, pauses rotation and wraps across dates", async () => {
+  const { frame, img, onBrowse } = await swipePanel();
+  fireEvent.pointerDown(img, finger);
+  expect(frame.setPointerCapture).toHaveBeenCalledWith(1);
+  fireEvent.pointerUp(frame, { ...finger, clientX: 30, clientY: 48 });
+  await screen.findByAltText("Park");
+  expect(button("Start photo rotation")).toBeVisible();
+  fireEvent.pointerDown(frame, finger);
+  fireEvent.pointerUp(frame, { ...finger, clientX: -100 });
+  await screen.findByAltText("Snow");
+  fireEvent.pointerDown(frame, finger);
+  fireEvent.pointerUp(frame, { ...finger, clientX: 200 });
+  await screen.findByAltText("Park");
+  expect(onBrowse.mock.calls.map(([photo]) => photo.id)).toEqual([
+    "new",
+    "old",
+    "new",
+  ]);
+});
+it("ignores taps, scrolling, diagonal drags, pinch and cancelled pointers", async () => {
+  const { frame, onBrowse } = await swipePanel();
+  for (const [dx, dy] of [
+    [0, 0],
+    [15, 0],
+    [50, 90],
+    [65, 60],
+  ]) {
+    fireEvent.pointerDown(frame, finger);
+    fireEvent.pointerUp(frame, {
+      ...finger,
+      clientX: finger.clientX + dx,
+      clientY: finger.clientY + dy,
+    });
+  }
+  for (const interrupt of [
+    () => fireEvent.pointerCancel(frame, finger),
+    () => fireEvent.lostPointerCapture(frame, finger),
+    () =>
+      fireEvent.pointerDown(frame, {
+        ...finger,
+        pointerId: 2,
+        isPrimary: false,
+      }),
+  ]) {
+    fireEvent.pointerDown(frame, finger);
+    interrupt();
+    fireEvent.pointerUp(frame, { ...finger, clientX: 0 });
+  }
+  expect(onBrowse).not.toHaveBeenCalled();
+  expect(button("Pause photo rotation")).toBeVisible();
+});
+it("leaves a single photo alone on swipe", async () => {
+  const { frame, onBrowse } = await swipePanel([photos.images[2]]);
+  fireEvent.pointerDown(frame, finger);
+  fireEvent.pointerUp(frame, { ...finger, clientX: 0 });
+  expect(frame.setPointerCapture).not.toHaveBeenCalled();
+  expect(onBrowse).not.toHaveBeenCalled();
+});
 it("rotates every eight seconds while visible and stops after pause or manual navigation", async () => {
   landscape();
   vi.useFakeTimers();
@@ -126,6 +207,12 @@ it("rotates every eight seconds while visible and stops after pause or manual na
   await advance();
   dialog.remove();
   expect(screen.getByAltText("Beach")).toBeVisible();
+  const frame = screen.getByAltText("Beach").parentElement!;
+  frame.setPointerCapture = vi.fn();
+  fireEvent.pointerDown(frame, finger);
+  await advance();
+  expect(screen.getByAltText("Beach")).toBeVisible();
+  fireEvent.pointerCancel(frame, finger);
   await advance();
   expect(screen.getByAltText("Park")).toBeVisible();
   click("Pause photo rotation");

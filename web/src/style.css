@@ -13,7 +13,7 @@
   --pale: #b7c7ff;
   --sheet: #172839;
   --surface: #1b2c3f;
-  --border: #576f83;
+  --border: #6a8398;
   --selected: #12373e;
   --highlight: #28525b;
   --selected-line: #28585e;
@@ -41,7 +41,7 @@
   --pale: #385889;
   --sheet: #ffffff;
   --surface: #e4eef5;
-  --border: #859baa;
+  --border: #748794;
   --selected: #d8f4ee;
   --highlight: #c0e9df;
   --selected-line: #90c9bf;
@@ -1055,8 +1055,27 @@ dialog.photo-full {
   margin: 0 0 10px;
   font-size: 15px;
 }
-dialog:has(.weight-form) {
-  scroll-padding-bottom: 96px;
+.compact-result {
+  display: none;
+}
+@media (max-height: 500px) and (min-width: 480px) {
+  .save-weight:has(.compact-result) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(205px, 1.2fr);
+    align-items: center;
+    gap: 8px;
+  }
+  .save-weight p[role="alert"] {
+    grid-column: 1/-1;
+    margin: 0;
+  }
+  .compact-result {
+    display: block;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--mint);
+    overflow-wrap: anywhere;
+  }
 }
 dialog:has(.weight-form) section {
   padding-bottom: 6px;
@@ -1065,9 +1084,57 @@ dialog:has(.weight-form) section {
 .show-title .show-mode {
   flex-shrink: 0;
 }
+.attachment-owner {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.attachment-owner legend {
+  font-size: 15px;
+  font-weight: 650;
+  margin-bottom: 8px;
+  padding: 0;
+}
+.attachment-owner .mode-switch {
+  grid-template-columns: 1fr 1fr;
+}
+.attachment-owner button {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+dialog:has(.weight-form) .sheet-heading,
+dialog:has(.photo-form) .sheet-heading {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--sheet);
+  box-shadow:
+    0 -10px 0 var(--sheet),
+    0 5px 6px var(--sheet);
+}
+dialog:has(.weight-form),
+dialog:has(.photo-form) {
+  scroll-padding-block: 60px 92px;
+}
 @media (max-height: 430px) {
+  dialog:has(.weight-form),
+  dialog:has(.photo-form) {
+    max-height: 100dvh;
+  }
+  dialog:has(.weight-form) > section,
+  dialog:has(.photo-form) > section {
+    padding-block: 0;
+  }
+  .sheet-heading h2 {
+    font-size: 20px;
+  }
+  .save-weight .primary,
+  .photo-form .import-bar .primary {
+    min-height: 44px;
+  }
   .save-weight {
-    position: static;
+    padding-block: 4px calc(4px + env(safe-area-inset-bottom));
   }
 }
 

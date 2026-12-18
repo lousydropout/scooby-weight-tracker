@@ -5,6 +5,7 @@ import {
   PauseIcon,
   PlayIcon,
 } from "@phosphor-icons/react";
+import type { PointerEvent } from "react";
 import { dayInput, type WindowDays } from "./dates";
 import { formatDay, type Reading } from "./data";
 import { dayDate, type PhotoMeta } from "./gallery";
@@ -18,6 +19,7 @@ type Navigation = {
   selected?: PhotoFocus;
   onBrowse?: (photo?: Picture) => void;
   onDisplay?: (photo?: Picture) => void;
+  addPhoto?: () => void;
 };
 
 export function PhotoCarousel({
@@ -27,6 +29,7 @@ export function PhotoCarousel({
   selected,
   onBrowse,
   onDisplay,
+  addPhoto,
 }: Navigation & {
   photos: ProfilePhotos;
   rows: Reading[];
@@ -49,14 +52,54 @@ export function PhotoCarousel({
   const start = range && dayInput(range.start),
     end = range && dayInput(range.end);
   const list = useMemo(() => {
-    if (!wide) return [];
+    if (!wide) return null;
     const groups = pictureDays(rows, images);
+    if (!groups.size) return null;
     return [...groups.keys()]
       .filter((d) => (!start || d >= start) && (!end || d <= end))
       .sort()
       .flatMap((day) => groups.get(day)!);
   }, [wide, rows, images, start, end]);
-  if (!list.length) return null;
+  if (!list) return null;
+  if (selected && !list.some((p) => p.day === selected.day)) {
+    const next = list.findIndex((p) => p.day > selected.day);
+    return (
+      <aside className="photo-carousel" aria-label="Weight photos">
+        <div className="no-photo">
+          <span>No photo on {formatDay(dayDate(selected.day))}</span>
+          {addPhoto && (
+            <button className="link" onClick={addPhoto}>
+              Add photo
+            </button>
+          )}
+        </div>
+        {!!list.length && (
+          <div className="row">
+            <button
+              aria-label="Previous photo"
+              onClick={() =>
+                onBrowse?.(list[next <= 0 ? list.length - 1 : next - 1])
+              }
+            >
+              <CaretLeftIcon />
+            </button>
+            <button
+              aria-label="Next photo"
+              onClick={() => onBrowse?.(list[next < 0 ? 0 : next])}
+            >
+              <CaretRightIcon />
+            </button>
+          </div>
+        )}
+      </aside>
+    );
+  }
+  if (!list.length)
+    return (
+      <aside className="photo-carousel" aria-label="Weight photos">
+        <div className="no-photo">No photos in this range</div>
+      </aside>
+    );
   return (
     <Slides
       key={[profile, start, end].join("/")}
@@ -85,6 +128,7 @@ function Slides({
     () => !matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
   const el = useRef<HTMLElement>(null);
+  const swipe = useRef<{ id: number; x: number; y: number } | null>(null);
   const target = selected
     ? list.findIndex(
         (p) => p.day === selected.day && (!selected.id || p.id === selected.id),
@@ -103,7 +147,7 @@ function Slides({
     if (!playing || list.length < 2 || !src) return;
     const timer = setInterval(() => {
       const node = el.current;
-      if (!node || document.hidden) return;
+      if (!node || document.hidden || swipe.current) return;
       const rect = node.getBoundingClientRect();
       if (rect.bottom <= 0 || rect.top >= window.innerHeight) return;
       if (
@@ -122,11 +166,46 @@ function Slides({
     setPosition(next);
     onBrowse?.(list[next]);
   }
+  function startSwipe(e: PointerEvent<HTMLDivElement>) {
+    if (!e.isPrimary || swipe.current) {
+      swipe.current = null;
+      return;
+    }
+    if (
+      list.length < 2 ||
+      e.button !== 0 ||
+      (e.target as Element).closest("button")
+    )
+      return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    swipe.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  }
+  function finishSwipe(e: PointerEvent<HTMLDivElement>) {
+    const start = swipe.current;
+    if (!start || e.pointerId !== start.id) return;
+    swipe.current = null;
+    if (e.type !== "pointerup") return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    // Require a deliberate horizontal gesture. Let the browser scroll vertically.
+    if (Math.abs(dx) >= 36 && Math.abs(dx) > 1.5 * Math.abs(dy))
+      step(dx < 0 ? 1 : -1);
+  }
   return (
     <aside ref={el} className="photo-carousel" aria-label="Weight photos">
-      <div className="carousel-frame">
+      <div
+        className="carousel-frame"
+        onPointerDown={startSwipe}
+        onPointerUp={finishSwipe}
+        onPointerCancel={finishSwipe}
+        onLostPointerCapture={finishSwipe}
+      >
         {src ? (
-          <img src={src} alt={current.caption || "Photo from " + date} />
+          <img
+            src={src}
+            draggable={false}
+            alt={current.caption || "Photo from " + date}
+          />
         ) : src === null ? (
           <button onClick={retry} className="link">
             Retry photo

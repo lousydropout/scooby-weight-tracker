@@ -170,7 +170,7 @@ it("reviews missing dates and applies a fallback only to undated files", async (
   open([]);
   upload(3);
   await btn("Apply to 2 undated photos");
-  expect(button("Choose 2 missing dates")).toBeDisabled();
+  expect(button("Choose next date · 2 left")).toBeEnabled();
   click(/^Date for undated photos,/);
   input("Year", "2024");
   input("Month", "11");
@@ -336,8 +336,7 @@ it("opens an undated upload at the latest weigh-in without assigning it until ch
   open([]);
   upload(1);
   await screen.findByText("No capture date found");
-  expect(button("Choose 1 missing date")).toBeDisabled();
-  click(/^Gallery date 1,/);
+  click("Choose missing date");
   const calendar = screen.getByRole("dialog", { name: "Gallery date" });
   expect(button("Mar 1, 2025, 1 weigh-in", calendar)).toHaveClass(
     "has-reading",
@@ -346,7 +345,7 @@ it("opens an undated upload at the latest weigh-in without assigning it until ch
   expect(screen.getByRole("group", { name: "February 2025" })).toBeVisible();
   click("Close", calendar);
   expect(change).not.toHaveBeenCalled();
-  expect(button("Choose 1 missing date")).toBeDisabled();
+  expect(button("Choose missing date")).toBeEnabled();
   click(/^Gallery date 1,/);
   click("Mar 1, 2025, 1 weigh-in");
   click("Upload 1 photo");

@@ -7,6 +7,7 @@ export type Selection = {
   pet: string;
   person: string;
   profile: string;
+  recipient?: "pet" | "person";
 };
 export function people(roster: Roster) {
   return roster.profiles.filter((id) => !Object.hasOwn(roster.pets, id));
@@ -24,9 +25,19 @@ export function startingSelection(
     profile,
   };
 }
-export function destination({ method, pet, person, profile }: Selection) {
+export function destination({
+  method,
+  pet,
+  person,
+  profile,
+  recipient,
+}: Selection) {
   if (method === "person") return person;
-  if (method === "together" && profile === person) return person;
+  if (
+    method === "together" &&
+    (recipient ? recipient === "person" : profile === person)
+  )
+    return person;
   return pet;
 }
 
