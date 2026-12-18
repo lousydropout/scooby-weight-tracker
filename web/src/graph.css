@@ -478,3 +478,29 @@ dialog.graph-view {
   width: 11px;
   height: 11px;
 }
+.event-pin {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1.5px dashed var(--pale);
+  pointer-events: none;
+}
+.event-pin:before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -5px;
+  width: 9px;
+  height: 9px;
+  background: var(--pale);
+  transform: rotate(45deg);
+  border-radius: 2px;
+}
+.chart-events {
+  color: var(--pale);
+  min-width: 44px;
+  font-size: 20px;
+}
+.chart-event {
+  overflow-wrap: anywhere;
+}

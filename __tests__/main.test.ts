@@ -196,6 +196,7 @@ describe("Local synthesis and adoption", () => {
       "helpers/album.py",
       "helpers/diagnostics.py",
       "helpers/dynamodb.py",
+      "helpers/milestones.py",
       "helpers/profiles.py",
       "helpers/records.py",
       "post.py",

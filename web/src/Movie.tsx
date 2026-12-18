@@ -21,6 +21,9 @@ import {
 import { width, height, paint } from "./storyCanvas";
 import { usePictures } from "./usePictures";
 import * as api from "./api";
+import "./graph.css";
+import { milestones, type Moment } from "./memoryData";
+import { dayOf } from "./gallery";
 import "./movie.css";
 
 type Options = {
@@ -30,7 +33,9 @@ type Options = {
   isPet: boolean;
   all: Sample[];
   images: PhotoMeta[];
-  show: Timeline;
+  events?: Moment[];
+  back?: string;
+  show?: Timeline;
   speed: number;
   review: boolean;
   close: () => void;
@@ -44,17 +49,24 @@ export default function Movie({
   all,
   images,
   show,
+  events,
+  back = "Back to presentation",
   speed,
   review,
   close,
 }: Options) {
   const modal = useRef<HTMLDialogElement>(null);
-  const years = useMemo(() => reviewYears(all, images), [all, images]);
+  const years = useMemo(
+    () => reviewYears(all, images, events),
+    [all, images, events],
+  );
   const [year, setYear] = useState(review ? years[0] : "");
   const track = useMemo(
-    () => (year ? yearTimeline(all, images, year) : show),
+    () => (year || !show ? yearTimeline(all, images, year) : show),
     [all, images, year, show],
   );
+  const [include, setInclude] = useState(false);
+  const available = review && events?.some((e) => e.day.startsWith(year + "-"));
   const [weights, setWeights] = useState(isPet);
   const [captions, setCaptions] = useState(false);
   const [rate, setRate] = useState(speed);
@@ -70,9 +82,10 @@ export default function Movie({
         year,
         weights,
         captions,
+        events: include ? events : undefined,
         speed: rate,
       }),
-    [track, title, birthday, year, weights, captions, rate],
+    [track, title, birthday, year, weights, captions, rate, include, events],
   );
   const length = story.cards.reduce((n, c) => n + c.duration, 0);
   const name = review ? "Year in Review" : "Video preview";
@@ -93,7 +106,7 @@ export default function Movie({
     >
       <div className="movie-layout">
         <div className="row movie-heading">
-          <button onClick={close} aria-label="Back to presentation">
+          <button onClick={close} aria-label={back}>
             <ArrowLeftIcon />
           </button>
           <h2>{name}</h2>
@@ -102,7 +115,10 @@ export default function Movie({
               aria-label="Review year"
               value={year}
               disabled={busy}
-              onChange={(e) => setYear(e.target.value)}
+              onChange={(e) => {
+                setYear(e.target.value);
+                setInclude(false);
+              }}
             >
               {years.map((y) => (
                 <option key={y}>{y}</option>
@@ -130,6 +146,15 @@ export default function Movie({
                 Captions
               </button>
             )}
+            {available && (
+              <button
+                disabled={busy}
+                aria-pressed={include}
+                onClick={() => setInclude(!include)}
+              >
+                Milestones
+              </button>
+            )}
             <select
               disabled={busy}
               value={rate}
@@ -147,12 +172,15 @@ export default function Movie({
             {review
               ? "One highlight per month with activity. Favorites come first. "
               : "Uses the selected dates and photo order. "}
-            The video includes the profile name. Weigh-in notes stay private.
+            The video includes the profile name.{" "}
+            {available
+              ? "Only milestone titles are added. Notes stay private."
+              : "Weigh-in notes stay private."}
           </small>
         </div>
         {story.cards.length ? (
           <Preview
-            key={[year, weights, captions, rate].join("-")}
+            key={[year, weights, captions, rate, include].join("-")}
             story={story}
             profile={profile}
             reduced={reduced}
@@ -163,9 +191,11 @@ export default function Movie({
           <div className="movie-empty">
             <FilmSlateIcon size={42} />
             <p>
-              {track.readings.length
-                ? "Turn on Weights to include weigh-ins. There are no photos in this range."
-                : "No moments for these dates."}
+              {available
+                ? "Turn on Milestones to include event titles."
+                : track.readings.length
+                  ? "Turn on Weights to include weigh-ins. There are no photos in this range."
+                  : "No moments for these dates."}
             </p>
           </div>
         )}
@@ -297,6 +327,27 @@ function Preview({
       ctl.signal.throwIfAborted();
       // Never publish a new image under an older preview or caption.
       const fresh = await api.history(profile);
+      const current = milestones(
+        fresh.milestones ?? [],
+        fresh.petDetails?.[profile],
+        dayOf(new Date()),
+      ).events;
+      if (
+        story.cards.some(
+          (c) =>
+            c.milestone &&
+            !current.some(
+              (e) =>
+                e.id === c.milestone!.id &&
+                e.version === c.milestone!.version &&
+                e.title === c.headline &&
+                e.day === c.day,
+            ),
+        )
+      )
+        throw Error(
+          "Milestones changed. Refresh history before exporting again.",
+        );
       const versions = new Map(
         fresh.images?.filter((i) => !i.deleted).map((i) => [i.id, i.version]),
       );

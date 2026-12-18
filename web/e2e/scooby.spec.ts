@@ -1222,3 +1222,87 @@ test("keeps human weights private by default and supports recorded-only reviews"
   await button(page, "Weights").click();
   await expect(card).toHaveAccessibleName(/3 weigh-ins/);
 });
+
+test("saves a milestone alone, opts into review, links photos by day and restores the event", async ({
+  page,
+}) => {
+  await login(page);
+  await addPet(page, "Poppy");
+  await button(page, "Memories").click();
+  await button(page, "Add milestone").click();
+  await page.getByLabel("Milestone title").fill("First haircut");
+  await page.getByLabel("Event date").fill("2024-05-05");
+  await page.getByLabel("Category").selectOption("grooming");
+  await page.getByLabel("Note").fill("Private note");
+  await button(page, "Save milestone").click();
+  await expect(heading(page, "First haircut")).toBeVisible();
+  await button(page, "Year in Review").click();
+  await expect(button(page, "Milestones")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await button(page, "Milestones").click();
+  await button(page, "Next card").click();
+  await expect(page.locator("canvas[role=img]")).toHaveAccessibleName(
+    /First haircut/,
+  );
+  await expect(page.locator("canvas[role=img]")).not.toHaveAccessibleName(
+    /Private note/,
+  );
+  await button(page, "Back to memories").click();
+  await button(page, "Add photos").click();
+  await expect(heading(page, "No photos for May 5, 2024")).toBeVisible();
+  const picking = page.waitForEvent("filechooser");
+  await button(page, "Add photos").click();
+  await (await picking).setFiles(library);
+  await button(page, "Upload 2 photos").click();
+  await expect(tiles(page)).toHaveCount(2);
+  await switchTo(page, "Vincent");
+  await button(page, "Memories").click();
+  await expect(heading(page, "First haircut")).toHaveCount(0);
+  await switchTo(page, "Poppy");
+  await button(page, "Memories").click();
+  await expect(button(page, "2 photos")).toBeVisible();
+  await button(page, "Edit First haircut").click();
+  await page.getByLabel("Milestone title").fill("Puppy cut");
+  await button(page, "Save milestone").click();
+  await button(page, "Edit Puppy cut").click();
+  await button(page, "Delete milestone").click();
+  await button(page, "Delete").click();
+  await page.getByText("Deleted milestones (1)").click();
+  await button(page, /^Restore Puppy cut/).click();
+  await button(page, "Restore").click();
+  await expect(heading(page, "Puppy cut")).toBeVisible();
+  await expect(button(page, "2 photos")).toBeVisible();
+  await button(page, "Open photo for Puppy cut").click();
+  await button(page, "Edit").click();
+  await expect(heading(page, "Photo details")).toBeVisible();
+});
+
+test("marks an event between readings without creating a weight", async ({
+  page,
+}) => {
+  await seed(page, "vincent", "130", "2024-01-01T17:00:00Z");
+  await seed(page, "vincent", "140", "2024-01-11T17:00:00Z");
+  await login(page);
+  await button(page, "Memories").click();
+  await button(page, "Add milestone").click();
+  await page.getByLabel("Milestone title").fill("First 5K");
+  await page.getByLabel("Event date").fill("2024-01-06");
+  await button(page, "Save milestone").click();
+  await expect(heading(page, "First 5K")).toBeVisible();
+  await button(page, "History").click();
+  await page.getByLabel("Trend range").selectOption("0");
+  await expect(page.locator(".event-line line")).toHaveAttribute(
+    "stroke-dasharray",
+    "4 3",
+  );
+  await button(page, "Open full screen graph").click();
+  await expect(page.locator(".event-pin")).toHaveCount(1);
+  await button(page, "Chart milestones").click();
+  await expect(page.locator(".chart-event")).toContainText("First 5K");
+  await button(page, "Close").click();
+  await expect(
+    page.getByRole("slider", { name: "Inspect weigh-ins" }),
+  ).toHaveAttribute("aria-valuemax", "2");
+});

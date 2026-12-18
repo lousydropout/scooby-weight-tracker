@@ -1,3 +1,6 @@
+import { FlagPennantIcon } from "@phosphor-icons/react";
+import { Sheet } from "./Sheet";
+import { markers, type Moment } from "./memoryData";
 import { dayDate } from "./gallery";
 import { PhotoCarousel, type ProfilePhotos } from "./PhotoCarousel";
 import { useLayoutEffect, useEffect, useRef, useState, useMemo } from "react";
@@ -41,6 +44,7 @@ const intervals = [
   [0, "All"],
 ] as const;
 export function Graph({
+  events = [],
   rows,
   photos,
   months,
@@ -55,6 +59,7 @@ export function Graph({
   close,
   title,
 }: {
+  events?: Moment[];
   rows: Reading[];
   photos: ProfilePhotos;
   months: number;
@@ -88,6 +93,10 @@ export function Graph({
     const view = preset(bounds, months);
     return { ...view, start: Math.min(view.start, initialDay ?? view.start) };
   });
+  const [showEvents, displayEvents] = useState(false);
+  const pins = markers(events, points).filter(
+    (p) => p.x >= w.start && p.x < w.end + 1,
+  );
   const [selected, select] = useState<string | undefined>(initialReading);
   const [photo, setPhoto] = useState<Picture | undefined>(initialPhoto);
   const [displayed, setDisplayed] = useState<Picture>();
@@ -255,6 +264,15 @@ export function Graph({
       <div className="graph-body">
         <div className="row spread">
           <h2>{title} · Weight</h2>
+          {!!pins.length && (
+            <button
+              aria-label="Chart milestones"
+              className="chart-events"
+              onClick={() => displayEvents(true)}
+            >
+              <FlagPennantIcon weight="fill" />
+            </button>
+          )}
           <button
             className="present-button"
             onClick={() => present(w)}
@@ -360,6 +378,8 @@ export function Graph({
           onLostPointerCapture={finish}
         >
           <Trace
+            events={events}
+            points={points}
             data={data}
             w={w}
             active={active}
@@ -450,6 +470,24 @@ export function Graph({
           drag to move.
         </small>
       </div>
+      {showEvents && (
+        <Sheet
+          title="Chart milestones"
+          close={() => displayEvents(false)}
+          busy={false}
+        >
+          {pins
+            .slice()
+            .reverse()
+            .map((p) => (
+              <p key={p.day} className="chart-event">
+                <small>{formatDay(dayDate(p.day))}</small>
+                <br />
+                {p.titles.join(" · ")}
+              </p>
+            ))}
+        </Sheet>
+      )}
     </dialog>
   );
 }

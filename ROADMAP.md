@@ -10,6 +10,7 @@ The immediate goal is to make the family’s weight history useful at a glance w
 ## Gallery and pet profiles
 
 - **Photo browsing.** The PWA now includes compact date groups, a continuous grid, a full-screen swipe and zoom viewer, and Then & Now comparisons. Select multiple photos to move or delete them after confirmation.
+- **Memories.** Save milestones independently of readings. Browse anniversaries, photos from previous years, automatic comparisons and monthly picks. Chart flags and optional Year in Review titles link events to their dates.
 - **Pet details.** The PWA supports portraits, breed, birthday, adoption date, age on historical entries, renaming and reversible archiving. The Expo prototype still uses the earlier roster.
 
 ## Next PWA work

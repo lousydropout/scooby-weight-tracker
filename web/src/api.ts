@@ -82,6 +82,15 @@ async function authenticated(path: string, body?: object) {
     return request(path, body, access);
   }
 }
+export async function changeMilestone(
+  profile: string,
+  body: import("./memoryData").Mutation,
+): Promise<import("./memoryData").Milestone> {
+  const result = await authenticated("/" + encodeURIComponent(profile), body);
+  if (!result.milestone?.id)
+    throw new ApiError("Refresh to check your milestones.", 502);
+  return result.milestone;
+}
 export async function history(profile = "me"): Promise<HistoryPage> {
   const data = await authenticated(
     "/" + encodeURIComponent(profile) + "?format=history&pets=1&details=1",

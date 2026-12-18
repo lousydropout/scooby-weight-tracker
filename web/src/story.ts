@@ -1,3 +1,4 @@
+import { type Moment } from "./memoryData";
 import { dayInput } from "./dates";
 import { dayDate, type PhotoMeta } from "./gallery";
 import { formatDay } from "./data";
@@ -16,6 +17,8 @@ import { signed } from "./insightData";
 export type Timeline = ReturnType<typeof timeline>;
 export type Card = {
   kind: "opening" | "moment" | "closing";
+  day?: string;
+  milestone?: { id: string; version: number };
   label: string;
   headline: string;
   detail: string;
@@ -30,9 +33,14 @@ export type Story = {
   cards: Card[];
   points: Sample[];
 };
-export function reviewYears(points: Sample[], images: PhotoMeta[]) {
+export function reviewYears(
+  points: Sample[],
+  images: PhotoMeta[],
+  events: Moment[] = [],
+) {
   return [
     ...new Set([
+      ...events.map((e) => e.day.slice(0, 4)),
       ...points.map((p) => dayInput(p.day).slice(0, 4)),
       ...images.filter((i) => !i.deleted).map((i) => i.day.slice(0, 4)),
     ]),
@@ -83,6 +91,7 @@ export function makeStory(
     year?: string;
     weights: boolean;
     captions: boolean;
+    events?: Moment[];
     speed: number;
   },
 ): Story {
@@ -110,6 +119,7 @@ export function makeStory(
         : "";
     return {
       kind: "moment",
+      day,
       label: point ? date : year || "Photo",
       headline: point
         ? (point.row ? "" : "≈") + chartWeight(point.y) + " lb"
@@ -133,13 +143,39 @@ export function makeStory(
             )) / speed,
     };
   });
+  const events = year
+    ? (options.events?.filter((e) => e.day.startsWith(year + "-")) ?? [])
+    : [];
+  if (events.length) {
+    const photos = new Map<string, Picture>();
+    for (const p of pictures)
+      if (p && (!photos.has(p.day) || p.favorite)) photos.set(p.day, p);
+    for (const e of events) {
+      const picture = photos.get(e.day);
+      moments.push({
+        kind: "moment",
+        day: e.day,
+        label: formatDay(dayDate(e.day)),
+        headline: e.title,
+        detail: "Milestone",
+        picture,
+        caption: captions ? (picture?.caption ?? "") : "",
+        duration: 3200 / speed,
+        milestone: { id: e.id, version: e.version },
+      });
+    }
+    moments.sort((a, b) => a.day!.localeCompare(b.day!));
+  }
   const period = year ? year + " · Year in Review" : "Through the years";
   const story: Story = { title, period, points, cards: [] };
   if (!moments.length) return story;
   const photos = frames.filter((f) => f.newPhoto).length;
   const first = points[0],
     last = points.at(-1);
+  const count =
+    events.length + (events.length === 1 ? " milestone" : " milestones");
   const totals = [
+    events.length && count,
     photos && photos + (photos === 1 ? " photo" : " photos"),
     points.length &&
       points.length + (points.length === 1 ? " weigh-in" : " weigh-ins"),
@@ -148,8 +184,8 @@ export function makeStory(
     .join("  ·  ");
   const cover =
     moments.find((m) => m.picture?.favorite) ?? moments.find((m) => m.picture);
-  const start = formatDay(dayDate(dayInput(frames[list[0]].day)));
-  const end = formatDay(dayDate(dayInput(frames[list.at(-1)!].day)));
+  const start = formatDay(dayDate(moments[0].day!));
+  const end = formatDay(dayDate(moments.at(-1)!.day!));
   story.cards = [
     {
       kind: "opening",
@@ -169,7 +205,9 @@ export function makeStory(
           ? signed(last.y - first.y) + " lb"
           : last
             ? chartWeight(last.y) + " lb"
-            : photos + (photos === 1 ? " photo" : " photos"),
+            : !photos
+              ? count
+              : photos + (photos === 1 ? " photo" : " photos"),
       detail:
         last && points.length > 1
           ? chartWeight(first.y) +

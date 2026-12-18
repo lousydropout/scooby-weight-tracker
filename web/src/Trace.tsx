@@ -1,3 +1,4 @@
+import { markers, type Moment } from "./memoryData";
 import { useId } from "react";
 import { chartWeight, type ChartPoint, type Sample } from "./playback";
 import { days, type WindowDays } from "./dates";
@@ -18,6 +19,8 @@ export const horizontal = (p: Pick<Sample, "x">, w: WindowDays) =>
 // but only draw the prefix through the currently visible reading.
 export function Trace({
   data,
+  events = [],
+  points = data,
   w,
   active,
   through,
@@ -26,6 +29,8 @@ export function Trace({
   animate = false,
 }: {
   data: Sample[];
+  events?: Moment[];
+  points?: Sample[];
   w: WindowDays;
   active?: ChartPoint;
   through?: number;
@@ -67,6 +72,16 @@ export function Trace({
   const drawing = animate && line.length > 1;
   return (
     <>
+      {markers(events, points)
+        .filter((p) => p.x >= w.start && p.x < w.end + 1)
+        .map((p) => (
+          <span
+            key={p.day}
+            className="event-pin"
+            aria-hidden="true"
+            style={{ left: x(p) + "%" }}
+          />
+        ))}
       {last && (
         <>
           {[2, 1, 0, -1, -2].map((i) => (

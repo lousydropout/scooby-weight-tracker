@@ -400,6 +400,123 @@ class PrivateTests(unittest.TestCase):
             self.assertIn("no-store", response["headers"]["Cache-Control"])
         return json.loads(response["body"])
 
+    def test_milestones_are_private_versioned_and_independent(self):
+        add = {
+            "action": "addMilestone",
+            "requestId": str(uuid4()),
+            "title": " Beach ",
+            "kind": "other",
+            "day": "2024-02-29",
+            "note": " Hello ",
+        }
+        event = self.gallery_request(add)["milestone"]
+        self.assertEqual(self.gallery_request(add)["milestone"], event)
+        self.assertEqual(event["note"], "Hello")
+        self.assertNotIn("milestones", self.gallery_request(fmt="history"))
+
+        def history(name="scooby"):
+            return self.gallery_request(
+                profile=name, fmt="history", pets="1", details="1"
+            )
+
+        self.assertEqual(history()["milestones"], [event])
+        self.assertEqual(history("jackie")["milestones"], [])
+        self.assertEqual(history()["records"], [])
+        self.gallery_request(self.picture(day=event["day"]))
+        edit = self.modify(
+            event, "editMilestone", day="2024-03-01", kind="vet", title="Check-up"
+        )
+        self.gallery_request(edit, "jackie", status=409)
+        updated = self.gallery_request(edit)["milestone"]
+        self.assertEqual(updated["version"], 2)
+        self.assertEqual(updated["day"], "2024-03-01")
+        self.gallery_request(self.modify(event, "deleteMilestone"), status=409)
+        deleted = self.gallery_request(self.modify(updated, "deleteMilestone"))[
+            "milestone"
+        ]
+        self.assertTrue(deleted["deleted"])
+        self.gallery_request(self.modify(deleted, "deleteMilestone"), status=409)
+        restored = self.gallery_request(self.modify(deleted, "restoreMilestone"))[
+            "milestone"
+        ]
+        self.assertFalse(restored["deleted"])
+        self.assertEqual(history()["images"][0]["day"], event["day"])
+
+    def test_milestone_viewer_and_racing_writes(self):
+        from botocore.exceptions import ClientError
+
+        body = {
+            "action": "addMilestone",
+            "day": "2025-01-01",
+            "kind": "other",
+            "title": "Walk",
+            "requestId": str(uuid4()),
+        }
+        with patch.dict(os.environ, SCOOBY_PROFILES="{}"):
+            self.gallery_request(body, status=403)
+            self.assertNotIn(
+                "milestones", self.gallery_request(fmt="history", pets="1", details="1")
+            )
+        with patch.object(self.t, "put_item") as put:
+            put.side_effect = ClientError(
+                {"Error": {"Code": "ConditionalCheckFailedException"}}, "PutItem"
+            )
+            self.gallery_request(body, status=409)
+            put.side_effect = ClientError(
+                {"Error": {"Code": "InternalServerError"}}, "PutItem"
+            )
+            with self.assertRaises(ClientError):
+                self.gallery_request(body)
+        event = self.gallery_request(body)["milestone"]
+        self.gallery_request(self.modify(event, "deleteMilestone"))
+        self.gallery_request(body, status=409)
+
+    def test_milestone_query_follows_pages_and_sorts_by_calendar_date(self):
+        from helpers import milestones
+
+        fields = {
+            "title": "Walk",
+            "version": 1,
+            "deleted": False,
+            "note": "",
+            "kind": "other",
+        }
+        pages = [
+            {
+                "Items": [{**fields, "day": "2024-01-01", "datetime": "a"}],
+                "LastEvaluatedKey": {"datetime": "a"},
+            },
+            {"Items": [{**fields, "day": "2025-01-01", "datetime": "b"}]},
+        ]
+        with patch.object(self.t, "query", side_effect=pages) as query:
+            rows = milestones.listing(self.t, "scooby")
+            self.assertEqual([r["id"] for r in rows], ["b", "a"])
+            self.assertEqual(
+                query.call_args.kwargs["ExclusiveStartKey"], {"datetime": "a"}
+            )
+
+    def test_milestone_validation(self):
+        add = {
+            "action": "addMilestone",
+            "requestId": str(uuid4()),
+            "title": "Visit",
+            "kind": "vet",
+            "day": "2024-03-15",
+        }
+        for key, value in (
+            ("requestId", None),
+            ("day", "2023-02-29"),
+            ("kind", []),
+            ("title", " "),
+            ("title", "a" * 81),
+            ("note", "a" * 501),
+        ):
+            self.gallery_request({**add, key: value}, status=400)
+        event = self.gallery_request(add)["milestone"]
+        self.gallery_request(
+            self.modify(event, "deleteMilestone", version=True), status=400
+        )
+
     def picture(self, **kwargs):
         return dict(
             {

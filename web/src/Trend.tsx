@@ -1,8 +1,10 @@
+import { markers, type Moment } from "./memoryData";
 import { PhotoCarousel, type ProfilePhotos } from "./PhotoCarousel";
 import { samples, type ChartPoint, type Picture } from "./playback";
 import {
   Area,
   ReferenceDot,
+  ReferenceLine,
   AreaChart,
   XAxis,
   YAxis,
@@ -21,6 +23,7 @@ const windows = [
   [0, "All time"],
 ] as const;
 export default function Trend({
+  events = [],
   rows,
   photos,
   reportRange,
@@ -35,6 +38,7 @@ export default function Trend({
   present,
   title,
 }: {
+  events?: Moment[];
   rows: Reading[];
   photos: ProfilePhotos;
   preview?: Picture;
@@ -160,6 +164,15 @@ export default function Trend({
                     }}
                     isAnimationActive={false}
                   />
+                  {markers(events, visible).map(({ day, x }) => (
+                    <ReferenceLine
+                      key={day}
+                      x={x}
+                      className="event-line"
+                      stroke="var(--pale)"
+                      strokeDasharray="4 3"
+                    />
+                  ))}
                   {highlight && (
                     <ReferenceDot
                       className="photo-point"
@@ -188,6 +201,7 @@ export default function Trend({
         </div>
         {expanded && rows.length > 0 && (
           <Graph
+            events={events}
             rows={rows}
             months={range}
             initialPhoto={preview ?? displayed}

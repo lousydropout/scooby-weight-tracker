@@ -52,8 +52,10 @@ export default function Presentation({
   close,
   chartRange,
   birthday,
+  events,
   isPet = false,
 }: {
+  events?: import("./memoryData").Moment[];
   chartRange?: WindowDays;
   birthday?: string;
   isPet?: boolean;
@@ -98,6 +100,7 @@ export default function Presentation({
       show,
       speed,
       review,
+      events,
       close: () => openMovie(undefined),
     });
   }

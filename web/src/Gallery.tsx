@@ -368,6 +368,7 @@ export default function Gallery({
   images,
   rows,
   initialDay,
+  editId,
   birthday,
   updated,
   present,
@@ -378,6 +379,7 @@ export default function Gallery({
   images: PhotoMeta[];
   rows: Reading[];
   initialDay: string;
+  editId?: string;
   birthday?: string;
   updated: (images: PhotoMeta[]) => void;
   present: () => void;
@@ -403,7 +405,9 @@ export default function Gallery({
   }, [uploaded]);
   const [finding, setFinding] = useState(false);
   const [batch, setBatch] = useState<Selection>();
-  const [detail, setDetail] = useState<PhotoMeta>();
+  const [detail, setDetail] = useState(() =>
+    images.find((i) => i.id === editId && !i.deleted),
+  );
   const [error, setError] = useState("");
   const library = useRef<HTMLInputElement>(null),
     camera = useRef<HTMLInputElement>(null);
@@ -649,9 +653,11 @@ export default function Gallery({
           <h2>
             {trash
               ? "No deleted photos"
-              : filter || favorites || unmatched
-                ? "No photos here yet"
-                : title + "’s photos"}
+              : filter.length === 10 && !favorites && !unmatched
+                ? "No photos for " + formatDay(dayDate(filter))
+                : filter || favorites || unmatched
+                  ? "No photos here yet"
+                  : title + "’s photos"}
           </h2>
           {!trash && (favorites || unmatched || filter) && (
             <button className="link" onClick={reset}>
@@ -661,7 +667,9 @@ export default function Gallery({
           <p>
             {trash
               ? "Restored photos return to their original dates."
-              : "Add photos from any date, with or without a weigh-in. Only the three members can see them."}
+              : filter.length === 10
+                ? "Add photos to use this date. You can adjust each date before uploading."
+                : "Add photos from any date, with or without a weigh-in. Only the three members can see them."}
           </p>
         </div>
       )}

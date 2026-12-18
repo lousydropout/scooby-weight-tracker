@@ -157,6 +157,7 @@ function Goal({
 }
 
 type Props = GoalProps & {
+  events?: import("./memoryData").Moment[];
   points: Sample[];
   rows: Reading[];
   photos: ProfilePhotos;
@@ -166,6 +167,7 @@ type Props = GoalProps & {
   present: (range: import("./dates").WindowDays) => void;
 };
 export default function Insights({
+  events,
   points,
   rows,
   photos,
@@ -275,6 +277,8 @@ export default function Insights({
             <div className="insight-plot">
               <div className="graph-area" aria-hidden="true">
                 <Trace
+                  events={events}
+                  points={points}
                   data={summary.measurements}
                   w={w}
                   baseline={baseline}
@@ -377,6 +381,7 @@ export default function Insights({
       </div>
       {expanded && (
         <Graph
+          events={events}
           rows={rows}
           photos={photos}
           months={0}

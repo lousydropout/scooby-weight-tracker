@@ -26,6 +26,7 @@ import {
   ClockCounterClockwiseIcon,
 } from "@phosphor-icons/react";
 import "@fontsource-variable/dm-sans";
+import { milestones } from "./memoryData";
 import * as api from "./api";
 import { ThemePicker, useAppearance } from "./ThemePicker";
 import { Sheet } from "./Sheet";
@@ -178,6 +179,7 @@ function SignIn({ done, banner }: { done: () => void; banner: ReactNode }) {
   );
 }
 
+const Memories = lazy(() => import("./Memories"));
 const Insights = lazy(() => import("./Insights"));
 const ExportProfile = lazy(() => import("./ExportProfile"));
 const Gallery = lazy(() => import("./Gallery"));
@@ -238,11 +240,19 @@ function Tracker({
   const title = nameOf(profile, pets);
   const isPet = Object.hasOwn(pets, profile);
 
-  const [galleryDate, setGalleryDate] = useState("");
-  const [view, setView] = useState<"history" | "photos" | "insights">(
-    page.insights ? "insights" : "history",
-  );
+  const [gallery, setGallery] = useState<{ day: string; editId?: string }>({
+    day: "",
+  });
+  const [view, setView] = useState<
+    "history" | "photos" | "insights" | "memories"
+  >(page.insights ? "insights" : "history");
   const [images, setImages] = useState(page.images ?? []);
+  const [saved, setSaved] = useState(page.milestones ?? []);
+  const today = dayOf(new Date());
+  const { events, upcoming } = useMemo(
+    () => milestones(saved, pet, today),
+    [saved, pet, today],
+  );
   const groups = useMemo(() => byDay(images), [images]);
   const [rows, setRows] = useState(() => initial.slice().sort(newest));
   const [preview, setPreview] = useState<Picture>();
@@ -377,6 +387,7 @@ function Tracker({
         setRows(fresh.records.sort(newest));
         setPreview(undefined);
         setImages(fresh.images ?? []);
+        setSaved(fresh.milestones ?? []);
         setSync("");
       }
     } catch (e) {
@@ -698,7 +709,7 @@ function Tracker({
             disabled={busy}
             aria-pressed={view === "photos"}
             onClick={() => {
-              setGalleryDate("");
+              setGallery({ day: "" });
               setPreview(undefined);
               setView("photos");
             }}
@@ -717,14 +728,54 @@ function Tracker({
             <ChartLineIcon />
             Insights
           </button>
+          <button
+            disabled={busy}
+            aria-pressed={view === "memories"}
+            onClick={() => {
+              setPreview(undefined);
+              setView("memories");
+            }}
+          >
+            Memories
+          </button>
         </div>
       )}
-      {view === "photos" ? (
+      {view === "memories" ? (
+        <Suspense fallback={<p role="status">Opening memories…</p>}>
+          <Memories
+            {...{
+              saved,
+              events,
+              upcoming,
+              profile,
+              images,
+              title,
+              today,
+              isPet,
+              authFailed,
+            }}
+            birthday={pet?.birthday}
+            rows={visible}
+            gallery={(day, editId) => {
+              setGallery({ day, editId });
+              setView("photos");
+            }}
+            updated={(event) => {
+              rev.current++;
+              setSaved((old) => [
+                event,
+                ...old.filter((e) => e.id !== event.id),
+              ]);
+            }}
+          />
+        </Suspense>
+      ) : view === "photos" ? (
         <Suspense fallback={<p role="status">Opening photos…</p>}>
           <Gallery
             title={title}
-            key={galleryDate}
-            initialDay={galleryDate}
+            key={gallery.day}
+            initialDay={gallery.day}
+            editId={gallery.editId}
             birthday={pet?.birthday}
             profile={profile}
             images={images}
@@ -740,6 +791,7 @@ function Tracker({
       ) : view === "insights" ? (
         <Suspense fallback={<p role="status">Opening insights…</p>}>
           <Insights
+            events={events}
             points={points}
             rows={visible}
             title={title}
@@ -791,6 +843,7 @@ function Tracker({
               </div>
               <Suspense fallback={<div className="trend" aria-busy="true" />}>
                 <Trend
+                  events={events}
                   reportRange={trendRange}
                   photos={{ profile, images }}
                   title={title}
@@ -948,7 +1001,7 @@ function Tracker({
                             <button
                               className="link day-photos"
                               onClick={() => {
-                                setGalleryDate(dayOf(date));
+                                setGallery({ day: dayOf(date) });
                                 setPreview(undefined);
                                 setView("photos");
                                 window.scrollTo(0, 0);
@@ -1004,7 +1057,7 @@ function Tracker({
           )}
         </>
       )}
-      {view !== "photos" && (
+      {view !== "photos" && view !== "memories" && (
         <footer>
           {toast && !presenting && (
             <div className="toast row" role="status">
@@ -1038,6 +1091,7 @@ function Tracker({
       {presenting && (visible.length > 0 || groups.size > 0) && (
         <Suspense fallback={<div role="status">Opening presentation…</div>}>
           <Presentation
+            events={events}
             chartRange={typeof presenting === "object" ? presenting : undefined}
             birthday={pet?.birthday}
             isPet={isPet}

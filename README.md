@@ -1,6 +1,6 @@
 # Scooby
 
-Scooby tracks family and pet weights, notes and photos. Use the [web app](https://scooby.doingcloudstuff.com/) or try the [React Native and Expo prototype](mobile/README.md).
+Scooby tracks family and pet weights, milestones, notes and photos. Use the [web app](https://scooby.doingcloudstuff.com/) or try the [React Native and Expo prototype](mobile/README.md).
 
 [Run locally](#run-locally) · [Run tests](#local-verification) · [Roadmap](ROADMAP.md) · [PWA usability audit](docs/pwa-ux-audit-2026-12-18.md) · [Prepare for TestFlight](mobile/README.md#release-configuration) · [Deploy to AWS](#deployment-and-recovery)
 
@@ -147,6 +147,16 @@ Tap **Edit** in the full-screen viewer to change the date, caption, or image, or
 
 Image processing happens on the device. The browser must be able to decode each source file, up to 32 MiB. The app uploads a resized JPEG up to 1,440 pixels and 240 KiB, a thumbnail up to 16 KiB, the original capture time when available, and the chosen date and caption. The new JPEGs omit EXIF metadata, including GPS. Photos share the same three-member access as weights.
 
+## Memories and milestones
+
+Open **Memories** for the selected pet or person. Choose **Add milestone** to save a title, date, category and optional note. All three family members can manage these events. Tap **Edit** to change or delete a saved event. Restore it from **Deleted milestones**.
+
+- **Photos** belong to a profile and calendar day. Every event on that day shows the same gallery. Use **Add photos** on a milestone to open that date, then choose photos or use the camera. Changing or deleting the milestone leaves photos and weights in place.
+- **On this day** shows a photo from the same calendar date in each earlier year with a match. **Then & Now** compares the earliest and latest distinct photo dates. Monthly highlights prefer the earliest starred photo, then the first available photo. Tap a picture for the viewer.
+- **Birthdays and adoption anniversaries** use dates from the pet profile. Edit those dates in the profile. Scooby uses February 28 for February 29 anniversaries in non-leap years. A saved event with the same date and category takes the place of the automatic label.
+- **Chart markers** show events between the first and last readings. Open the full-screen chart and tap the flag to see dates and titles for the visible range. Markers never create readings.
+- Open **Year in Review** from Memories or Present. Turn on **Milestones** to add dated title cards, even for a year with no photos or weights. Changing years resets this choice. Event notes stay out of the video.
+
 ## Presentation mode
 
 Tap **Present** from Photos, History or the full-screen chart. The start date defaults to one calendar year ago. Choose any start date or **All time**, then press **Play**. The sliders button opens **Presentation options**. Start at the first photo, set an inclusive through date, or hide photo captions. When opening from a chart, **Use chart dates** copies its current window. The weight display includes the change since the first recorded weight in the window and age when a birthday is available.
@@ -175,6 +185,8 @@ Tap **Add to Home Screen** on the sign-in page or dashboard for the [iOS install
 - The original UTC `datetime` is the stable key. Edits set `measuredAt`. Existing items start at version zero. A deletion adds `removedAt`. No data migration is required.
 
 The current PWA requests `?format=history&pets=1&details=1` for the full roster and versioned `petDetails`. Only the selected pet’s details include its portrait. The legacy `pets.scooby` field stays “Scooby” for compatibility. The PWA uses the updated display name from `petDetails`. Earlier builds keep their original profile choices. The existing authenticated `POST /{name}` route accepts `POST /pets` with `action=addPet`, a pet name and a request UUID. A transaction reserves the ID and normalized name in the `registry#pets` partition. Retrying the same request returns the same profile. Only a registered pet ID can be used as a tracker. A paired entry specifies both `pair.person` and `pair.pet`. Older clients can still log for Scooby without the pet field.
+
+The full history response also includes `milestones` for the selected profile. The authenticated profile route accepts `addMilestone`, `editMilestone`, `deleteMilestone` and `restoreMilestone`. Each write includes a request UUID. Changes to an existing event require its ID and version. Include the `milestone#` partition for each profile in backups. Annual events derived from profile dates are calculated locally.
 
 For this upgrade deploy both API handlers before the PWA. The authenticated `POST /pets` route also supports `editPet`, `archivePet` and `restorePet` with the immutable ID, expected version and request UUID. Name reservation and release share a transaction with the profile update. Existing pets start at version zero. No data migration is required.
 

@@ -1188,13 +1188,12 @@ dialog:has(.photo-form) {
   }
 }
 .profile-tabs button {
+  flex: 1 1 auto;
+  font-size: clamp(13px, 3.8vw, 16px);
   min-width: 0;
   gap: 6px;
 }
-@media (max-width: 370px), (orientation: landscape) and (max-height: 579px) {
-  .profile-tabs button {
-    font-size: 14px;
-  }
+@media (max-width: 470px), (orientation: landscape) and (max-height: 579px) {
   .profile-tabs button svg {
     display: none;
   }

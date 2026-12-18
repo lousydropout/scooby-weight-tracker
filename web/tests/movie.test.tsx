@@ -185,3 +185,38 @@ it("pauses playback in the background and replays from the beginning", async () 
   expect(screen.getByLabelText("Video position")).toHaveValue("0");
   click("Pause preview");
 });
+
+it("resets milestone consent each year and blocks an export after an event changes", async () => {
+  const event = {
+    id: "evt",
+    version: 1,
+    title: "First swim",
+    day: "2024-01-01",
+    kind: "other" as const,
+  };
+  render(
+    <Movie
+      profile="scooby"
+      title="Scout"
+      isPet
+      review
+      images={pictures}
+      all={all}
+      events={[event, { ...event, id: "old", day: "2023-05-05" }]}
+      speed={1}
+      close={vi.fn()}
+    />,
+  );
+  expect(button("Milestones")).toHaveAttribute("aria-pressed", "false");
+  click("Milestones");
+  click("Next card");
+  await screen.findByRole("img", { name: /First swim/ });
+  input("Review year", "2023");
+  expect(button("Milestones")).toHaveAttribute("aria-pressed", "false");
+  click("Milestones");
+  click(/Create video/);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Milestones changed",
+  );
+  expect(screen.queryByRole("link")).toBeNull();
+});

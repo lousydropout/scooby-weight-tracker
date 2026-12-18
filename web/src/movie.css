@@ -33,6 +33,7 @@
 }
 .movie-settings {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   align-items: center;
 }
@@ -151,5 +152,18 @@
   }
   .movie-actions .primary {
     min-height: 46px;
+  }
+}
+.movie-settings:has(button:nth-of-type(3)) > * {
+  padding-inline: 6px;
+  font-size: clamp(12px, 3.6vw, 15px);
+}
+@media (max-width: 360px) {
+  .movie-settings:has(button:nth-of-type(3)) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .movie-settings select {
+    width: 100%;
   }
 }
