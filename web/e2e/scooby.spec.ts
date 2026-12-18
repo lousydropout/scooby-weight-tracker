@@ -1692,3 +1692,42 @@ test("stores clock-aligned five-minute splits on one time-only walk", async ({
   await page.getByText("5-minute splits · 4").click();
   await expect(page.getByText("09:05:00–09:10:00")).toBeVisible();
 });
+
+test("recent photos show the newest four with the latest on the right", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const jpeg = (await datedPhoto(page)).buffer.toString("base64");
+  for (const [day, hour, caption] of [
+    ["18", "12", "Latest"],
+    ["03", "17", "Evening"],
+    ["01", "10", "Earlier"],
+    ["17", "08", "Yesterday"],
+    ["03", "09", "Morning"],
+  ]) {
+    const response = await page.request.post("/mock/scooby", {
+      headers: { Authorization: "Bearer test-access" },
+      data: {
+        action: "addPhoto",
+        requestId: randomUUID(),
+        day: "2026-12-" + day,
+        caption,
+        captured: "2026-12-" + day + "T" + hour + ":00:00Z",
+        jpeg,
+        thumb: jpeg,
+      },
+    });
+    expect(response.ok()).toBe(true);
+  }
+  await login(page, "Scooby");
+  const recent = button(page, /^View photo ·/);
+  await expect(recent).toHaveText(["Dec 3", "Dec 3", "Dec 17", "Dec 18"]);
+  await expect(recent.first()).toHaveAccessibleName(/Morning/);
+  await expect(recent.nth(1)).toHaveAccessibleName(/Evening/);
+  const xs = await recent.evaluateAll((items) =>
+    items.map((i) => i.getBoundingClientRect().left),
+  );
+  expect(xs.every((x, i) => !i || x > xs[i - 1])).toBe(true);
+  await recent.last().click();
+  await expect(sheet(page)).toContainText("Latest");
+});

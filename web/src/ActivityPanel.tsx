@@ -245,8 +245,7 @@ function Photos({
 }) {
   const [view, show] = useState<PhotoMeta>();
   const load = useMemo(() => thumbnailCache(profile), [profile]);
-  const list = useMemo(() => ordered(images).reverse(), [images]);
-  const latest = useMemo(() => list.slice(0, 4), [list]);
+  const latest = useMemo(() => ordered(images).slice(-4), [images]);
   const [urls, set] = useState<Record<string, string | null>>({});
   useEffect(() => {
     const off = latest.map((i) =>
@@ -256,7 +255,7 @@ function Photos({
     );
     return () => off.forEach((fn) => fn());
   }, [latest, load]);
-  if (!list.length) return null;
+  if (!latest.length) return null;
   return (
     <div className="recent-shots">
       <h3>Recent photos</h3>

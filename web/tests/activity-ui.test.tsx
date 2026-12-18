@@ -66,10 +66,10 @@ it("opens analytics and reminders, loads four recent photos by assigned date and
   render(<Dashboard {...props} images={images} entries={[due]} />);
   expect(screen.getAllByRole("button", { name: /View photo/ })).toHaveLength(4);
   expect(vi.mocked(api.galleryPhoto).mock.calls.map((c) => c[1])).toEqual([
-    "p5",
-    "p4",
-    "p3",
     "p2",
+    "p3",
+    "p4",
+    "p5",
   ]);
   click(/Visit.*Overdue/);
   click("View exercise analytics");
@@ -144,4 +144,39 @@ it("distinguishes non-recorded distances from a zero-distance session", () => {
   );
   expect(screen.getByText("No distance recorded today")).toBeVisible();
   expect(screen.getByText(/1 min this week/)).toBeVisible();
+});
+
+it("shows the newest four left to right by assigned day, then by capture time", async () => {
+  const images = [
+    {
+      ...image("later", "2026-12-03"),
+      captured: "2026-12-03T20:00:00",
+      caption: "Evening",
+    },
+    {
+      ...image("last", "2026-12-18"),
+      captured: "2024-01-01T10:00:00",
+      caption: "Newest",
+    },
+    {
+      ...image("early", "2026-12-03"),
+      captured: "2026-12-03T08:00:00",
+      caption: "Morning",
+    },
+    { ...image("older", "2026-11-30"), caption: "Oldest" },
+    { ...image("middle", "2026-12-17"), caption: "Yesterday" },
+  ];
+  render(<Dashboard {...props} images={images} />);
+  const tiles = screen.getAllByRole("button", { name: /View photo/ });
+  await waitFor(() =>
+    expect(tiles.map((el) => el.textContent)).toEqual([
+      "Dec 3",
+      "Dec 3",
+      "Dec 17",
+      "Dec 18",
+    ]),
+  );
+  expect(tiles[0]).toHaveAccessibleName(/Morning/);
+  expect(tiles[1]).toHaveAccessibleName(/Evening/);
+  expect(tiles[3]).toHaveAccessibleName(/Newest/);
 });
