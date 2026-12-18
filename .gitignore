@@ -10,3 +10,9 @@ tsconfig.tsbuildinfo
 !jest.config.js
 !setup.js
 .venv
+__pycache__/
+.ruff_cache/
+web/dist/
+web/.env*
+private/
+!web/public/service-worker.js

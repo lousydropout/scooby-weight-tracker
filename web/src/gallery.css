@@ -1,0 +1,147 @@
+.album input[hidden] {
+  display: none;
+}
+.album-tools select {
+  min-width: 0;
+  max-width: 60%;
+  border: none;
+  color: var(--pale);
+  font-weight: 650;
+  background: var(--bg);
+  min-height: 44px;
+}
+.album-empty {
+  padding: 64px 8% 40px;
+  text-align: center;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.album-empty h2 {
+  color: white;
+  margin: 14px auto 8px;
+}
+.album-empty svg {
+  color: var(--pale);
+}
+.album-camera {
+  border-radius: 17px;
+  flex: 0 0 58px;
+  height: 58px;
+  border: 1px solid var(--line);
+  color: var(--mint);
+}
+.photo-day {
+  margin: 14px 0 28px;
+}
+.photo-day h2 {
+  font-size: 21px;
+}
+.photo-day button.link,
+.photo-tools .danger {
+  width: 44px;
+}
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 12px;
+}
+.photo-tile,
+.photo-detail {
+  background: #071321;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  border-radius: 12px;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.photo-tile {
+  aspect-ratio: 1;
+}
+.photo-tile img,
+.photo-detail img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.photo-star {
+  position: absolute;
+  bottom: 6px;
+  right: 6px;
+  font-size: 23px;
+  color: #ffdf79;
+  filter: drop-shadow(0 1px 2px #111);
+}
+.photo-detail {
+  height: clamp(160px, 34dvh, 340px);
+  margin-top: 12px;
+}
+.photo-detail img {
+  object-fit: contain;
+}
+.photo-tools {
+  margin: 6px 0;
+}
+.photo-form {
+  margin-top: 14px;
+  gap: 14px;
+}
+.photo-form textarea {
+  max-height: 17dvh;
+}
+.draft,
+.fallback {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  min-width: 0;
+}
+.fallback {
+  background: #233a50;
+  padding: 12px;
+  border-radius: 14px;
+  font-size: 14px;
+}
+.fallback button {
+  max-width: 92px;
+}
+.draft {
+  grid-template-columns: 22% minmax(0, 1fr) 32px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+.draft img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 12px;
+}
+.draft input,
+.fallback input {
+  font-size: 16px;
+  min-height: 44px;
+  padding: 8px;
+}
+.review {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.import-bar {
+  position: sticky;
+  bottom: 0;
+  background: #172839;
+  padding: 12px 0 env(safe-area-inset-bottom);
+  box-shadow: 0 -8px 12px #172839;
+}
+.import-bar small {
+  display: block;
+  margin: 0 0 6px;
+}

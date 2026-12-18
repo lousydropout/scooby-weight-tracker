@@ -1,0 +1,127 @@
+import { Area, AreaChart, XAxis, YAxis, ResponsiveContainer } from "recharts";
+import { useMemo, useState } from "react";
+import { Graph } from "./Graph";
+import { CaretDownIcon, ArrowsOutSimpleIcon } from "@phosphor-icons/react";
+import { type Reading, trendData } from "./data";
+const windows = [
+  [1, "Last month"],
+  [3, "Last 3 months"],
+  [6, "Last 6 months"],
+  [12, "Last year"],
+  [0, "All time"],
+] as const;
+export default function Trend({
+  rows,
+  choose,
+  edit,
+  present,
+  title,
+}: {
+  rows: Reading[];
+  title: string;
+  choose: (r: Reading) => void;
+  edit: (r: Reading) => void;
+  present: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [range, setRange] = useState(6);
+  const data = useMemo(
+    () =>
+      trendData(rows, range).map((row) => ({
+        x: Date.parse(row.at),
+        y: Number(row.weight),
+        row,
+      })),
+    [rows, range],
+  );
+  const vals = data.map((p) => p.y);
+  const min = Math.floor(Math.min(...vals)),
+    max = Math.ceil(Math.max(...vals));
+  const lo = min === max ? min - 1 : min,
+    hi = min === max ? max + 1 : max;
+  return (
+    <section className="trend" aria-label="Weight trend">
+      <div className="select range">
+        <span>{windows.find((w) => w[0] === range)?.[1]}</span>
+        <CaretDownIcon weight="bold" />
+        <select
+          aria-label="Trend range"
+          value={range}
+          onChange={(e) => setRange(Number(e.target.value))}
+        >
+          {windows.map(([v, t]) => (
+            <option key={v} value={v}>
+              {t}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="graph-preview">
+        {data.length ? (
+          <div className="plot">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart
+                data={data}
+                margin={{ top: 9, right: 8, bottom: 8, left: 0 }}
+                accessibilityLayer={false}
+              >
+                <XAxis
+                  hide
+                  dataKey="x"
+                  type="number"
+                  domain={["dataMin", "dataMax"]}
+                />
+                <YAxis
+                  width={27}
+                  domain={[lo, hi]}
+                  interval={0}
+                  tickCount={4}
+                  tickLine={false}
+                  axisLine={{ stroke: "#435471" }}
+                  tick={{ fill: "#bdcbe6", fontSize: 13 }}
+                  allowDecimals={false}
+                />
+                <Area
+                  type="linear"
+                  dataKey="y"
+                  stroke="#51efda"
+                  strokeWidth={2}
+                  fill="#40e2d0"
+                  fillOpacity={0.025}
+                  dot={
+                    data.length < 34
+                      ? { r: 2.8, fill: "#94faea", strokeWidth: 0 }
+                      : false
+                  }
+                  activeDot={{ r: 5, fill: "#56efd9", stroke: "#102130" }}
+                  isAnimationActive={false}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        ) : (
+          <small>No entries in this range</small>
+        )}
+        <button
+          className="expand-graph"
+          aria-label="Open full screen graph"
+          aria-haspopup="dialog"
+          onClick={() => setExpanded(true)}
+        >
+          <ArrowsOutSimpleIcon />
+        </button>
+      </div>
+      {expanded && rows.length > 0 && (
+        <Graph
+          rows={rows}
+          months={range}
+          choose={choose}
+          edit={edit}
+          present={present}
+          close={() => setExpanded(false)}
+          title={title}
+        />
+      )}
+    </section>
+  );
+}

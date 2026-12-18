@@ -1,41 +1,37 @@
 import json
-from datetime import datetime, timedelta
-from helpers import dynamodb
+from datetime import UTC, datetime, timedelta
+
 import boto3
+from botocore.exceptions import BotoCoreError, ClientError
+
+from helpers import album, dynamodb, profiles, records
+from helpers.access import permitted, reply
+from helpers.diagnostics import log_issue
 
 client = boto3.client("dynamodb")
 TABLE_NAME = "ScoobyTable"
 
 
 def get_items(name: str, params: dict) -> list[dict]:
-    # from clause
-    from_ = params["from"]
-    from_clause = (
-        f"datetime >= '{from_}'" if params["inclusive"] else f"datetime > '{from_}'"
-    )
-
-    # to clause
-    to_ = params["to"]
-    to_clause = f"datetime <= '{to_}'"
-
-    # partiql statement
+    comparison = ">=" if params["inclusive"] else ">"
     statement = f"""
-    SELECT datetime, weight
+    SELECT datetime, weight, measuredAt, removedAt
     FROM {TABLE_NAME}
-    WHERE "name"='{name}' AND {from_clause} AND {to_clause};
+    WHERE "name" = ? AND datetime {comparison} ? AND datetime <= ?;
     """
 
-    # query response
-    response = client.execute_statement(Statement=statement)
-    print("response: ", response)
-    return [dynamodb.from_(x) for x in response["Items"]]
+    response = client.execute_statement(
+        Statement=statement,
+        Parameters=[{"S": name}, {"S": params["from"]}, {"S": params["to"]}],
+    )
+    return [dynamodb.from_(x) for x in response["Items"] if "removedAt" not in x]
 
 
 def get_query_params(event: dict) -> dict[str, str | int | bool]:
     # default params
     result = {
         "from": "2023-06-01T00:00:00",
-        "to": datetime.utcnow().isoformat(),
+        "to": datetime.now(UTC).replace(tzinfo=None).isoformat(),
         "limit": 1000,
         "inclusive": True,
         "timezone_offset": 0,
@@ -62,21 +58,66 @@ def shift_dt(time: str, shift: int) -> str:
     return y.isoformat()
 
 
-def handler(event: dict, context) -> dict[str, str]:
-    print("Event: ", json.dumps(event))
-
-    name = event["pathParameters"]["name"]
-    params = get_query_params(event)
+def handler(event: dict, context) -> dict:
+    if not permitted(event):
+        return reply(403, {"message": "Private history."})
+    name = (event.get("pathParameters") or {}).get("name")
+    viewer = profiles.viewer(event)
+    if name == "me":
+        name = viewer
+    if (name not in profiles.TRACKERS and not profiles.custom(name)) or (
+        not viewer and name != profiles.DOG
+    ):
+        return reply(404, {"message": "Unknown tracker."})
+    query = event.get("queryStringParameters") or {}
+    if query.get("format") in ("history", "photo", "gallery-photo", "gallery"):
+        table = boto3.resource("dynamodb").Table(TABLE_NAME)
+        if query["format"] == "history":
+            # Older clients treat every non-Scooby option as a person.
+            roster = None
+            if viewer and (query.get("pets") == "1" or profiles.custom(name)):
+                roster = profiles.pets(table)
+            if profiles.custom(name) and name not in roster:
+                return reply(404, {"message": "Unknown tracker."})
+            return records.history(table, name, viewer, roster)
+        if not profiles.known(table, name):
+            return reply(404, {"message": "Unknown tracker."})
+        if query["format"] == "gallery":
+            return reply(200, {"images": album.listing(table, name)})
+        if query["format"] == "gallery-photo":
+            return album.image(table, name, query.get("id"), query.get("small") == "1")
+        if query["format"] == "photo":
+            return records.photo(table, name, query.get("id"))
+    if name != profiles.DOG:
+        return reply(400, {"message": "Request history format."})
+    try:
+        params = get_query_params(event)
+    except (TypeError, ValueError):
+        log_issue(context, "invalid_query_parameters")
+        return {
+            "statusCode": 400,
+            "body": json.dumps({"message": "Invalid limit or timezone_offset."}),
+        }
     timezone_offset = params["timezone_offset"]
-    results = get_items(name, params)
+    try:
+        results = get_items(name, params)
+    except (BotoCoreError, ClientError) as error:
+        log_issue(context, "weight_read_failed", error)
+        raise
 
     return {
         "statusCode": 200,
-        "headers": {"content-type": "application/json"},
+        "headers": {
+            "content-type": "application/json",
+            "Cache-Control": "private, no-store",
+        },
         "body": json.dumps(
             {
                 "results": [
-                    (shift_dt(x["datetime"], timezone_offset), x["weight"])
+                    (
+                        shift_dt(x.get("measuredAt", x["datetime"]), timezone_offset),
+                        x["weight"],
+                    )
                     for x in results
                 ]
             },

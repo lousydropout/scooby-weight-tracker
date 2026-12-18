@@ -1,0 +1,742 @@
+import json
+import os
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+import boto3
+from botocore.stub import Stubber
+from moto import mock_aws
+
+import get
+import post
+from helpers import access, records
+
+GOOD = {
+    "iss": "https://cognito-idp.us-west-2.amazonaws.com/pool",
+    "sub": "member",
+    "token_use": "access",
+    "client_id": "client",
+}
+STAMP = "2026-01-01T00:00:00.123456"
+
+
+def sample(**values):
+    return {
+        "action": "add",
+        "requestId": str(uuid4()),
+        "at": STAMP + "Z",
+        "weight": "32.1",
+        **values,
+    }
+
+
+class PrivateTests(unittest.TestCase):
+    def setUp(self):
+        self.env = patch.dict(
+            os.environ,
+            SCOOBY_POOL="pool",
+            SCOOBY_CLIENT="client",
+            SCOOBY_SUBS="member,other",
+            SCOOBY_PROFILES=json.dumps(
+                {"member": "vincent", "other": "jackie", "third": "fiona"}
+            ),
+        )
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        m = mock_aws()
+        m.start()
+        self.addCleanup(m.stop)
+        self.t = boto3.resource("dynamodb", region_name="us-west-2").create_table(
+            TableName="ScoobyTable",
+            KeySchema=[
+                {"AttributeName": "name", "KeyType": "HASH"},
+                {"AttributeName": "datetime", "KeyType": "RANGE"},
+            ],
+            AttributeDefinitions=[
+                {"AttributeName": k, "AttributeType": "S"} for k in ("name", "datetime")
+            ],
+            BillingMode="PAY_PER_REQUEST",
+        )
+
+    def perform(self, body, status=200):
+        req = {
+            "requestContext": {"authorizer": {"claims": GOOD}},
+            "pathParameters": {"name": "scooby"},
+            "body": json.dumps(body),
+        }
+        with patch.object(post, "SCOOBY_TABLE", self.t):
+            result = post.handler(req, None)
+        self.assertEqual(result["statusCode"], status, result)
+        return json.loads(result["body"]).get("record")
+
+    def test_private(self):
+        for claim in [
+            {},
+            dict(GOOD, sub="someone"),
+            dict(GOOD, iss="elsewhere"),
+            dict(GOOD, token_use="id"),
+            dict(GOOD, client_id="other"),
+        ]:
+            event = {"requestContext": {"authorizer": {"claims": claim}}}
+            self.assertEqual(get.handler(event, None)["statusCode"], 403)
+            self.assertEqual(post.handler(event, None)["statusCode"], 403)
+        self.assertTrue(
+            access.permitted(
+                {"requestContext": {"authorizer": {"jwt": {"claims": GOOD}}}}
+            )
+        )
+
+    def test_retry_and_conflict(self):
+        body = sample()
+        first = self.perform(body)
+        self.assertEqual(first, self.perform(body))
+        self.perform(sample(), 409)
+        self.assertEqual(self.t.scan()["Count"], 1)
+
+    def test_change_original_and_restore(self):
+        self.t.put_item(Item={"name": "scooby", "datetime": STAMP, "weight": 36})
+        self.assertEqual(
+            json.loads(records.history(self.t)["body"])["records"][0]["version"], 0
+        )
+        edit = sample(
+            action="edit",
+            id=STAMP,
+            version=0,
+            note="at home",
+            at="2026-01-02T01:00:00Z",
+        )
+        edited = self.perform(edit)
+        self.assertEqual(edited["id"], STAMP)
+        self.assertEqual(edited["weight"], "32.1")
+        self.assertEqual(edited["at"], "2026-01-02T01:00:00.000000Z")
+        self.assertEqual(edited, self.perform(edit))
+        self.perform(sample(action="delete", id=STAMP, version=0), 409)
+        deletion = sample(action="delete", id=STAMP, version=1)
+        deleted = self.perform(deletion)
+        self.assertTrue(deleted["deleted"])
+        self.assertEqual(self.perform(deletion), deleted)
+        self.perform(sample(action="edit", id=STAMP, version=2), 409)
+        restored = self.perform(sample(action="restore", id=STAMP, version=2))
+        self.assertFalse(restored["deleted"])
+        self.assertEqual(restored["note"], "at home")
+        self.assertEqual(self.t.scan()["Count"], 1)
+
+    def test_edit_note_keeps_legacy_value(self):
+        from decimal import Decimal
+
+        weight = Decimal("31.800000000000004")
+        self.t.put_item(Item={"name": "scooby", "datetime": STAMP, "weight": weight})
+        change = sample(action="edit", id=STAMP, version=0, note="new note")
+        del change["weight"]
+        self.assertEqual(self.perform(change)["weight"], str(weight))
+
+    def test_invalid(self):
+        for w in ["", "0", "-1", "nan", "Infinity", "35kg", "1.12345", None]:
+            self.perform(sample(weight=w), 400)
+        self.perform(sample(at="2099-01-01T00:00:00Z"), 400)
+        self.perform(sample(note="x" * 501), 400)
+        self.perform(sample(action="delete", id=STAMP, version=0), 409)
+        self.assertEqual(self.t.scan()["Count"], 0)
+
+    def test_non_object_json(self):
+        req = {
+            "requestContext": {"authorizer": {"claims": GOOD}},
+            "pathParameters": {"name": "scooby"},
+            "body": "[]",
+        }
+        self.assertEqual(post.handler(req, None)["statusCode"], 400)
+
+    def test_auth_flow(self):
+        headers = {
+            "Origin": "https://scooby.doingcloudstuff.com",
+            "Content-Type": "application/json",
+            "X-Scooby": "1",
+        }
+
+        def call(action, **kw):
+            return post.handler(
+                {
+                    "resource": "/auth/session",
+                    "headers": headers,
+                    "body": json.dumps(dict(action=action, **kw)),
+                },
+                None,
+            )
+
+        # Stub through botocore so response shapes and request fields are
+        # validated against the SDK without sending a message or signing in.
+        client = boto3.client("cognito-idp", region_name="us-west-2")
+        challenge = "challenge-session-123456"
+        email = "test@example.org"
+        with Stubber(client) as stub, patch.object(access, "idp", return_value=client):
+            stub.add_response(
+                "initiate_auth",
+                {"ChallengeName": "EMAIL_OTP", "Session": challenge},
+                {
+                    "ClientId": "client",
+                    "AuthFlow": "USER_AUTH",
+                    "AuthParameters": {
+                        "USERNAME": email,
+                        "PREFERRED_CHALLENGE": "EMAIL_OTP",
+                    },
+                },
+            )
+            stub.add_response(
+                "respond_to_auth_challenge",
+                {
+                    "AuthenticationResult": {
+                        "AccessToken": "access",
+                        "RefreshToken": "secret",
+                        "ExpiresIn": 900,
+                    }
+                },
+                {
+                    "ClientId": "client",
+                    "Session": challenge,
+                    "ChallengeName": "EMAIL_OTP",
+                    "ChallengeResponses": {
+                        "USERNAME": email,
+                        "EMAIL_OTP_CODE": "123456",
+                    },
+                },
+            )
+            stub.add_response(
+                "get_tokens_from_refresh_token",
+                {
+                    "AuthenticationResult": {
+                        "AccessToken": "new",
+                        "RefreshToken": "rotated",
+                        "ExpiresIn": 900,
+                    }
+                },
+                {"ClientId": "client", "RefreshToken": "secret"},
+            )
+            stub.add_response(
+                "revoke_token", {}, {"ClientId": "client", "Token": "rotated"}
+            )
+            start = call("start", email=email.upper())
+            self.assertEqual(start["statusCode"], 200)
+            self.assertEqual(json.loads(start["body"])["session"], challenge)
+            r = call("verify", email=email, code="123456", session=challenge)
+            self.assertEqual(json.loads(r["body"])["token"], "access")
+            self.assertNotIn("secret", r["body"])
+            cookie = r["headers"]["Set-Cookie"]
+            for item in ["HttpOnly", "Secure", "SameSite=Strict", "Path=/"]:
+                self.assertIn(item, cookie)
+            headers["Cookie"] = cookie.split(";")[0]
+            refreshed = call("refresh")
+            self.assertEqual(json.loads(refreshed["body"])["token"], "new")
+            self.assertNotIn("rotated", refreshed["body"])
+            self.assertIn("rotated", refreshed["headers"]["Set-Cookie"])
+            headers["Cookie"] = refreshed["headers"]["Set-Cookie"].split(";")[0]
+            self.assertIn("Max-Age=0", call("logout")["headers"]["Set-Cookie"])
+            headers["Origin"] = "https://unknown.example"
+            self.assertEqual(call("refresh")["statusCode"], 403)
+            stub.assert_no_pending_responses()
+
+    def test_login_route_cannot_change_data(self):
+        event = {
+            "path": "/auth/session",
+            "headers": {
+                "Origin": "https://scooby.doingcloudstuff.com",
+                "Content-Type": "application/json",
+                "X-Scooby": "1",
+            },
+            "body": json.dumps(sample()),
+            "pathParameters": {"name": "scooby"},
+        }
+        with patch.object(post, "SCOOBY_TABLE", self.t):
+            self.assertEqual(post.handler(event, None)["statusCode"], 400)
+            self.assertEqual(self.t.scan()["Count"], 0)
+
+    def test_profiles(self):
+        with patch.dict(
+            os.environ,
+            SCOOBY_PROFILES=json.dumps(
+                {"member": "vincent", "other": "jackie", "third": "fiona"}
+            ),
+        ):
+            for subject, person in [
+                ("member", "vincent"),
+                ("other", "jackie"),
+                ("third", "fiona"),
+            ]:
+                env = {
+                    "requestContext": {
+                        "authorizer": {"jwt": {"claims": dict(GOOD, sub=subject)}}
+                    },
+                    "pathParameters": {"name": "me"},
+                    "queryStringParameters": {"format": "history"},
+                }
+                with patch.dict(os.environ, SCOOBY_SUBS="member,other,third"):
+                    result = json.loads(get.handler(env, None)["body"])
+                    self.assertEqual(
+                        (result["viewer"], result["profile"]), (person, person)
+                    )
+                    self.assertEqual(
+                        set(result["profiles"]),
+                        {"scooby", "vincent", "jackie", "fiona"},
+                    )
+            req = {
+                "requestContext": {"authorizer": {"claims": GOOD}},
+                "queryStringParameters": {"format": "history"},
+            }
+            for name in ("stranger", "photo#scooby", "person#vincent", "john"):
+                ev = dict(req, pathParameters={"name": name}, body=json.dumps(sample()))
+                self.assertEqual(get.handler(ev, None)["statusCode"], 404)
+                self.assertEqual(post.handler(ev, None)["statusCode"], 404)
+            ev = dict(req, pathParameters={"name": "jackie"}, body=json.dumps(sample()))
+            with patch.object(post, "SCOOBY_TABLE", self.t):
+                self.assertEqual(post.handler(ev, None)["statusCode"], 200)
+            self.assertEqual(
+                len(json.loads(get.handler(ev, None)["body"])["records"]), 1
+            )
+            self.assertEqual(json.loads(records.history(self.t)["body"])["records"], [])
+
+    def test_photo_lifecycle(self):
+        from base64 import b64encode
+
+        image = b64encode(b"\xff\xd8\xff" + b"a" * 15000 + b"\xff\xd9").decode()
+        add = sample(photo=image)
+        saved = self.perform(add)
+        self.assertTrue(saved["hasPhoto"])
+        self.assertEqual(saved, self.perform(add))
+        self.assertNotIn(image, records.history(self.t)["body"])
+        self.assertEqual(
+            json.loads(records.photo(self.t, "scooby", STAMP)["body"])["photo"], image
+        )
+        self.assertEqual(records.photo(self.t, "jackie", STAMP)["statusCode"], 404)
+        self.assertTrue(
+            self.perform(sample(action="edit", id=STAMP, version=1, note="home"))[
+                "hasPhoto"
+            ]
+        )
+        self.perform(sample(action="delete", id=STAMP, version=2))
+        self.assertTrue(
+            self.perform(sample(action="restore", id=STAMP, version=3))["hasPhoto"]
+        )
+        self.assertFalse(
+            self.perform(sample(action="edit", id=STAMP, version=4, photo=None))[
+                "hasPhoto"
+            ]
+        )
+        self.assertEqual(records.photo(self.t, "scooby", STAMP)["statusCode"], 404)
+
+    def test_pair(self):
+        pair = {"person": "jackie", "combined": "178.3", "human": "145.9"}
+        a = sample(weight="32.4", pair=pair, photo="/9j/2Q==", note="walk")
+        self.assertEqual(self.perform(a), self.perform(a))
+        other = json.loads(records.history(self.t, "jackie")["body"])["records"][0]
+        self.assertEqual(
+            (other["weight"], other["hasPhoto"], other["note"]), ("145.9", False, "")
+        )
+        self.assertEqual(self.t.scan()["Count"], 3)
+        self.perform(sample(weight="32.5", pair=pair), 400)
+        self.perform(sample(pair=dict(pair, person="someone")), 400)
+        self.perform(sample(pair=dict(pair, combined="100")), 400)
+
+    def test_pair_conflicts_roll_back_all_items(self):
+        self.perform(sample())
+        body = sample(
+            weight="140",
+            pair={"person": "vincent", "human": "140", "combined": "176"},
+            photo="/9j/2Q==",
+        )
+        self.assertEqual(records.change(self.t, body, "vincent")["statusCode"], 409)
+        self.assertEqual(self.t.scan()["Count"], 1)
+        self.assertEqual(records.change(self.t, body, "fiona")["statusCode"], 400)
+        body["at"] = "2026-01-02T00:00:00Z"
+        self.assertEqual(records.change(self.t, body, "vincent")["statusCode"], 200)
+        self.assertEqual(self.t.scan()["Count"], 4)
+
+    def test_photo_validation(self):
+        for photo in ["not a jpeg", "ABCD", "a" * 327684, {}]:
+            self.perform(sample(photo=photo), 400)
+        self.assertEqual(self.t.scan()["Count"], 0)
+
+    def test_enrich_original_reading_without_changing_identity_or_weight(self):
+        from decimal import Decimal
+
+        precise = Decimal("31.800000000000004")
+        self.t.put_item(Item={"name": "scooby", "datetime": STAMP, "weight": precise})
+        edit = sample(
+            action="edit",
+            id=STAMP,
+            version=0,
+            photo="/9j/2Q==",
+            note="Before breakfast",
+        )
+        del edit["weight"]
+        enriched = self.perform(edit)
+        self.assertEqual(enriched["weight"], str(precise))
+        self.assertEqual(enriched["at"], STAMP + "Z")
+        self.assertEqual(enriched["id"], STAMP)
+        self.assertTrue(enriched["hasPhoto"])
+        self.assertEqual(enriched["note"], "Before breakfast")
+        followup = sample(action="edit", id=STAMP, version=1, note="After a walk")
+        del followup["weight"]
+        saved = self.perform(followup)
+        self.assertTrue(saved["hasPhoto"])
+        self.assertEqual(saved["weight"], str(precise))
+        self.assertEqual(saved["note"], "After a walk")
+        self.assertEqual(self.t.scan()["Count"], 2)
+
+    def gallery_request(
+        self, body=None, profile="scooby", status=200, fmt="gallery", **params
+    ):
+        event = {
+            "requestContext": {"authorizer": {"claims": GOOD}},
+            "pathParameters": {"name": profile},
+            "queryStringParameters": {"format": fmt, **params},
+        }
+        if body is not None:
+            with patch.object(post, "SCOOBY_TABLE", self.t):
+                response = post.handler(dict(event, body=json.dumps(body)), None)
+        else:
+            response = get.handler(event, None)
+        self.assertEqual(response["statusCode"], status, response["body"][:160])
+        if status == 200:
+            self.assertIn("no-store", response["headers"]["Cache-Control"])
+        return json.loads(response["body"])
+
+    def picture(self, **kwargs):
+        return dict(
+            {
+                "action": "addPhoto",
+                "day": "2025-03-12",
+                "caption": "Beach",
+                "captured": "2025-03-11T23:59:15-07:00",
+                "requestId": str(uuid4()),
+                "jpeg": "/9j/2Q==",
+                "thumb": "/9j/Af/Z",
+            },
+            **kwargs,
+        )
+
+    def modify(self, row, action, **kw):
+        return {
+            "id": row["id"],
+            "version": row["version"],
+            "action": action,
+            "requestId": str(uuid4()),
+            **kw,
+        }
+
+    def test_album_without_readings_and_retries(self):
+        a = self.picture()
+        result = self.gallery_request(a)
+        self.assertEqual(self.gallery_request(a), result)
+        self.gallery_request(self.picture(captured=""))
+        page = self.gallery_request(fmt="history")
+        self.assertEqual(len(page["images"]), 2)
+        self.assertEqual(page["records"], [])
+        self.assertNotIn("jpeg", json.dumps(page))
+        self.assertEqual(self.gallery_request(profile="jackie")["images"], [])
+        for small, field in [("1", "thumb"), ("0", "jpeg")]:
+            self.assertEqual(
+                self.gallery_request(
+                    fmt="gallery-photo", id=a["requestId"], small=small
+                )["photo"],
+                a[field],
+            )
+        self.gallery_request(
+            profile="vincent", fmt="gallery-photo", id=a["requestId"], status=404
+        )
+        self.gallery_request(a, "stranger", status=404)
+        self.gallery_request(fmt="gallery-photo", id="invalid", status=400)
+
+    def test_album_star_move_caption_and_replacement(self):
+        for i in range(2):
+            self.gallery_request(self.picture())
+        one, two = self.gallery_request()["images"]
+        self.gallery_request(self.modify(one, "favoritePhoto", favorite=True))
+        self.gallery_request(self.modify(two, "favoritePhoto", favorite=True))
+        one, two = self.gallery_request()["images"]
+        self.assertFalse(one["favorite"])
+        self.assertTrue(two["favorite"])
+        move = self.modify(two, "editPhoto", day="2024-02-29", caption="Sunset")
+        changed = self.gallery_request(move)["image"]
+        self.assertEqual(changed["captured"], two["captured"])
+        self.assertEqual(changed["caption"], "Sunset")
+        self.assertFalse(any(r["favorite"] for r in self.gallery_request()["images"]))
+        self.gallery_request(self.modify(two, "deletePhoto"), status=409)
+        self.gallery_request(
+            self.modify(
+                changed,
+                "editPhoto",
+                day=two["day"],
+                caption="New",
+                jpeg="/9j/Af/Z",
+                thumb="/9j/2Q==",
+                captured="",
+            )
+        )
+        self.assertFalse(any(r["favorite"] for r in self.gallery_request()["images"]))
+        self.assertEqual(
+            self.gallery_request(fmt="gallery-photo", id=changed["id"])["photo"],
+            "/9j/Af/Z",
+        )
+
+    def test_album_removal_and_restore(self):
+        a = self.gallery_request(self.picture())["image"]
+        star = self.gallery_request(self.modify(a, "favoritePhoto", favorite=True))[
+            "image"
+        ]
+        unstar = self.gallery_request(
+            self.modify(star, "favoritePhoto", favorite=False)
+        )["image"]
+        removed = self.gallery_request(self.modify(unstar, "deletePhoto"))["image"]
+        self.assertTrue(removed["deleted"])
+        self.gallery_request(
+            self.modify(removed, "favoritePhoto", favorite=True), status=409
+        )
+        self.assertFalse(
+            self.gallery_request(self.modify(removed, "restorePhoto"))["image"][
+                "deleted"
+            ]
+        )
+
+    def test_album_validation(self):
+        for payload in [
+            {"jpeg": "x"},
+            {"thumb": "oops"},
+            {"thumb": "A" * 25000},
+            {"day": "2026-02-29"},
+            {"day": "1900-13-32"},
+            {"caption": "x" * 501},
+            {"captured": "2025-01-01T27:00:00"},
+        ]:
+            self.gallery_request(self.picture(**payload), status=400)
+        self.assertEqual(self.t.scan()["Count"], 0)
+
+    def test_images_survive_independent_weight_edits(self):
+        change = sample(galleryPhoto=self.picture())
+        reading = self.perform(change)
+        self.assertEqual(self.perform(change), reading)
+        self.perform(sample(galleryPhoto=self.picture()), 409)
+        self.perform(sample(action="delete", id=reading["id"], version=1))
+        self.assertEqual(len(self.gallery_request()["images"]), 1)
+        self.assertEqual(self.t.scan()["Count"], 3)
+
+    def new_pet(self, name="Mochi", token=None, status=200):
+        return self.gallery_request(
+            {"action": "addPet", "name": name, "requestId": token or str(uuid4())},
+            "pets",
+            status,
+        ).get("pet")
+
+    def page(self, profile="me"):
+        return self.gallery_request(profile=profile, fmt="history", pets="1")
+
+    def test_multi_pet_creation_is_idempotent_and_shared(self):
+        token = str(uuid4())
+        one = self.new_pet("  Mochi   Moon ", token)
+        self.assertEqual(one, {"id": "pet-" + token, "name": "Mochi Moon"})
+        self.assertEqual(one, self.new_pet("Mochi Moon", token))
+        self.new_pet("Another", token, status=409)
+        self.new_pet("mOchi moon", status=409)
+        two = self.new_pet("小雪球")
+        expected = {"scooby": "Scooby", one["id"]: "Mochi Moon", two["id"]: "小雪球"}
+        self.assertEqual(self.t.scan()["Count"], 4)
+        for human in ["vincent", "jackie", "fiona"]:
+            with patch.dict(os.environ, SCOOBY_PROFILES=json.dumps({"member": human})):
+                data = self.page()
+                self.assertEqual(data["viewer"], human)
+                self.assertEqual(data["profile"], human)
+                self.assertEqual(data["pets"], expected)
+                self.assertEqual(
+                    set(data["profiles"]), {*expected, "vincent", "fiona", "jackie"}
+                )
+        # Installed v6 clients only understand the original four IDs.
+        old = self.gallery_request(fmt="history")
+        self.assertNotIn("pets", old)
+        self.assertEqual(len(old["profiles"]), 4)
+        self.assertEqual(self.page(two["id"])["records"], [])
+
+    def test_pet_names_and_bad_create_requests(self):
+        for value in [
+            None,
+            False,
+            [],
+            {},
+            "",
+            "  ",
+            "🐕",
+            "a" * 33,
+            "a\nb",
+            "x\u202ec",
+            "foo\u0000",
+        ]:
+            self.new_pet(value, status=400)
+        for value in ["SCOOBY", " Vincent ", "JACKIE", "Fiona", "Ｍｅ", "Add Pet"]:
+            self.new_pet(value, status=409)
+        self.new_pet("Mochi", "bad-token", 400)
+        self.gallery_request(sample(), "pets", 400)
+        self.gallery_request(
+            {"action": "addPet", "name": "Test", "requestId": str(uuid4())},
+            "jackie",
+            400,
+        )
+        self.assertEqual(self.t.scan()["Count"], 0)
+
+    def test_pet_access_needs_authorized_mapped_identity(self):
+        pet = self.new_pet()["id"]
+        for sub, code in [("not-a-member", 403), ("member", 404)]:
+            with (
+                patch.dict(os.environ, SCOOBY_PROFILES="{}"),
+                patch.object(post, "SCOOBY_TABLE", self.t),
+            ):
+                event = {
+                    "requestContext": {"authorizer": {"claims": dict(GOOD, sub=sub)}},
+                    "pathParameters": {"name": pet},
+                    "queryStringParameters": {"format": "history", "pets": "1"},
+                    "body": json.dumps(sample()),
+                }
+                self.assertEqual(get.handler(event, None)["statusCode"], code)
+                self.assertEqual(post.handler(event, None)["statusCode"], 403)
+                event.update(
+                    pathParameters={"name": "pets"},
+                    body=json.dumps(
+                        {
+                            "action": "addPet",
+                            "name": "Not allowed",
+                            "requestId": str(uuid4()),
+                        }
+                    ),
+                )
+                self.assertEqual(post.handler(event, None)["statusCode"], 403)
+        self.assertEqual(self.t.scan()["Count"], 2)
+
+    def test_no_orphan_pet_writes_and_no_raw_partition_access(self):
+        pet = self.new_pet()["id"]
+        for target in [
+            "pet-" + str(uuid4()),
+            pet.upper(),
+            "pet#" + pet[4:],
+            "registry#pets",
+            "pets/other",
+            "pet-invalid",
+            "album#" + pet,
+            "image#" + pet,
+        ]:
+            for fmt in ("history", "gallery", "photo", "gallery-photo"):
+                self.gallery_request(profile=target, fmt=fmt, status=404)
+            self.gallery_request(sample(), target, 404)
+            self.gallery_request(self.picture(), target, 404)
+        self.assertEqual(self.t.scan()["Count"], 2)
+
+    def test_pet_only_and_identical_times_across_profiles(self):
+        pets = [self.new_pet(n)["id"] for n in ("Mochi", "Crumpet")]
+        for i, profile in enumerate(["scooby", *pets]):
+            req = sample(
+                weight=str(i + 1),
+                note=profile,
+                galleryPhoto=self.picture(caption=profile),
+            )
+            self.assertEqual(
+                self.gallery_request(req, profile), self.gallery_request(req, profile)
+            )
+        for i, profile in enumerate(["scooby", *pets]):
+            data = self.page(profile)
+            self.assertEqual(len(data["records"]), 1)
+            self.assertEqual(data["records"][0]["weight"], str(i + 1))
+            self.assertEqual(data["images"][0]["caption"], profile)
+        for person in ("vincent", "jackie", "fiona"):
+            self.assertEqual(self.page(person)["records"], [])
+        self.gallery_request(
+            profile=pets[1],
+            fmt="gallery-photo",
+            id=self.page(pets[0])["images"][0]["id"],
+            status=404,
+        )
+
+    def test_pet_pair_each_person_from_either_direction(self):
+        pet = self.new_pet()["id"]
+        for i, person in enumerate(["vincent", "jackie", "fiona"]):
+            for j, primary in enumerate([pet, person]):
+                pair = {
+                    "person": person,
+                    "pet": pet,
+                    "human": "123.456",
+                    "combined": "130.007",
+                }
+                src = sample(
+                    weight="6.551" if primary == pet else pair["human"],
+                    pair=pair,
+                    at=f"2026-01-0{i + 1}T1{j}:01:00Z",
+                    note="Mochi test",
+                    galleryPhoto=self.picture(),
+                )
+                saved = self.gallery_request(src, primary)
+                self.assertEqual(self.gallery_request(src, primary), saved)
+                for target, weight in [(person, "123.456"), (pet, "6.551")]:
+                    row = self.page(target)["records"][0]
+                    self.assertEqual(row["weight"], weight)
+                    self.assertEqual(
+                        row["note"], "Mochi test" if primary == target else ""
+                    )
+            self.assertEqual(len(self.page(person)["records"]), 2)
+            self.assertEqual(len(self.page(person)["images"]), 1)
+        self.assertEqual(len(self.page(pet)["records"]), 6)
+        self.assertEqual(len(self.page(pet)["images"]), 3)
+        self.assertEqual(self.page("scooby")["records"], [])
+
+    def test_reject_forged_pet_pairs(self):
+        pet = self.new_pet()["id"]
+        pair = {"pet": pet, "person": "vincent", "combined": "156.125", "human": "150"}
+        for primary, values in [
+            ("scooby", pair),
+            ("fiona", pair),
+            ("vincent", dict(pair, pet="pet-" + str(uuid4()))),
+            ("vincent", dict(pair, pet="fiona")),
+            (pet, dict(pair, person=pet)),
+            (pet, dict(pair, person="scooby")),
+            (pet, dict(pair, pet="scooby")),
+            (pet, dict(pair, combined="150")),
+            (pet, dict(pair, combined="0.01")),
+            (pet, dict(pair, human="0")),
+            (pet, dict(pair, combined="170")),
+            (pet, dict(pair, pet=[])),
+        ]:
+            self.gallery_request(
+                sample(weight="150" if primary == "vincent" else "6.125", pair=values),
+                primary,
+                400,
+            )
+        self.assertEqual(self.t.scan()["Count"], 2)
+
+    def test_conflicting_person_prevents_entire_pet_transaction(self):
+        pet = self.new_pet()["id"]
+        self.gallery_request(sample(weight="123"), "jackie")
+        pair = {"person": "jackie", "pet": pet, "human": "126", "combined": "130"}
+        req = sample(weight="4", pair=pair, galleryPhoto=self.picture())
+        self.gallery_request(req, pet, 409)
+        self.assertEqual(self.page(pet)["records"], [])
+        self.assertEqual(self.page(pet)["images"], [])
+        self.assertEqual(self.page("jackie")["records"][0]["weight"], "123")
+        self.assertEqual(self.t.scan()["Count"], 3)
+
+    def test_pet_edit_trash_restore_and_photo_lifecycle(self):
+        pet = self.new_pet()["id"]
+        row = self.gallery_request(sample(galleryPhoto=self.picture()), pet)["record"]
+        edited = self.gallery_request(
+            self.modify(row, "edit", at=row["at"], weight="12.2", note="Snack"), pet
+        )["record"]
+        self.gallery_request(self.modify(row, "delete"), pet, 409)
+        removed = self.gallery_request(self.modify(edited, "delete"), pet)["record"]
+        self.assertTrue(self.page(pet)["records"][0]["deleted"])
+        photo = self.page(pet)["images"][0]
+        starred = self.gallery_request(
+            self.modify(photo, "favoritePhoto", favorite=True), pet
+        )["image"]
+        self.assertTrue(self.page(pet)["images"][0]["favorite"])
+        self.gallery_request(self.modify(starred, "deletePhoto"), "scooby", 409)
+        gone = self.gallery_request(self.modify(starred, "deletePhoto"), pet)["image"]
+        self.gallery_request(self.modify(gone, "restorePhoto"), pet)
+        recovered = self.gallery_request(self.modify(removed, "restore"), pet)["record"]
+        self.assertEqual(
+            (recovered["weight"], recovered["note"], recovered["deleted"]),
+            ("12.2", "Snack", False),
+        )
+        self.assertFalse(self.page(pet)["images"][0]["deleted"])

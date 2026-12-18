@@ -7,6 +7,7 @@ import {
   AssetType,
   TerraformAsset,
   TerraformOutput,
+  TerraformVariable,
 } from "cdktf";
 import { AwsProvider } from "@cdktf/provider-aws/lib/provider";
 import { ArchiveProvider } from "@cdktf/provider-archive/lib/provider";
@@ -24,6 +25,7 @@ import {
   Apigatewayv2ApiConfig,
 } from "@cdktf/provider-aws/lib/apigatewayv2-api";
 import { LambdaPermission } from "@cdktf/provider-aws/lib/lambda-permission";
+import { Apigatewayv2Authorizer } from "@cdktf/provider-aws/lib/apigatewayv2-authorizer";
 import { Apigatewayv2Route } from "@cdktf/provider-aws/lib/apigatewayv2-route";
 import { Apigatewayv2Integration } from "@cdktf/provider-aws/lib/apigatewayv2-integration";
 import { Apigatewayv2Stage } from "@cdktf/provider-aws/lib/apigatewayv2-stage";
@@ -68,7 +70,7 @@ class MyStack extends TerraformStack {
     // aws resources
     new AwsProvider(this, "provider", { region: "us-west-2" });
 
-    // rotue53
+    // Route 53
     const zone = new DataAwsRoute53Zone(this, "doingcloustuffZone", {
       name: "doingcloudstuff.com",
     });
@@ -136,6 +138,32 @@ class MyStack extends TerraformStack {
       role: role.name,
     });
 
+    // The invitation-only pool and client are provisioned by ops/provision_auth.py.
+    const pool = new TerraformVariable(this, "scooby_pool", { type: "string" });
+    const client = new TerraformVariable(this, "scooby_client", { type: "string" });
+    const subjects = new TerraformVariable(this, "scooby_subs", {
+      type: "string",
+      sensitive: true,
+      description: "Comma-separated Cognito subjects permitted to access Scooby",
+    });
+    const profiles = new TerraformVariable(this, "scooby_profiles", {
+      type: "string",
+      sensitive: true,
+      description: "JSON object mapping allowed Cognito subjects to their default tracker",
+    });
+    profiles.overrideLogicalId("scooby_profiles");
+    pool.overrideLogicalId("scooby_pool");
+    client.overrideLogicalId("scooby_client");
+    subjects.overrideLogicalId("scooby_subs");
+    const environment = {
+      variables: {
+        SCOOBY_POOL: pool.stringValue,
+        SCOOBY_CLIENT: client.stringValue,
+        SCOOBY_SUBS: subjects.stringValue,
+        SCOOBY_PROFILES: profiles.stringValue,
+      },
+    };
+
     // Create Lambda function
     const weightGet = new LambdaFunction(this, "weightGet", {
       functionName: `${id}-${pet.id}-get`,
@@ -143,6 +171,8 @@ class MyStack extends TerraformStack {
       s3Key: lambdaArchive.key,
       handler: "get.handler",
       runtime: config.runtime,
+      environment,
+      timeout: 12,
       sourceCodeHash: asset.assetHash,
       role: role.arn,
     });
@@ -153,6 +183,8 @@ class MyStack extends TerraformStack {
       s3Key: lambdaArchive.key,
       handler: "post.handler",
       runtime: config.runtime,
+      environment,
+      timeout: 12,
       sourceCodeHash: asset.assetHash,
       role: role.arn,
     });
@@ -161,14 +193,35 @@ class MyStack extends TerraformStack {
     const apiConfig: Apigatewayv2ApiConfig = {
       name: "scooby-api",
       protocolType: "HTTP",
+      corsConfiguration: {
+        allowCredentials: true,
+        allowHeaders: ["authorization", "content-type", "x-scooby"],
+        allowMethods: ["GET", "POST", "OPTIONS"],
+        allowOrigins: [
+          "https://scooby.doingcloudstuff.com",
+          "https://www.scooby.doingcloudstuff.com",
+        ],
+        maxAge: 600,
+      },
     };
     const api = new Apigatewayv2Api(this, "api-gw", apiConfig);
 
-    const apiStage = new Apigatewayv2Stage(this, "stage", {
+    const authorizer = new Apigatewayv2Authorizer(this, "scoobyCognito", {
       apiId: api.id,
-      name: "prod",
-      autoDeploy: true,
+      name: "scooby-cognito",
+      authorizerType: "JWT",
+      identitySources: ["$request.header.Authorization"],
+      jwtConfiguration: {
+        audience: [client.stringValue],
+        issuer: `https://cognito-idp.us-west-2.amazonaws.com/${pool.stringValue}`,
+      },
     });
+    authorizer.overrideLogicalId("scooby_cognito");
+    const privateRoute = {
+      authorizationType: "JWT",
+      authorizerId: authorizer.id,
+      authorizationScopes: ["aws.cognito.signin.user.admin"],
+    };
 
     // GET /{name}
     new LambdaPermission(this, "apigw-lambda-get", {
@@ -185,6 +238,7 @@ class MyStack extends TerraformStack {
     });
     new Apigatewayv2Route(this, "routeGet", {
       apiId: api.id,
+      ...privateRoute,
       routeKey: "GET /{name}",
       target: `integrations/${integrationGet.id}`,
     });
@@ -208,8 +262,29 @@ class MyStack extends TerraformStack {
     );
     new Apigatewayv2Route(this, "routePost", {
       apiId: api.id,
+      ...privateRoute,
       routeKey: "POST /{name}",
       target: `integrations/${integrationPost.id}`,
+    });
+
+    const sessionRoute = new Apigatewayv2Route(this, "routeSession", {
+      apiId: api.id,
+      routeKey: "POST /auth/session",
+      authorizationType: "NONE",
+      target: `integrations/${integrationPost.id}`,
+    });
+
+    sessionRoute.overrideLogicalId("scooby_session");
+
+    const apiStage = new Apigatewayv2Stage(this, "stage", {
+      apiId: api.id,
+      name: config.stageName,
+      autoDeploy: true,
+      routeSettings: [{
+        routeKey: sessionRoute.routeKey,
+        throttlingBurstLimit: 10,
+        throttlingRateLimit: 2,
+      }],
     });
 
     // custom domain
@@ -262,9 +337,9 @@ class MyStack extends TerraformStack {
 const app = new App();
 
 const stack = new MyStack(app, "scooby", {
-  runtime: "python3.10",
+  runtime: "python3.13",
   stageName: "prod",
-  version: "v0.1.0",
+  version: "v0.2.0",
 });
 
 new CloudBackend(stack, {

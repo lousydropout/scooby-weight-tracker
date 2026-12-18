@@ -1,51 +1,98 @@
 import json
-from decimal import Decimal
-from datetime import datetime
+from datetime import UTC, datetime
+from decimal import Decimal, DecimalException
+
 import boto3
+from boto3.dynamodb.types import DYNAMODB_CONTEXT
+from botocore.exceptions import BotoCoreError, ClientError
+
+from helpers import album, profiles, records
+from helpers.access import parse_body, permitted, reply, session
+from helpers.diagnostics import log_issue
 
 dynamodb = boto3.resource("dynamodb")
 SCOOBY_TABLE = dynamodb.Table("ScoobyTable")
 
 
-def bad_response(status_code: int, message: str) -> dict[str, str]:
+def bad_response(status_code: int, message: str) -> dict:
     return {
         "statusCode": status_code,
         "body": json.dumps({"message": message}),
     }
 
 
-def put_item(name: str, weight: str, timestamp: str):
-    item = {
-        "name": name,
-        "datetime": timestamp,
-        "weight": Decimal(weight),
-    }
-    print("Item: ", json.dumps(item, default=str))
-
-    response = SCOOBY_TABLE.put_item(Item=item)
-    print("response: ", json.dumps(response, default=str))
-
-
-def handler(event: dict, context) -> dict[str, str]:
-    print("Event: ", json.dumps(event))
-
-    # get weight
-    name = event["pathParameters"]["name"]
-    query_params = event["queryStringParameters"]
-    weight = query_params.get("weight")
+def parse_weight(raw: str | None) -> Decimal | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    # Validate with the same precision and rounding rules as boto3's serializer.
     try:
-        float(weight)
-    except:
+        value = DYNAMODB_CONTEXT.create_decimal(raw.strip())
+    except DecimalException:
+        return None
+    if not value.is_finite():
+        return None
+    # DynamoDB's service limits are narrower than the SDK's decimal context.
+    if value and not -130 <= value.adjusted() <= 125:
+        return None
+    return value
+
+
+def handler(event: dict, context) -> dict:
+    route = event.get("requestContext", {}).get("routeKey")
+    if (
+        route == "POST /auth/session"
+        or event.get("resource") == "/auth/session"
+        or event.get("path") in ("/auth/session", "/prod/auth/session")
+    ):
+        return session(event, context)
+    if not permitted(event):
+        return reply(403, {"message": "Private history."})
+    name = (event.get("pathParameters") or {}).get("name")
+    if name == "pets":
+        if not profiles.viewer(event):
+            return reply(403, {"message": "Profile unavailable."})
+        try:
+            body = parse_body(event)
+        except (ValueError, TypeError):
+            return reply(400, {"message": "Invalid request."})
+        return profiles.add_pet(SCOOBY_TABLE, body)
+    if name and not profiles.known(SCOOBY_TABLE, name):
+        return reply(404, {"message": "Unknown tracker."})
+    if event.get("body") and name:
+        try:
+            body = parse_body(event, limit=480000)
+        except (ValueError, TypeError):
+            return reply(400, {"message": "Invalid request."})
+        if (name != profiles.DOG or "pair" in body) and not profiles.viewer(event):
+            return reply(403, {"message": "Profile unavailable."})
+        if body.get("action") in album.ACTIONS:
+            return album.change(SCOOBY_TABLE, name, body)
+        return records.change(SCOOBY_TABLE, body, name)
+    if name and name != profiles.DOG:
+        return reply(400, {"message": "Expected a JSON weigh-in."})
+    query = event.get("queryStringParameters") or {}
+    weight = query.get("weight") if isinstance(query, dict) else None
+    value = parse_weight(weight)
+    if value is None:
+        log_issue(context, "invalid_weight")
         return bad_response(
             status_code=400,
             message="A valid query param 'weight' is required.",
         )
 
-    # get timestamp
-    timestamp = datetime.utcnow().isoformat()
+    name = (event.get("pathParameters") or {}).get("name")
+    if not name:
+        log_issue(context, "missing_name")
+        return bad_response(400, "A name is required.")
 
-    # put item
-    put_item(name=name, weight=weight, timestamp=timestamp)
+    timestamp = datetime.now(UTC).replace(tzinfo=None).isoformat()
+    try:
+        SCOOBY_TABLE.put_item(
+            Item={"name": name, "datetime": timestamp, "weight": value}
+        )
+    except (BotoCoreError, ClientError) as error:
+        log_issue(context, "weight_write_failed", error)
+        raise
 
     return {
         "statusCode": 200,
