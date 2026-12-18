@@ -1,9 +1,19 @@
 import { dayDate, type PhotoMeta } from "./gallery";
 import type { Mode } from "./playback";
-import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useLayoutEffect,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ArrowCounterClockwiseIcon,
   CameraIcon,
+  FilmSlateIcon,
+  SlidersHorizontalIcon,
   CaretLeftIcon,
   CaretRightIcon,
   PlayIcon,
@@ -13,7 +23,7 @@ import {
 } from "@phosphor-icons/react";
 import type { Reading } from "./data";
 import { dateOf, formatDay, formatTime } from "./data";
-import { dayInput, dayNumber } from "./dates";
+import { dayInput, dayNumber, type WindowDays } from "./dates";
 import {
   pointOnDay,
   chartWeight,
@@ -26,6 +36,10 @@ import { Trace } from "./Trace";
 import { pictureKey, usePictures } from "./usePictures";
 import "./graph.css";
 import "./presentation.css";
+import { Sheet } from "./Sheet";
+import { ageAt } from "./pets";
+import { changeLabel } from "./story";
+const Movie = lazy(() => import("./Movie"));
 
 export default function Presentation({
   rows,
@@ -36,7 +50,13 @@ export default function Presentation({
   notice,
   add,
   close,
+  chartRange,
+  birthday,
+  isPet = false,
 }: {
+  chartRange?: WindowDays;
+  birthday?: string;
+  isPet?: boolean;
   rows: Reading[];
   images: PhotoMeta[];
   profile: string;
@@ -48,6 +68,10 @@ export default function Presentation({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [start, setStart] = useState(() => defaultStart());
+  const [end, setEnd] = useState("");
+  const [settings, configure] = useState(false);
+  const [captions, setCaptions] = useState(true);
+  const [movie, openMovie] = useState<React.ComponentProps<typeof Movie>>();
   const [selected, select] = useState("");
   const [playing, play] = useState(false);
   const [speed, setSpeed] = useState(1);
@@ -57,10 +81,26 @@ export default function Presentation({
   const [seed, setSeed] = useState(() =>
     Math.floor(Math.random() * 4294967296),
   );
-  const { readings, frames, pictures, nextPhotos } = useMemo(
-    () => timeline(all, start, images, mode, seed),
-    [all, start, images, mode, seed],
+  const show = useMemo(
+    () => timeline(all, start, images, mode, seed, end),
+    [all, start, images, mode, seed, end],
   );
+  const { readings, frames, pictures, nextPhotos } = show;
+  function preview(review: boolean) {
+    play(false);
+    openMovie({
+      title,
+      profile,
+      isPet,
+      birthday,
+      all,
+      images,
+      show,
+      speed,
+      review,
+      close: () => openMovie(undefined),
+    });
+  }
   const index = Math.max(
     0,
     // A new reading can take over the frame previously keyed by this photo.
@@ -88,7 +128,7 @@ export default function Presentation({
         readings.length,
         speed,
         step.newPhoto,
-        picture?.caption,
+        captions ? picture?.caption : undefined,
       )
     : 0;
   const nextId = frames[index + 1]?.id;
@@ -124,11 +164,18 @@ export default function Presentation({
     }
     play(!active);
   }
-  function change(value: string) {
+  function change(value: string, through = "") {
+    setEnd(through);
     play(false);
     select("");
     setStart(value);
   }
+  const firstPhoto = [
+    ...images.filter((i) => !i.deleted).map((i) => i.day),
+    ...all.filter((p) => p.row.hasPhoto).map((p) => dayInput(p.day)),
+  ].sort()[0];
+  const age = step && ageAt(birthday, dayInput(step.day));
+  const delta = changeLabel(current, readings[0]);
   const first = [
     ...(all.length ? [dayInput(all[0].day)] : []),
     ...images.filter((i) => !i.deleted).map((i) => i.day),
@@ -144,6 +191,8 @@ export default function Presentation({
       }}
       onKeyDown={(e) => {
         if (
+          settings ||
+          movie ||
           !step ||
           e.target instanceof HTMLInputElement ||
           e.target instanceof HTMLSelectElement
@@ -172,13 +221,38 @@ export default function Presentation({
             aria-label="Photo order"
             value={mode}
             onChange={(e) => {
-              change(start);
+              change(start, end);
               setMode(e.target.value as Mode);
             }}
           >
             <option value="shuffle">Shuffle</option>
             <option value="chronological">Chronological</option>
           </select>
+          <button
+            className="link review-link"
+            onClick={() => preview(true)}
+            aria-label="Year in Review"
+          >
+            Year in Review
+          </button>
+          <button
+            aria-label="Export video"
+            title="Export video"
+            disabled={!step}
+            onClick={() => preview(false)}
+          >
+            <FilmSlateIcon />
+          </button>
+          <button
+            aria-label="Presentation options"
+            title="Presentation options"
+            onClick={() => {
+              play(false);
+              configure(true);
+            }}
+          >
+            <SlidersHorizontalIcon />
+          </button>
           <button
             aria-label="Close presentation"
             className="close"
@@ -195,14 +269,20 @@ export default function Presentation({
               type="date"
               min="1900-01-01"
               onFocus={() => play(false)}
-              max={dayInput(dayNumber(new Date()))}
+              max={end || dayInput(dayNumber(new Date()))}
               value={start}
-              onChange={(e) => change(e.target.value)}
+              onChange={(e) => change(e.target.value, end)}
             />
           </label>
-          <button className="link" onClick={() => change(defaultStart())}>
-            1 year
-          </button>
+          {end ? (
+            <button className="link end-date" onClick={() => configure(true)}>
+              Through {formatDay(dayDate(end))}
+            </button>
+          ) : (
+            <button className="link" onClick={() => change(defaultStart())}>
+              1 year
+            </button>
+          )}
           <button className="link" onClick={() => change(first)}>
             All time
           </button>
@@ -223,7 +303,7 @@ export default function Presentation({
             <div
               className={
                 "show-content" +
-                (!current ? " photos-only" : anyPhotos ? " has-images" : "")
+                (!current ? " photos-only" : picture ? " has-images" : "")
               }
             >
               {current && (
@@ -269,6 +349,11 @@ export default function Presentation({
                       </button>
                     )}
                   </div>
+                  {(age || delta) && (
+                    <div className="show-facts">
+                      {[age && "Age " + age, delta].filter(Boolean).join(" · ")}
+                    </div>
+                  )}
                   {step.row && row?.note && (
                     <div className="show-note" key={row.id}>
                       {row.note}
@@ -276,43 +361,41 @@ export default function Presentation({
                   )}
                 </div>
               )}
-              {anyPhotos && (
-                <figure className="show-picture">
-                  {picture ? (
-                    <>
-                      {src ? (
-                        <img
-                          key={pictureKey(profile, picture)}
-                          alt={title + " on " + formatDay(dayDate(picture.day))}
-                          src={src}
-                        />
-                      ) : loading ? (
-                        <small>Loading photo…</small>
-                      ) : (
-                        <button
-                          className="link"
-                          onClick={() => {
-                            play(false);
-                            retry();
-                          }}
-                        >
-                          Retry photo
-                        </button>
-                      )}
-                      <figcaption>
-                        <CameraIcon />
-                        {formatDay(dayDate(picture.day))}
-                        {picture.day !== dayInput(step.day) && " · earlier"}
-                        {picture.caption && " · " + picture.caption}
-                      </figcaption>
-                    </>
+              {anyPhotos && !picture && (
+                <small className="first-photo">
+                  First photo on {formatDay(dayDate(nextPhotos[index]!.day))}
+                </small>
+              )}
+              {picture && (
+                <figure
+                  className={active ? "show-picture moving" : "show-picture"}
+                >
+                  {src ? (
+                    <img
+                      key={pictureKey(profile, picture)}
+                      alt={title + " on " + formatDay(dayDate(picture.day))}
+                      src={src}
+                    />
+                  ) : loading ? (
+                    <small>Loading photo…</small>
                   ) : (
-                    <span className="row">
-                      <CameraIcon />
-                      First photo on{" "}
-                      {formatDay(dayDate(nextPhotos[index]!.day))}
-                    </span>
+                    <button
+                      className="link"
+                      onClick={() => {
+                        play(false);
+                        retry();
+                      }}
+                    >
+                      Retry photo
+                    </button>
                   )}
+                  <figcaption>
+                    <CameraIcon />
+                    {formatDay(dayDate(picture.day))}
+                    {picture.day !== dayInput(step.day) && " · earlier"}
+                    {!current && age && " · Age " + age}
+                    {captions && picture.caption && " · " + picture.caption}
+                  </figcaption>
                 </figure>
               )}
               {current && (
@@ -416,6 +499,68 @@ export default function Presentation({
           </>
         )}
       </div>
+      {settings && (
+        <Sheet
+          title="Presentation options"
+          close={() => configure(false)}
+          busy={false}
+        >
+          <div className="options">
+            {chartRange && (
+              <button
+                onClick={() => {
+                  change(dayInput(chartRange.start), dayInput(chartRange.end));
+                  configure(false);
+                }}
+              >
+                Use chart dates{" "}
+                <span>
+                  {formatDay(dayDate(dayInput(chartRange.start)))} –{" "}
+                  {formatDay(dayDate(dayInput(chartRange.end)))}
+                </span>
+              </button>
+            )}
+            {firstPhoto && (
+              <button
+                onClick={() => {
+                  change(firstPhoto);
+                  configure(false);
+                }}
+              >
+                Start at first photo{" "}
+                <span>{formatDay(dayDate(firstPhoto))}</span>
+              </button>
+            )}
+            <button
+              aria-pressed={captions}
+              onClick={() => setCaptions(!captions)}
+            >
+              Show captions <span>{captions ? "On" : "Off"}</span>
+            </button>
+          </div>
+          <label className="show-end">
+            Through date (optional)
+            <input
+              type="date"
+              min={start || "1900-01-01"}
+              max={dayInput(dayNumber(new Date()))}
+              value={end}
+              onChange={(e) => change(start, e.target.value)}
+            />
+          </label>
+          <div className="actions">
+            <button onClick={() => change(defaultStart())}>Past year</button>
+            <button className="primary" onClick={() => configure(false)}>
+              Done
+            </button>
+          </div>
+        </Sheet>
+      )}
+      {movie && (
+        <Suspense fallback={<div role="status">Opening preview…</div>}>
+          <Movie {...movie} />
+        </Suspense>
+      )}
     </dialog>
   );
 }

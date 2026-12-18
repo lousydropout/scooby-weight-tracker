@@ -65,7 +65,7 @@ export function Graph({
   initialReading?: string;
   choose: (r: Reading) => void;
   edit: (r: Reading) => void;
-  present: () => void;
+  present: (range: WindowDays) => void;
   close: () => void;
   title: string;
 }) {
@@ -257,7 +257,7 @@ export function Graph({
           <h2>{title} · Weight</h2>
           <button
             className="present-button"
-            onClick={present}
+            onClick={() => present(w)}
             aria-haspopup="dialog"
           >
             <PlayIcon weight="fill" />

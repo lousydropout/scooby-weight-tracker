@@ -163,7 +163,7 @@ type Props = GoalProps & {
   choose: (r: Reading) => void;
   edit: (r: Reading) => void;
   add: (day: string) => void;
-  present: () => void;
+  present: (range: import("./dates").WindowDays) => void;
 };
 export default function Insights({
   points,

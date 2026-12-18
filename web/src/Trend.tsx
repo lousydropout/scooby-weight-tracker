@@ -8,8 +8,8 @@ import {
   YAxis,
   ResponsiveContainer,
 } from "recharts";
-import { useMemo, useState } from "react";
-import { preset, dayNumber } from "./dates";
+import { useMemo, useState, useEffect } from "react";
+import { preset, dayNumber, type WindowDays } from "./dates";
 import { Graph } from "./Graph";
 import { CaretDownIcon, ArrowsOutSimpleIcon } from "@phosphor-icons/react";
 import { type Reading, trendData } from "./data";
@@ -23,6 +23,7 @@ const windows = [
 export default function Trend({
   rows,
   photos,
+  reportRange,
   add,
   preview,
   displayed,
@@ -45,7 +46,8 @@ export default function Trend({
   title: string;
   choose: (r: Reading) => void;
   edit: (r: Reading) => void;
-  present: () => void;
+  present: (range: WindowDays) => void;
+  reportRange?: { current: WindowDays | undefined };
 }) {
   const [expanded, setExpanded] = useState(false);
   const [requestedRange, setRange] = useState(6);
@@ -79,6 +81,14 @@ export default function Trend({
     !recent.includes(highlight.before.row)
       ? [highlight, ...visible]
       : visible;
+  useEffect(() => {
+    if (reportRange)
+      reportRange.current = range
+        ? preset({ start: -Infinity, end: dayNumber(new Date()) }, range)
+        : visible.length
+          ? { start: visible[0].day, end: visible.at(-1)!.day }
+          : undefined;
+  }, [range, reportRange, visible]);
   const vals = data.map((p) => p.y);
   const min = Math.floor(Math.min(...vals)),
     max = Math.ceil(Math.max(...vals));

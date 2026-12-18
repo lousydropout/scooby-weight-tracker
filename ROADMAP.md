@@ -15,9 +15,9 @@ The immediate goal is to make the family’s weight history useful at a glance w
 ## Next PWA work
 
 1. **Test on a physical iPhone.** In Safari and the installed app, check one-handed logging, camera access, the keyboard in landscape, large text, VoiceOver, photo swiping and Home Screen upgrades. Confirm names, values and dates stay visible when space is tight.
-2. **Make date ranges easier to follow.** Label the list month and chart range separately. Offer “Use chart dates” when starting a presentation, keeping one year as the default. Give the graph more room before the first photo appears.
+2. **Make date ranges easier to follow.** Label the list month and chart range separately.
 3. **Verify on devices.** Check memory use while preparing ZIP parts, interrupted transfers, pinch zoom and desktop headers. Repeat the large gallery test on an iPhone.
-4. **Refine playback.** Offer a start-at-first-photo option and caption visibility. Keep shuffle within each date, preserve favorite priority and respect reduced motion.
+4. **Check exported videos on iPhone.** Verify preview, saving and sharing with large photo histories, low memory and reduced motion.
 
 See the [December usability audit](docs/pwa-ux-audit-2026-12-18.md) for the 45 original observations and checks for the fixes already released.
 
@@ -36,6 +36,8 @@ The [Expo prototype](mobile/README.md) is a separate project in this repository.
 - Keep paid builds and Apple submissions separate from local prototype testing. See the [TestFlight preparation notes](mobile/README.md#release-configuration).
 
 ## Recently shipped
+
+- Presentation date shortcuts, age and weight changes, caption controls, Year in Review and on-device video export.
 
 - Profile CSV downloads and dated photo ZIPs, gallery filtering and bounded thumbnail caching. The stack enables deletion protection and 35-day point-in-time recovery. An isolated restore passed on December 18, 2026.
 

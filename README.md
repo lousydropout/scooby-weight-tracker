@@ -149,11 +149,18 @@ Image processing happens on the device. The browser must be able to decode each 
 
 ## Presentation mode
 
-Tap **Present** from Photos, History or the full-screen chart. The start date defaults to one calendar year ago. Choose any start date or **All time**, then press **Play**.
+Tap **Present** from Photos, History or the full-screen chart. The start date defaults to one calendar year ago. Choose any start date or **All time**, then press **Play**. The sliders button opens **Presentation options**. Start at the first photo, set an inclusive through date, or hide photo captions. When opening from a chart, **Use chart dates** copies its current window. The weight display includes the change since the first recorded weight in the window and age when a birthday is available.
 
 Days and readings always run oldest first. The day’s favorite comes first in both modes. **Shuffle** randomly orders the remaining pictures once per run, keeping them stable as you scrub and reshuffling on replay. **Chronological** uses capture time, falling back to upload time. Both modes use the same one-decimal estimates for photos between weigh-ins in the selected range. Photos before the first or after the last reading appear without a weight. If a day has no photos, the previous picture keeps its date. Deleted entries and dates before the selected range are excluded.
 
 Use the slider or arrows to move between slides, or choose a speed from 0.5× to 4×. Playback pauses when you leave the tab or tap **Edit** on a reading. Adding a reading from an estimated slide keeps that photo in view and leaves playback paused. Presentation photos are buffered in memory, with only the current and next image retained for playback.
+
+### Year in Review and video export
+
+- **Year in Review** uses a calendar year, independently of the presentation dates. Choose a year to see one highlight for each month with activity. It uses the first starred photo in that month, then the first other photo if there is no favorite, then the final weigh-in if there is no photo and weights are enabled. The closing weight change uses the first and last recorded weights of the year.
+- **Export video** (the clapperboard) previews the current presentation dates and photo order. Both previews have a slider, play button and speed selector. Videos include the profile name and photos. Pet weights start on, human weights and all captions start off. Turn on **Weights** for a weights-only history. Turning it off hides the chart, measurements and weigh-in-only moments. Notes never appear in the video. Changing an option resets the preview.
+- Choose **Create video** and keep Scooby open. The PWA renders a silent 720 × 960 video on the device using WebCodecs and [Mediabunny](https://mediabunny.dev/guide/writing-media-files). It uses MP4 with H.264 when available, then WebM with VP8. If neither encoder is supported, you can still use the slideshow. The app respects reduced motion and shortens long captions to fit the frame. If a long export exceeds 96 MiB, use a shorter range or a yearly review.
+- Play the finished file before choosing **Save MP4**, **Save WebM**, or **Share** on devices that support file sharing. The video stays in memory until you leave the preview or change its settings. Any saved or shared copies are outside Scooby’s sign-in protections.
 
 ## Installing on iPhone or iPad
 

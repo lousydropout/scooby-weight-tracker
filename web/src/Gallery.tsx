@@ -563,7 +563,7 @@ export default function Gallery({
               </select>
             )}
             {!trash && (dates.length > 0 || rows.length > 0) && (
-              <button className="link" onClick={present}>
+              <button className="link" onClick={() => present()}>
                 <PlayIcon weight="fill" />
                 Present
               </button>

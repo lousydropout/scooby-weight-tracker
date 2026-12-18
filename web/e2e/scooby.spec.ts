@@ -190,6 +190,10 @@ test("shifts the graph window, inspects a reading and plays both orders", async 
   ).toBeVisible();
   await sheet(page).getByRole("button", { name: "Present" }).click();
   const show = page.getByRole("dialog", { name: "Scooby presentation" });
+  await button(page, "Presentation options").click();
+  await button(page, /^Use chart dates/).click();
+  await expect(show).toContainText("1 / 2");
+  await expect(show).toContainText("Aug 1, 2024");
   await show.getByText("All time", { exact: true }).click();
   await expect(show).toContainText("1 / 3");
   await expect(show.getByLabel("Photo order")).toHaveValue("shuffle");
@@ -1131,4 +1135,90 @@ test.describe("Large gallery fixture", () => {
     await button(page, "Export history").click();
     await expect(page.getByLabel("ZIP part").locator("option")).toHaveCount(11);
   });
+});
+
+test("reviews favorite photos by year, creates a playable video and returns to the same slide", async ({
+  page,
+}) => {
+  test.setTimeout(65000);
+  await login(page);
+  await addPet(page, "Biscuit");
+  await uploadPair(page);
+  await button(page, /^Open .*Sunset/).click();
+  await button(page, "Edit").click();
+  await button(page, "Favorite").click();
+  await expect(tiles(page).first()).toHaveAccessibleName(/favorite, Sunset/);
+  await button(page, "Present").click();
+  await button(page, "Presentation options").click();
+  await button(page, /^Start at first photo/).click();
+  await expect(page.getByLabel("Start date")).toHaveValue("2024-05-05");
+  await button(page, "Presentation options").click();
+  await button(page, /^Show captions/).click();
+  await button(page, "Done").click();
+  await expect(page.getByRole("figure")).not.toContainText("Sunset");
+  await button(page, "Next slide").click();
+  await button(page, "Year in Review").click();
+  const movie = page.getByRole("dialog", { name: "Year in Review" });
+  await expect(movie.getByLabel("Review year")).toHaveValue("2024");
+  const card = movie.locator("canvas[role=img]");
+  await expect(card).toBeVisible();
+  await button(page, "Next card").click();
+  await expect(card).not.toHaveAccessibleName(/Sunset/);
+  await button(page, "Captions").click();
+  await button(page, "Next card").click();
+  await expect(card).toHaveAccessibleName(/Sunset/);
+  await page.getByLabel("Video speed").selectOption("4");
+  await button(page, "Play preview").click();
+  await expect(page.getByLabel("Video position")).toHaveValue("2");
+  await button(page, /Create video/).click();
+  const save = movie.getByRole("link", { name: /Save MP4|Save WebM/ });
+  await expect(save).toBeVisible({ timeout: 25000 });
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    save.click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(
+    /^Biscuit-2024-Year-in-Review\.(mp4|webm)$/,
+  );
+  expect(readFileSync(await download.path()).length).toBeGreaterThan(10000);
+  const video = movie.locator("video");
+  await expect
+    .poll(() => video.evaluate((v) => (v as HTMLVideoElement).readyState))
+    .toBeGreaterThan(1);
+  const duration = await video.evaluate(
+    (v) => (v as HTMLVideoElement).duration,
+  );
+  expect(duration).toBeCloseTo(2.1, 1);
+  await button(page, "Captions").click();
+  await expect(save).toHaveCount(0);
+  await button(page, "Back to presentation").click();
+  await expect(page.getByLabel("Presentation position")).toHaveValue("1");
+});
+
+test("keeps human weights private by default and supports recorded-only reviews", async ({
+  page,
+}) => {
+  await seed(page, "vincent", "123", "2023-12-16T18:00:00Z");
+  await seed(page, "vincent", "124", "2024-01-12T18:00:00Z");
+  await seed(page, "vincent", "127", "2024-07-01T18:00:00Z");
+  await login(page);
+  await button(page, "Present").click();
+  await button(page, "Year in Review").click();
+  await expect(button(page, "Weights")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(page.getByText(/Turn on Weights/)).toBeVisible();
+  await button(page, "Weights").click();
+  const card = page.locator("canvas[role=img]");
+  await expect(card).toHaveAccessibleName(/2 weigh-ins/);
+  await page.getByLabel("Video position").fill("3");
+  await expect(card).toHaveAccessibleName(/\+3.0 lb/);
+  await page.getByLabel("Review year").selectOption("2023");
+  await expect(card).toHaveAccessibleName(/1 weigh-in/);
+  await button(page, "Back to presentation").click();
+  await button(page, "All time").click();
+  await button(page, "Export video").click();
+  await button(page, "Weights").click();
+  await expect(card).toHaveAccessibleName(/3 weigh-ins/);
 });

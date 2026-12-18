@@ -254,7 +254,12 @@ function Tracker({
   const [bin, setBin] = useState(false),
     [filter, setFilter] = useState(""),
     [limit, setLimit] = useState(40);
-  const [presenting, setPresenting] = useState(false);
+  const [presenting, setPresenting] = useState<
+    boolean | import("./dates").WindowDays
+  >(false);
+  const trendRange = useRef<import("./dates").WindowDays | undefined>(
+    undefined,
+  );
   const [panel, setPanel] = useState<Panel | null>(null);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -294,9 +299,9 @@ function Tracker({
   function edit(row: Reading) {
     show({ mode: "edit", row });
   }
-  function present() {
+  function present(range?: import("./dates").WindowDays) {
     setToast(null);
-    setPresenting(true);
+    setPresenting(range ?? true);
   }
   function authFailed(e: unknown) {
     if (e instanceof api.ApiError && [401, 403].includes(e.status)) {
@@ -777,7 +782,7 @@ function Tracker({
                 )}
                 <button
                   className="present-button"
-                  onClick={present}
+                  onClick={() => present(trendRange.current)}
                   aria-haspopup="dialog"
                 >
                   <PlayIcon weight="fill" />
@@ -786,6 +791,7 @@ function Tracker({
               </div>
               <Suspense fallback={<div className="trend" aria-busy="true" />}>
                 <Trend
+                  reportRange={trendRange}
                   photos={{ profile, images }}
                   title={title}
                   rows={visible}
@@ -1032,6 +1038,9 @@ function Tracker({
       {presenting && (visible.length > 0 || groups.size > 0) && (
         <Suspense fallback={<div role="status">Opening presentation…</div>}>
           <Presentation
+            chartRange={typeof presenting === "object" ? presenting : undefined}
+            birthday={pet?.birthday}
+            isPet={isPet}
             title={title}
             images={images}
             rows={visible}

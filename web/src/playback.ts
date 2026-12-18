@@ -132,9 +132,11 @@ export function timeline(
   images: PhotoMeta[] = [],
   mode: Mode = "shuffle",
   seed = 0,
+  end = "",
 ) {
   const first = parseDay(start);
-  const readings = points.filter((p) => p.day >= first);
+  const last = end ? parseDay(end) : Infinity;
+  const readings = points.filter((p) => p.day >= first && p.day <= last);
   const groups = new Map<number, Reading[]>();
   for (const { row, day } of readings) {
     if (!groups.has(day)) groups.set(day, []);
@@ -146,7 +148,7 @@ export function timeline(
   );
   for (const date of dates.keys()) {
     const n = parseDay(date);
-    if (n >= first && !groups.has(n)) groups.set(n, []);
+    if (n >= first && n <= last && !groups.has(n)) groups.set(n, []);
   }
   const frames: Step[] = [];
   const pictures: (Picture | undefined)[] = [];

@@ -426,3 +426,115 @@
   max-width: 90%;
   text-align: center;
 }
+.show-title {
+  gap: 6px;
+}
+.show-title button {
+  font-size: 22px;
+  min-width: 44px;
+}
+.show-title .review-link {
+  font-size: 15px;
+  line-height: 1.15;
+  min-width: 76px;
+}
+.show-title h2 {
+  margin-right: auto;
+}
+.show-title .close {
+  margin-left: 0;
+}
+.show-title .show-mode {
+  max-width: 132px;
+  flex-shrink: 1;
+  min-width: 75px;
+}
+.show-facts,
+.first-photo {
+  color: var(--mint);
+  font-size: 14px;
+  line-height: 1.35;
+  margin-top: 4px;
+}
+.first-photo {
+  grid-row: 3;
+  color: var(--muted);
+  text-align: center;
+}
+.show-dates .end-date {
+  white-space: normal;
+}
+.show-end input {
+  max-width: 100%;
+}
+@media (max-width: 620px), (orientation: landscape) and (max-height: 600px) {
+  .show-title h2 {
+    display: none;
+  }
+  .show-title .review-link {
+    margin-left: auto;
+  }
+  .show-title {
+    gap: 2px;
+  }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  .show-layout {
+    grid-template-columns: minmax(300px, 1fr) auto;
+  }
+  .show-mode {
+    max-width: 108px;
+  }
+  .show-dates label span {
+    display: none;
+  }
+  .show-facts,
+  .first-photo {
+    font-size: 12px;
+  }
+  .show-layout .show-dates {
+    gap: 7px;
+  }
+}
+@media (orientation: landscape) and (max-height: 600px) and (max-width: 640px) {
+  .show-layout {
+    grid-template-columns: 1fr;
+  }
+  .show-dates {
+    padding: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .moving.show-picture img {
+    animation:
+      reveal-frame 0.34s ease-out,
+      photo-settle 4s ease-out forwards;
+  }
+  @keyframes photo-settle {
+    from {
+      transform: scale(0.975);
+    }
+    to {
+      transform: scale(1);
+    }
+  }
+}
+.presentation .options button span {
+  font-size: 14px;
+  text-align: right;
+}
+.presentation .options button {
+  line-height: 1.3;
+  text-align: left;
+}
+@media (max-width: 380px) {
+  .show-title .show-mode {
+    max-width: 110px;
+  }
+  .show-dates .end-date {
+    font-size: 12px;
+  }
+  .show-title .review-link {
+    font-size: 14px;
+  }
+}
