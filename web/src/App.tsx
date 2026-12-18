@@ -35,6 +35,9 @@ import PetEditor from "./PetEditor";
 import { ageAt, type PetChange, type PetDetails } from "./pets";
 import { byDay, dayDate, dayOf, jpegUrl } from "./gallery";
 import { Editor, AddPet } from "./Editor";
+import { activity, noGoals, type Goals } from "./activity";
+import { signed } from "./insightData";
+import { Dashboard, ActivityPanel } from "./ActivityPanel";
 import type { Target } from "./insightData";
 import { people } from "./weigh";
 import { SavedPhoto } from "./Photo";
@@ -213,6 +216,7 @@ type TrackerPage = HistoryPage & {
   health?: boolean;
   confirmation?: string;
   insights?: boolean;
+  activity?: boolean;
 };
 function Tracker({
   page,
@@ -249,13 +253,27 @@ function Tracker({
     day: "",
   });
   const [care, setCare] = useState(page.care ?? []);
+  const [goals, setGoals] = useState(page.activityGoals ?? noGoals);
+  const [showActivity, setActivity] = useState(isPet && !!page.activity);
   const [exercise, startExercise] = useState(false);
   const [view, setView] = useState<
     "history" | "photos" | "insights" | "memories" | "health"
   >(page.health && isPet ? "health" : page.insights ? "insights" : "history");
   const [images, setImages] = useState(page.images ?? []);
   const [saved, setSaved] = useState(page.milestones ?? []);
-  const today = dayOf(new Date());
+  const [today, setToday] = useState(() => dayOf(new Date()));
+  useEffect(() => {
+    function update() {
+      setToday(dayOf(new Date()));
+    }
+    const timer = window.setInterval(update, 60000);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, []);
+  const data = useMemo(() => activity(care, today), [care, today]);
   const { events, upcoming } = useMemo(
     () => milestones(saved, pet, today),
     [saved, pet, today],
@@ -369,7 +387,11 @@ function Tracker({
         setSync("This pet was archived. Refresh to update the list.");
         return;
       }
-      switchTo({ ...updated, insights: view === "insights" });
+      switchTo({
+        ...updated,
+        insights: view === "insights",
+        activity: view === "insights" && showActivity,
+      });
       window.scrollTo(0, 0);
     } catch (e) {
       if (!authFailed(e))
@@ -396,6 +418,7 @@ function Tracker({
         setImages(fresh.images ?? []);
         setSaved(fresh.milestones ?? []);
         setCare(fresh.care ?? []);
+        setGoals(fresh.activityGoals ?? noGoals);
         setSync("");
       }
     } catch (e) {
@@ -619,6 +642,25 @@ function Tracker({
       entry?.scrollIntoView({ block: "center" });
     });
   }
+  function openPetView(destination: "health" | "insights" | "photos") {
+    setPreview(undefined);
+    setActivity(destination === "insights");
+    setView(destination);
+    window.scrollTo(0, 0);
+  }
+  const dashboard = {
+    data,
+    today,
+    goals,
+    profile,
+    title,
+    authFailed,
+    health: () => openPetView("health"),
+    onGoals: (next: Goals) => {
+      rev.current++;
+      setGoals(next);
+    },
+  };
   return (
     <main className="tracker">
       <header className="row">
@@ -838,21 +880,47 @@ function Tracker({
           />
         </Suspense>
       ) : view === "insights" ? (
-        <Suspense fallback={<p role="status">Opening insights…</p>}>
-          <Insights
-            events={events}
-            points={points}
-            rows={visible}
-            title={title}
-            choose={choose}
-            photos={{ profile, images }}
-            edit={edit}
-            add={addOn}
-            present={present}
-            target={target}
-            setTarget={setTarget}
-          />
-        </Suspense>
+        <>
+          {isPet && (
+            <div
+              className="activity-tabs"
+              role="group"
+              aria-label="Insight type"
+            >
+              <button
+                aria-pressed={!showActivity}
+                onClick={() => setActivity(false)}
+              >
+                Weight
+              </button>
+              <button
+                aria-pressed={showActivity}
+                onClick={() => setActivity(true)}
+              >
+                Activity
+              </button>
+            </div>
+          )}
+          {isPet && showActivity ? (
+            <ActivityPanel {...dashboard} />
+          ) : (
+            <Suspense fallback={<p role="status">Opening insights…</p>}>
+              <Insights
+                events={events}
+                points={points}
+                rows={visible}
+                title={title}
+                choose={choose}
+                photos={{ profile, images }}
+                edit={edit}
+                add={addOn}
+                present={present}
+                target={target}
+                setTarget={setTarget}
+              />
+            </Suspense>
+          )}
+        </>
       ) : (
         <>
           {!bin && latest && (
@@ -876,6 +944,12 @@ function Tracker({
                 <div>
                   {formatDay(photo ? dayDate(photo.day) : dateOf(latest))}
                 </div>
+                {isPet && !photo && visible.length > 1 && (
+                  <small className="weight-change">
+                    {signed(Number(latest.weight) - Number(visible[1].weight))}{" "}
+                    lb since last weigh-in
+                  </small>
+                )}
                 {photo && summary?.row !== latest && (
                   <small className="latest-reading">
                     Latest · {chartWeight(Number(latest.weight))} lb
@@ -909,6 +983,20 @@ function Tracker({
                 />
               </Suspense>
             </div>
+          )}
+          {isPet && !bin && (
+            <Dashboard
+              {...dashboard}
+              entries={care}
+              rows={visible}
+              images={images}
+              birthday={pet?.birthday}
+              edit={(p) => {
+                setGallery({ day: p.day, editId: p.id });
+                openPetView("photos");
+              }}
+              analytics={() => openPetView("insights")}
+            />
           )}
           {(bin || latest) && (
             <div className="row spread history-heading">

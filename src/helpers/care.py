@@ -4,8 +4,11 @@ import base64
 import hashlib
 import re
 
+from botocore.exceptions import ClientError
+
 from helpers import album
 from helpers.access import reply
+from helpers.profiles import partition
 
 KINDS = (
     "vet",
@@ -83,6 +86,56 @@ def present(row):
     return dict(
         data, id=row["datetime"], version=int(row["version"]), deleted=row["deleted"]
     )
+
+
+def goal_key(profile):
+    return {"name": "goals#" + partition(profile), "datetime": "activity"}
+
+
+def goals(table, profile):
+    row = table.get_item(Key=goal_key(profile), ConsistentRead=True).get("Item", {})
+    return {key: int(row.get(key, 0)) for key in ("version", "hundredths", "minutes")}
+
+
+def set_goals(table, profile, body):
+    try:
+        token = album.identifier(body["requestId"])
+        version, distance, minutes = (
+            body["version"],
+            body["hundredths"],
+            body["minutes"],
+        )
+        if any(type(n) is not int for n in (version, distance, minutes)) or not (
+            0 <= version < 10**12 and 0 <= distance <= 62100 and 0 <= minutes <= 1440
+        ):
+            raise ValueError
+    except (KeyError, ValueError, AttributeError, TypeError):
+        return reply(400, {"message": "Check the daily activity goals."})
+    values = {"version": version + 1, "hundredths": distance, "minutes": minutes}
+    item = {**goal_key(profile), **values, "mutationId": token}
+    # Preserve the version even when clearing both goals, to reject stale edits.
+    guard = (
+        {
+            "ConditionExpression": "#v=:old",
+            "ExpressionAttributeValues": {":old": version},
+        }
+        if version
+        else {"ConditionExpression": "attribute_not_exists(#v)"}
+    )
+    try:
+        table.put_item(Item=item, ExpressionAttributeNames={"#v": "version"}, **guard)
+    except ClientError as error:
+        if error.response["Error"]["Code"] != "ConditionalCheckFailedException":
+            raise
+        if (
+            table.get_item(Key=goal_key(profile), ConsistentRead=True).get("Item")
+            != item
+        ):
+            return reply(
+                409,
+                {"message": "Activity goals changed. Refresh to see the latest goals."},
+            )
+    return reply(200, {"activityGoals": values})
 
 
 def subscription(table, body):

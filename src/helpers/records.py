@@ -9,7 +9,7 @@ from uuid import UUID
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
-from helpers import album, milestones, profiles
+from helpers import album, care, milestones, profiles
 from helpers.access import reply
 from helpers.profiles import DOG, PEOPLE, TRACKERS, partition
 
@@ -54,7 +54,10 @@ def history(table, profile=DOG, viewer=None, pets=None, details=None):
                     "petDetails": details,
                     "milestones": milestones.listing(table, profile),
                     **(
-                        {"care": milestones.listing(table, profile, health=True)}
+                        {
+                            "care": milestones.listing(table, profile, health=True),
+                            "activityGoals": care.goals(table, profile),
+                        }
                         if profile not in PEOPLE
                         else {}
                     ),

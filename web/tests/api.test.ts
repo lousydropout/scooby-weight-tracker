@@ -192,3 +192,23 @@ it("sends pet profile changes to the shared authenticated registry and rejects i
   reply({ pet: { name: "Scooby" } });
   await expect(api.changePet(change)).rejects.toMatchObject({ status: 502 });
 });
+
+it("saves daily goals on the selected profile and rejects an unconfirmed revision", async () => {
+  tokens();
+  const goals = { version: 3, hundredths: 123, minutes: 30 };
+  reply({ activityGoals: { ...goals, version: 4 } });
+  expect(await api.setGoals("pet-1", goals, "once")).toEqual({
+    ...goals,
+    version: 4,
+  });
+  expect(request(1).url).toMatch(/\/pet-1$/);
+  expect(request(1).body).toEqual({
+    action: "setActivityGoals",
+    ...goals,
+    requestId: "once",
+  });
+  reply({ activityGoals: goals });
+  await expect(api.setGoals("pet-1", goals, "again")).rejects.toMatchObject({
+    status: 502,
+  });
+});

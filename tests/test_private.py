@@ -549,6 +549,49 @@ class PrivateTests(unittest.TestCase):
             self.gallery_request(add, status=403)
             self.gallery_request({"action": "pushStatus"}, status=403)
 
+    def test_shared_activity_goals_are_pet_only_versioned_and_independent(self):
+        def history(profile="scooby"):
+            return self.gallery_request(
+                profile=profile, fmt="history", pets="1", details="1"
+            )
+
+        default = {"version": 0, "hundredths": 0, "minutes": 0}
+        self.assertEqual(history()["activityGoals"], default)
+        self.assertNotIn("activityGoals", history("vincent"))
+        self.assertNotIn("activityGoals", self.gallery_request(fmt="history"))
+        add = {
+            **default,
+            "action": "setActivityGoals",
+            "hundredths": 275,
+            "minutes": 45,
+            "requestId": str(uuid4()),
+        }
+        self.gallery_request(add, "jackie", status=400)
+        self.gallery_request(add, "unknown", status=404)
+        with patch.dict(os.environ, SCOOBY_PROFILES="{}"):
+            self.gallery_request(add, status=403)
+        for field, value in [
+            ("hundredths", True),
+            ("minutes", 1.2),
+            ("minutes", 1441),
+            ("version", -1),
+            ("hundredths", -1),
+            ("requestId", "bad"),
+        ]:
+            self.gallery_request({**add, field: value}, status=400)
+        expected = {"hundredths": 275, "minutes": 45, "version": 1}
+        for _ in range(2):
+            self.assertEqual(self.gallery_request(add)["activityGoals"], expected)
+        self.assertEqual(history()["activityGoals"], expected)
+        self.assertEqual(history()["care"], [])
+        self.gallery_request({**add, "requestId": str(uuid4())}, status=409)
+        clear = {**add, **default, "version": 1, "requestId": str(uuid4())}
+        self.assertEqual(
+            self.gallery_request(clear)["activityGoals"], {**default, "version": 2}
+        )
+        self.gallery_request(add, status=409)
+        self.assertEqual(history()["activityGoals"], {**default, "version": 2})
+
     def test_care_validation(self):
         body = {
             "action": "addCare",

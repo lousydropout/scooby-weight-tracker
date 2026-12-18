@@ -67,6 +67,12 @@ def handler(event: dict, context) -> dict:
             return reply(400, {"message": "Invalid request."})
         if (name != profiles.DOG or "pair" in body) and not profiles.viewer(event):
             return reply(403, {"message": "Profile unavailable."})
+        if body.get("action") == "setActivityGoals":
+            if not profiles.viewer(event):
+                return reply(403, {"message": "Profile unavailable."})
+            if name in profiles.PEOPLE:
+                return reply(400, {"message": "Choose a pet."})
+            return care.set_goals(SCOOBY_TABLE, name, body)
         if body.get("action") in care.PUSH:
             if not profiles.viewer(event):
                 return reply(403, {"message": "Profile unavailable."})

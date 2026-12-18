@@ -21,7 +21,10 @@ vi.mock("../src/api", async (importOriginal) => ({
 }));
 const history = vi.mocked(api.history),
   save = vi.mocked(api.save);
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(api.galleryPhoto).mockResolvedValue("YWJj");
+});
 const blocked = new api.ApiError("Private", 401);
 const offline = new api.ApiError("Offline", 0);
 const heading = (name: string) => screen.findByRole("heading", { name });

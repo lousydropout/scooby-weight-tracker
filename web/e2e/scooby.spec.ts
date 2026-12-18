@@ -1399,3 +1399,90 @@ test("includes current medication in a private report, completes a reminder and 
   await expect(heading(page, "Milestones")).toBeVisible();
   await expect(page.getByText("Example treatment")).toHaveCount(0);
 });
+
+test("keeps activity and daily goals with the pet across profiles, edits and clears", async ({
+  page,
+}) => {
+  await login(page);
+  await expect(button(page, "Set goals")).toHaveCount(0);
+  await addPet(page, "Clover");
+  await button(page, "Health").click();
+  await button(page, "Add entry").click();
+  await sheet(page).getByLabel("Type").selectOption("exercise");
+  await sheet(page).getByLabel("Activity").fill("Trail walk");
+  await sheet(page).getByLabel("Minutes").fill("15");
+  await sheet(page).getByLabel("Distance (mi)").fill("1.25");
+  await button(page, "Save exercise").click();
+  await expect(button(page, "Edit Trail walk")).toBeVisible();
+  await button(page, "History").click();
+  await button(page, "Set goals").click();
+  await sheet(page).getByLabel("Time (minutes)").fill("30");
+  await sheet(page).getByLabel("Distance (miles)").fill("1.25");
+  await button(page, "Save goals").click();
+  await expect(page.getByLabel("miles goal 100%")).toBeVisible();
+  await switchTo(page, "Scooby");
+  await expect(button(page, "Set goals")).toBeVisible();
+  await switchTo(page, "Clover");
+  await expect(page.getByLabel("min goal 50%")).toBeVisible();
+  await button(page, "View exercise analytics").click();
+  await expect(page.getByText("1 session · 1 active day")).toBeVisible();
+  await button(page, "Month").click();
+  await button(page, /Distance.*1.25 mi/).click();
+  await button(page, /1 session · 1.25 mi/).click();
+  await expect(button(page, "Day")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Trail walk")).toBeVisible();
+  await button(page, "Edit goals").click();
+  await button(page, "Clear both fields").click();
+  await button(page, "Save goals").click();
+  await expect(button(page, "Set goals")).toBeVisible();
+  await switchTo(page, "Scooby");
+  await switchTo(page, "Clover");
+  await expect(button(page, "Set goals")).toBeVisible();
+});
+
+test("two Walk sessions on one day survive reload and can be edited and deleted independently", async ({
+  page,
+}) => {
+  await login(page);
+  await addPet(page, "Pebble");
+  await button(page, "Health").click();
+  for (const minutes of ["10", "20"]) {
+    await button(page, "Add entry").click();
+    await sheet(page).getByLabel("Type").selectOption("exercise");
+    await sheet(page).getByLabel("Activity").fill("Walk");
+    await sheet(page).getByLabel("Minutes").fill(minutes);
+    await sheet(page).getByLabel("Distance (mi)").fill("0.25");
+    await button(page, "Save exercise").click();
+    await expect(sheet(page)).toHaveCount(0);
+  }
+  await page.reload();
+  await switchTo(page, "Pebble");
+  await button(page, "Set goals").click();
+  await sheet(page).getByLabel("Time (minutes)").fill("30");
+  await sheet(page).getByLabel("Distance (miles)").fill("0.5");
+  await button(page, "Save goals").click();
+  await expect(page.getByLabel("miles goal 100%")).toBeVisible();
+  await expect(page.getByLabel("min goal 100%")).toBeVisible();
+  await button(page, "View exercise analytics").click();
+  await button(page, "Day").click();
+  await expect(page.getByText("2 sessions · 1 active day")).toBeVisible();
+  await expect(button(page, /Duration.*00:30:00/)).toBeVisible();
+  await button(page, "Open journal").click();
+  const first = page.getByRole("article").filter({ hasText: "00:10:00" });
+  await first.getByRole("button", { name: "Edit Walk" }).click();
+  await sheet(page).getByLabel("Minutes").fill("12");
+  await button(page, "Save exercise").click();
+  await page
+    .getByRole("article")
+    .filter({ hasText: "00:12:00" })
+    .getByRole("button", { name: "Edit Walk" })
+    .click();
+  await button(page, "Delete entry").click();
+  await button(page, "Delete").click();
+  await expect(button(page, "Edit Walk")).toHaveCount(1);
+  await expect(page.getByText(/00:20:00 · 0.25 mi/)).toBeVisible();
+  await button(page, "History").click();
+  await expect(page.getByLabel("miles goal 50%")).toBeVisible();
+  await button(page, "View exercise analytics").click();
+  await expect(page.getByText("1 session · 1 active day")).toBeVisible();
+});

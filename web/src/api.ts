@@ -82,6 +82,23 @@ async function authenticated(path: string, body?: object) {
     return request(path, body, access);
   }
 }
+export async function setGoals(
+  profile: string,
+  goals: import("./activity").Goals,
+  requestId: string,
+): Promise<import("./activity").Goals> {
+  const response = await authenticated("/" + encodeURIComponent(profile), {
+    action: "setActivityGoals",
+    ...goals,
+    requestId,
+  });
+  if (response.activityGoals?.version !== goals.version + 1)
+    throw new ApiError(
+      "Couldn’t confirm your goals. Refresh and try again.",
+      502,
+    );
+  return response.activityGoals;
+}
 export async function changeCare(
   profile: string,
   body: import("./care").CareFields & {
