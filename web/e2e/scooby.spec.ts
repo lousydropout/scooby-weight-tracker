@@ -19,13 +19,14 @@ async function switchTo(page: Page, name: string) {
     .selectOption({ label: name === "Vincent" ? "Vincent (me)" : name });
   await expect(heading(page, name)).toBeVisible();
 }
-async function login(page: Page) {
+async function login(page: Page, profile = "Vincent") {
   await page.goto("/");
   await page.getByLabel("Email address").fill("member@example.org");
   await button(page, "Email me a code").click();
   await page.getByLabel("Email code").fill("123456");
   await button(page, "Sign in").click();
-  await expect(heading(page, "Vincent")).toBeVisible();
+  await expect(heading(page, "Scooby")).toBeVisible();
+  if (profile !== "Scooby") await switchTo(page, profile);
 }
 async function addPet(page: Page, name: string) {
   await page.getByLabel("Choose profile").selectOption("add-pet");
@@ -61,9 +62,9 @@ test("rejects a bad code, restores the session on reload, and signs out", async 
   await expect(page.getByRole("alert")).toContainText("Sign-in failed");
   await page.getByLabel("Email code").fill("123456");
   await button(page, "Sign in").click();
-  await expect(heading(page, "Vincent")).toBeVisible();
+  await expect(heading(page, "Scooby")).toBeVisible();
   await page.reload();
-  await expect(heading(page, "Vincent")).toBeVisible();
+  await expect(heading(page, "Scooby")).toBeVisible();
   await button(page, "Settings").click();
   await button(page, "Sign out").click();
   await expect(page.getByLabel("Email address")).toBeVisible();
@@ -101,9 +102,9 @@ test("direct and paired entries stay with their selected pet and person", async 
   await switchTo(page, "Jackie");
   await expect(button(page, /116.55 lb/)).toBeVisible();
   await switchTo(page, "Vincent");
-  await expect(heading(page, "No weigh-ins yet")).toBeVisible();
+  await expect(heading(page, "No weigh-ins for Vincent yet")).toBeVisible();
   await switchTo(page, "Scooby");
-  await expect(heading(page, "No weigh-ins yet")).toBeVisible();
+  await expect(heading(page, "No weigh-ins for Scooby yet")).toBeVisible();
   await page.reload();
   await switchTo(page, "Mochi Moon");
   await expect(button(page, / lb/)).toHaveCount(2);
@@ -133,7 +134,7 @@ test("protects against duplicate pet names and preserves per-pet drafts", async 
   await button(page, "Save weight").click();
   await expect(button(page, /4.5 lb/)).toBeVisible();
   await switchTo(page, "Mochi");
-  await expect(heading(page, "No weigh-ins yet")).toBeVisible();
+  await expect(heading(page, "No weigh-ins for Mochi yet")).toBeVisible();
 });
 
 test("edits, deletes, undoes and restores a weight after reloading", async ({
@@ -153,13 +154,14 @@ test("edits, deletes, undoes and restores a weight after reloading", async ({
     await sheet(page)
       .getByRole("button", { name: "Delete", exact: true })
       .click();
-    await expect(heading(page, "No weigh-ins yet")).toBeVisible();
+    await expect(heading(page, "No weigh-ins for Vincent yet")).toBeVisible();
   };
   await remove();
   await button(page, "Undo").click();
   await expect(button(page, /150.075 lb/)).toBeVisible();
   await remove();
   await page.reload();
+  await switchTo(page, "Vincent");
   await button(page, "Settings").click();
   await button(page, /Deleted weigh-ins/).click();
   await button(page, /150.075 lb/).click();
@@ -240,7 +242,7 @@ test("keeps a daily favorite first in both presentations even without weight dat
   );
   await page.reload();
   await switchTo(page, "Mochi");
-  await expect(heading(page, "No weigh-ins yet")).toBeVisible();
+  await expect(heading(page, "No weigh-ins for Mochi yet")).toBeVisible();
   await button(page, "Photos").click();
   await button(page, "Present").click();
   const show = page.getByRole("dialog", { name: "Mochi presentation" });
@@ -332,6 +334,7 @@ test("saves a weigh-in photo, moves and restores it independently of the reading
   await button(page, "Return to photos").click();
   await expect(button(page, /^Open .*Park walk/)).toBeVisible();
   await page.reload();
+  await switchTo(page, "Vincent");
   await expect(button(page, /151\.0 lb/)).toBeVisible();
 });
 
@@ -345,6 +348,7 @@ test("reloads just the app shell offline and recovers without caching history", 
     .poll(() => page.evaluate(() => !!navigator.serviceWorker?.controller))
     .toBe(true);
   await page.reload();
+  await switchTo(page, "Vincent");
   await expect(button(page, /135.5 lb/)).toBeVisible();
   const paths = await page.evaluate(async () => {
     const paths: string[] = [];
@@ -363,6 +367,7 @@ test("reloads just the app shell offline and recovers without caching history", 
   await expect(button(page, /135.5 lb/)).toHaveCount(0);
   await context.setOffline(false);
   await button(page, "Try again").click();
+  await switchTo(page, "Vincent");
   await expect(button(page, /135.5 lb/)).toBeVisible();
 });
 
@@ -376,6 +381,7 @@ test("rejects a stale edit from another tab without overwriting the saved weight
   const other = await context.newPage();
   await other.goto("/");
   for (const tab of [page, other]) {
+    await switchTo(tab, "Vincent");
     await expect(button(tab, /133\.2 lb/)).toBeVisible();
     await button(tab, "Edit").click();
   }
@@ -389,6 +395,7 @@ test("rejects a stale edit from another tab without overwriting the saved weight
   );
   await expect(weight(other, "Vincent")).toHaveValue("133.7");
   await other.reload();
+  await switchTo(other, "Vincent");
   await expect(button(other, /133\.6 lb/)).toBeVisible();
   await expect(button(other, /133\.7 lb/)).toHaveCount(0);
 });
@@ -885,6 +892,7 @@ test("compares real and estimated weights, opens the selected range and follows 
   );
   await expect(page.locator(".readingLine[aria-expanded=true]")).toBeFocused();
   await page.reload();
+  await switchTo(page, "Vincent");
   await button(page, "Insights").click();
   await expect(button(page, "Compare with a target")).toBeVisible();
 });
@@ -1541,4 +1549,46 @@ test("family timeline keeps walks in time order with separate participant and re
   await switchTo(page, "Scooby");
   await button(page, "Family timeline").click();
   await expect(feed.getByText("Walk with Jackie")).toHaveCount(0);
+});
+
+test("opens Scooby first and keeps a personal history shortcut above the landscape footer", async ({
+  page,
+}) => {
+  await login(page, "Scooby");
+  await seed(page, "scooby", "36.7", "2026-01-12T07:00:00Z");
+  await page.reload();
+  await expect(heading(page, "Scooby")).toBeVisible();
+  await expect(page.locator(".now")).toContainText("36.7");
+  await button(page, "Log weight").click();
+  await button(page, "Person + pet").click();
+  await expect(page.getByLabel("Person", { exact: true })).toHaveValue(
+    "vincent",
+  );
+  await button(page, "Close").click();
+  for (const [width, height] of [
+    [667, 375],
+    [844, 390],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await switchTo(page, "Vincent");
+    await expect(heading(page, "No weigh-ins for Vincent yet")).toBeVisible();
+    const link = button(page, "View Scooby’s history");
+    await expect(link).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    const footer = await page.locator("footer").boundingBox();
+    const box = await link.boundingBox();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(footer!.y);
+    await link.click();
+    await expect(heading(page, "Scooby")).toBeVisible();
+    await expect(page.locator(".now")).toContainText("36.7");
+    const tabs = page
+      .getByRole("group", { name: "Profile views" })
+      .getByRole("button");
+    await expect(tabs).toHaveCount(5);
+    expect(
+      await tabs.evaluateAll((els) =>
+        els.every((e) => e.scrollWidth <= e.clientWidth + 1),
+      ),
+    ).toBe(true);
+  }
 });

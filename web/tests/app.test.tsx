@@ -63,10 +63,11 @@ it("signs in after a rejected code and signs back out", async () => {
     "1234",
     "challenge",
   );
-  history.mockResolvedValueOnce(page("jackie"));
+  history.mockResolvedValueOnce({ ...page("scooby"), viewer: "jackie" });
   input("Email code", "987654");
   click("Sign in");
-  await heading("Jackie");
+  await heading("Scooby");
+  expect(history).toHaveBeenLastCalledWith("scooby");
   click("Settings");
   vi.mocked(api.logout).mockRejectedValueOnce(offline).mockResolvedValueOnce();
   click("Sign out");
@@ -162,7 +163,7 @@ it("handles a pet-name conflict, then opens the new empty pet gallery", async ()
   click("Photos");
   await heading("Mochi’s photos");
   click("History");
-  await heading("No weigh-ins yet");
+  await heading("No weigh-ins for Mochi yet");
 });
 it("recovers when pet creation succeeded but its initial load failed", async () => {
   await ready();
@@ -233,7 +234,7 @@ it("keeps edits after a conflict, then deletes and restores the updated version"
   click("Cancel");
   click("Delete");
   click("Delete", dialog());
-  await heading("No weigh-ins yet");
+  await heading("No weigh-ins for Scooby yet");
   click("Undo");
   await screen.findByText("Weigh-in restored");
   expect(save).toHaveBeenLastCalledWith(
@@ -534,6 +535,10 @@ it("does not offer a paired weigh-in when all pets are archived", async () => {
     adopted: "",
   };
   person.petDetails = { scooby: pet, "pet-1": { ...pet, name: "B" } };
+  history.mockResolvedValueOnce({
+    ...page("scooby"),
+    petDetails: person.petDetails,
+  });
   await ready(person);
   click("Log weight");
   expect(button("Person + pet")).toBeDisabled();
@@ -588,4 +593,57 @@ it("keeps a rejected rename visible for correction", async () => {
   click("Save profile");
   expect(await screen.findByRole("alert")).toHaveTextContent("Name taken");
   expect(screen.getByLabelText("Pet name")).toHaveValue("Scout");
+});
+
+it.each(["vincent", "jackie", "fiona"])(
+  "opens Scooby with %s selected for paired weighing and walking",
+  async (viewer) => {
+    await ready({ ...page("scooby", [reading()]), viewer });
+    expect(history).toHaveBeenCalledExactlyOnceWith("scooby");
+    await heading("Scooby");
+    expect(screen.getByLabelText("Choose profile")).toHaveValue("scooby");
+    click("Log weight");
+    click("Person + pet");
+    expect(screen.getByLabelText("Person")).toHaveValue(viewer);
+    click("Close");
+    click("Health");
+    await screen.findByRole("button", { name: "Add entry" });
+    click("Add entry");
+    input("Type", "exercise");
+    expect(screen.getByLabelText("Exercised with")).toHaveValue(viewer);
+  },
+);
+it("opens an explicit pet reminder in Health rather than the default dashboard", async () => {
+  const id = "pet-12345678-1234-1234-1234-123456789012";
+  window.history.replaceState(null, "", "/#care=" + id);
+  const data = page(id);
+  data.pets[id] = "Pippin";
+  data.profiles.push(id);
+  await ready(data);
+  expect(history).toHaveBeenCalledExactlyOnceWith(id);
+  await heading("Pippin");
+  await heading("Health");
+  expect(location.hash).toBe("");
+});
+it("opens the viewer when Scooby is archived", async () => {
+  const data = page();
+  data.petDetails = {
+    scooby: {
+      name: "Scooby",
+      archived: true,
+      version: 2,
+      adopted: "",
+      birthday: "",
+      breed: "",
+    },
+  };
+  history
+    .mockResolvedValueOnce(data)
+    .mockResolvedValueOnce({ ...page("vincent"), petDetails: data.petDetails });
+  render(<App />);
+  await heading("No weigh-ins for Vincent yet");
+  expect(history.mock.calls).toEqual([["scooby"], ["vincent"]]);
+  expect(
+    screen.queryByRole("button", { name: "View Scooby’s history" }),
+  ).toBeNull();
 });

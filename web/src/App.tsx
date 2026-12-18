@@ -1068,9 +1068,11 @@ function Tracker({
             ) : (
               <section className="first-reading">
                 <ScalesIcon weight="duotone" size={48} />
-                <h2>No weigh-ins yet</h2>
+                <h2>No weigh-ins for {title} yet</h2>
                 <p>
-                  Log {title}’s first weight or weigh together to start a trend.
+                  {isPet
+                    ? "Log a weight or weigh together to start a trend."
+                    : "This is " + title + "’s personal weight history."}
                 </p>
                 {!isPet && pets.scooby && (
                   <button
@@ -1464,7 +1466,14 @@ export function App() {
           location.pathname + location.search,
         );
         setData({ ...page, health: page.profile === target });
-      } else setData(await api.history());
+      } else {
+        const home = await api.history("scooby");
+        setData(
+          home.petDetails?.scooby?.archived
+            ? await api.history(home.viewer)
+            : home,
+        );
+      }
       setState("ready");
     } catch (e) {
       if (e instanceof api.ApiError && [401, 403].includes(e.status)) {

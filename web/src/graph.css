@@ -371,23 +371,6 @@ dialog.graph-view {
   }
 }
 @media (orientation: landscape) and (min-width: 550px) and (max-height: 579px) {
-  .tracker:has(.summary > .photo-carousel, > .insights) {
-    padding-top: 8px;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 38%;
-    column-gap: 16px;
-  }
-  .tracker:has(.summary > .photo-carousel, > .insights) > * {
-    grid-column: 1/-1;
-  }
-  .tracker:has(.summary > .photo-carousel, > .insights) > header {
-    grid-area: 1/1;
-  }
-  .tracker:has(.summary > .photo-carousel, > .insights) > .profile-tabs {
-    grid-area: 1/2;
-    margin: 0;
-    align-self: center;
-  }
   .summary > .photo-carousel {
     height: clamp(
       146px,

@@ -12,7 +12,7 @@ Open **Settings → Appearance** in either app. **System** is the default and fo
 
 Choose the [web app](#web-app) for a browser or the [Expo app](#expo-app) for a simulator or emulator. Both use the real Python handlers with simulated AWS services. Each server has its own temporary database. No AWS credentials, live account, email delivery or Apple signing are needed.
 
-**Local sign-in** works with `qa@example.org` and code `123456`. Both apps open on Vincent’s profile. The web app starts empty. The Expo app includes sample readings for Vincent and Scooby.
+**Local sign-in** works with `qa@example.org` and code `123456`. The PWA opens on Scooby’s profile. The Expo prototype opens on Vincent’s profile. The web app starts empty. The Expo app includes sample readings for Vincent and Scooby.
 
 ### Set up once
 
@@ -80,7 +80,7 @@ Tap a weigh-in to edit its weight, local date, time or note, or to delete it. Un
 
 ## Shared profiles, graphs and photos
 
-The app opens on the signed-in person’s profile. Tap the name at the top to switch between pets and people. Select **＋ Add pet** in that menu or choose **Settings → Add pet**. Enter a unique pet name of up to 32 characters. Creating the profile opens its empty history. All three approved members can log and manage readings and photos for every pet and person. Adding a pet does not change sign-in permissions.
+The PWA opens on Scooby’s history after sign-in and on reload. The signed-in person is preselected for paired weigh-ins and exercise. A reminder link opens the specified pet’s health journal. Tap the name at the top to switch between pets and people. Select **＋ Add pet** in that menu or choose **Settings → Add pet**. Enter a unique pet name of up to 32 characters. Creating the profile opens its empty history. All three approved members can log and manage readings and photos for every pet and person. Adding a pet does not change sign-in permissions.
 
 ### Pet profiles
 

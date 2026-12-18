@@ -188,7 +188,7 @@ export default function Insights({
     return (
       <section className="first-reading">
         <ChartLineIcon weight="duotone" size={48} />
-        <h2>No weigh-ins yet</h2>
+        <h2>No weigh-ins for {title} yet</h2>
         <p>
           Log {title}’s first weight to start tracking. A second reading will
           show the change.

@@ -1337,3 +1337,116 @@ dialog:has(.pet-form) {
     font-size: 17px;
   }
 }
+
+/* A short display needs one header row and a clear path back to the pet. */
+@media (orientation: landscape) and (min-width: 550px) and (max-height: 579px) {
+  .tracker:has(> .profile-tabs) {
+    --edge-left: max(14px, env(safe-area-inset-left));
+    --edge-right: max(14px, env(safe-area-inset-right));
+    max-width: 920px;
+    padding: max(6px, env(safe-area-inset-top)) var(--edge-right)
+      calc(98px + env(safe-area-inset-bottom)) var(--edge-left);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(290px, 60%);
+    column-gap: 14px;
+    align-content: start;
+  }
+  .tracker:has(> .profile-tabs) > * {
+    grid-column: 1/-1;
+    min-width: 0;
+  }
+  .tracker:has(> .profile-tabs) > header {
+    grid-area: 1/1;
+    gap: 9px;
+  }
+  .tracker:has(> .profile-tabs) > .profile-tabs {
+    grid-area: 1/2;
+    margin: 0;
+    align-self: center;
+    gap: 2px;
+  }
+  .tracker .profile-tabs button,
+  .tracker .profile-tabs:has(button:nth-child(5)) button {
+    font-size: clamp(12px, 2.05vw, 16px);
+  }
+  .tracker header :is(.person-icon, .avatar) {
+    width: 44px;
+    font-size: 22px;
+  }
+  .tracker .portrait-edit {
+    width: 18px;
+    height: 18px;
+    padding: 1px;
+  }
+  .tracker .profile-select h1 {
+    font-size: clamp(18px, 3.3vw, 25px);
+    gap: 3px;
+  }
+  .tracker .profile-select {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .tracker .profile-select small {
+    display: none;
+  }
+  .tracker:has(> .profile-tabs) > footer {
+    max-width: 920px;
+    padding: 6px var(--edge-right) calc(8px + env(safe-area-inset-bottom))
+      var(--edge-left);
+    box-shadow: 0 -4px 8px var(--bg);
+  }
+  .tracker:has(> .profile-tabs) > footer .primary {
+    min-height: 46px;
+  }
+  .first-reading {
+    margin: 16px auto 10px;
+    gap: 8px;
+  }
+  .first-reading > svg {
+    display: none;
+  }
+  .first-reading h2 {
+    font-size: 21px;
+    overflow-wrap: anywhere;
+  }
+  .first-reading p {
+    margin: 0;
+    max-width: none;
+    font-size: 15px;
+  }
+  .first-reading button {
+    padding-block: 5px;
+  }
+  .tracker .install-banner {
+    margin-block: 6px;
+  }
+  .tracker .family-feed > .row:first-child {
+    margin: 4px 0;
+  }
+  .tracker .family-feed h3 {
+    margin: 6px 0 0;
+  }
+  .tracker .summary {
+    margin-block: 10px;
+  }
+  .tracker:has(.install-banner) .summary > .photo-carousel {
+    height: clamp(
+      120px,
+      calc(100dvh - 208px - env(safe-area-inset-bottom)),
+      220px
+    );
+  }
+  .tracker:has(.install-banner) .summary {
+    margin-block: 2px;
+  }
+  .tracker:has(.install-banner) .summary .current {
+    padding-block: 0;
+  }
+  .tracker:has(.install-banner) .summary .now {
+    font-size: 34px;
+  }
+  .tracker:has(.install-banner) .summary .current .present-button {
+    margin-top: 0;
+  }
+}
