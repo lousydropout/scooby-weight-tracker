@@ -1,3 +1,5 @@
+import { useMachine } from "@xstate/react";
+import { photoMachine } from "./flows/photos";
 import { useEffect, useState, useRef } from "react";
 import { XIcon } from "@phosphor-icons/react";
 import PhotoDate, { type WeighIns } from "./PhotoDate";
@@ -33,37 +35,44 @@ export default function ImportPhotos({
   authFailed: (e: unknown) => boolean;
 }) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [reading, setReading] = useState(true);
-  const [progress, setProgress] = useState("");
+  const [state, send] = useMachine(photoMachine);
+  const reading = state.matches("preparing");
+  const busy = state.matches("writing") || state.matches("refreshing");
+  const progress = state.matches("writing")
+    ? "Uploading " +
+      (state.context.index + 1) +
+      " of " +
+      state.context.batch!.jobs.length +
+      "…"
+    : state.matches("refreshing")
+      ? "Refreshing photos…"
+      : "";
   const [fallback, setFallback] = useState("");
   const [confirmation, setConfirmation] = useState(false);
   const [saved, setSaved] = useState(0);
   useEffect(() => {
-    let stale = false;
-    async function read() {
-      for (const { file, day, captured } of batch) {
-        const draft: Draft = {
-          id: crypto.randomUUID(),
-          name: file.name,
-          day: "",
-          caption: "",
-        };
-        try {
-          draft.photo = await prepare(file, captured);
-          draft.day = proposedDate(draft.photo.captured, day);
-        } catch {
-          draft.failure = "Can’t read this file. Try a smaller JPEG or PNG.";
+    send({
+      type: "PREPARE",
+      async run(signal) {
+        for (const { file, day, captured } of batch) {
+          const draft: Draft = {
+            id: crypto.randomUUID(),
+            name: file.name,
+            day: "",
+            caption: "",
+          };
+          try {
+            draft.photo = await prepare(file, captured);
+            draft.day = proposedDate(draft.photo.captured, day);
+          } catch {
+            draft.failure = "Can’t read this file. Try a smaller JPEG or PNG.";
+          }
+          if (signal.aborted) return;
+          setDrafts((list) => [...list, draft]);
         }
-        if (stale) return;
-        setDrafts((list) => [...list, draft]);
-      }
-      setReading(false);
-    }
-    read();
-    return () => {
-      stale = true;
-    };
-  }, [batch]);
+      },
+    });
+  }, [batch, send]);
   const ready = drafts.filter((d) => d.photo);
   const undated = ready.filter((d) => !d.day);
   const nextDate = useRef<HTMLButtonElement>(null);
@@ -73,34 +82,37 @@ export default function ImportPhotos({
       list.map((d) => (d.id === id ? { ...d, ...fields } : d)),
     );
   }
-  async function upload() {
-    if (progress || reading || missing || !ready.length) return;
-    let completed = 0;
-    for (const [i, d] of ready.entries()) {
-      setProgress("Uploading " + (i + 1) + " of " + ready.length + "…");
-      try {
-        await api.changePhoto(profile, {
-          action: "addPhoto",
-          requestId: d.id,
-          day: d.day,
-          caption: d.caption,
-          ...d.photo,
-        });
-        completed++;
-        setSaved((v) => v + 1);
-        setDrafts((list) => list.filter((x) => x.id !== d.id));
-      } catch (e) {
-        if (authFailed(e)) return;
-        patch(d.id, { attempted: true, failure: (e as Error).message });
-        if (e instanceof api.ApiError && !e.status) break;
-      }
-    }
-    setProgress("Refreshing photos…");
-    await sync();
-    setProgress("");
-    if (completed === drafts.length) done(saved + completed);
+  function upload() {
+    if (missing) return;
+    send({
+      type: "SUBMIT",
+      batch: {
+        authFailed,
+        sync,
+        jobs: ready.map((d) => ({
+          id: d.id,
+          write: () =>
+            api.changePhoto(profile, {
+              action: "addPhoto",
+              requestId: d.id,
+              day: d.day,
+              caption: d.caption,
+              ...d.photo,
+            }),
+          saved() {
+            setSaved((v) => v + 1);
+            setDrafts((list) => list.filter((x) => x.id !== d.id));
+          },
+          failed(error) {
+            patch(d.id, { attempted: true, failure: (error as Error).message });
+          },
+        })),
+        complete(ids) {
+          if (ids.size === drafts.length) done(saved + ids.size);
+        },
+      },
+    });
   }
-  const busy = !!progress;
   return (
     <Sheet
       title={confirmation ? "Discard selection?" : "Review photos"}
@@ -113,6 +125,7 @@ export default function ImportPhotos({
       }
       busy={busy}
     >
+      {state.context.error && <p role="alert">{state.context.error}</p>}
       {confirmation ? (
         <>
           <p>

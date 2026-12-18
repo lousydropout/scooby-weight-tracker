@@ -1,10 +1,10 @@
+import { useTransport, useFrame } from "./flows/playback";
 import { dayDate, type PhotoMeta } from "./gallery";
 import type { Mode } from "./playback";
 import {
   lazy,
   Suspense,
   useLayoutEffect,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -74,8 +74,14 @@ export default function Presentation({
   const [settings, configure] = useState(false);
   const [captions, setCaptions] = useState(true);
   const [movie, openMovie] = useState<React.ComponentProps<typeof Movie>>();
-  const [selected, select] = useState("");
-  const [playing, play] = useState(false);
+  const transport = useTransport();
+  const { position: selected, playing, send } = transport;
+  function pause() {
+    send({ type: "PAUSE" });
+  }
+  function select(position: string) {
+    send({ type: "SEEK", position });
+  }
   const [speed, setSpeed] = useState(1);
   const all = useMemo(() => samples(rows), [rows]);
 
@@ -89,7 +95,7 @@ export default function Presentation({
   );
   const { readings, frames, pictures, nextPhotos } = show;
   function preview(review: boolean) {
-    play(false);
+    pause();
     openMovie({
       title,
       profile,
@@ -147,38 +153,20 @@ export default function Presentation({
   useLayoutEffect(() => {
     const modal = dialog.current!;
     modal.showModal();
-    function visibility() {
-      if (document.hidden) play(false);
-    }
-    document.addEventListener("visibilitychange", visibility);
-    return () => {
-      modal.close();
-      document.removeEventListener("visibilitychange", visibility);
-    };
+    return () => modal.close();
   }, []);
-  useEffect(() => {
-    if (!active) {
-      play(false);
-      return;
-    }
-    if (loading) return;
-    const timer = window.setTimeout(() => select(nextId), delay);
-    return () => window.clearTimeout(timer);
-  }, [active, delay, loading, nextId]);
+  useFrame(transport, nextId, delay, loading);
   function seek(i: number) {
-    play(false);
     select(frames[i].id);
   }
   function toggle() {
     if (atEnd) {
-      select("");
       setSeed(Math.floor(Math.random() * 4294967296));
-    }
-    play(!active);
+      send({ type: "REPLAY" });
+    } else send({ type: active ? "PAUSE" : "PLAY" });
   }
   function change(value: string, through = "") {
     setEnd(through);
-    play(false);
     select("");
     setStart(value);
   }
@@ -259,7 +247,7 @@ export default function Presentation({
             aria-label="Presentation options"
             title="Presentation options"
             onClick={() => {
-              play(false);
+              pause();
               configure(true);
             }}
           >
@@ -280,7 +268,7 @@ export default function Presentation({
               aria-label="Start date"
               type="date"
               min="1900-01-01"
-              onFocus={() => play(false)}
+              onFocus={() => pause()}
               max={end || dayInput(dayNumber(new Date()))}
               value={start}
               onChange={(e) => change(e.target.value, end)}
@@ -340,7 +328,7 @@ export default function Presentation({
                         className="edit-point"
                         aria-haspopup="dialog"
                         onClick={() => {
-                          play(false);
+                          pause();
                           edit(row);
                         }}
                       >
@@ -353,7 +341,7 @@ export default function Presentation({
                         className="edit-point"
                         aria-haspopup="dialog"
                         onClick={() => {
-                          play(false);
+                          pause();
                           add(dayInput(step.day));
                         }}
                       >
@@ -395,7 +383,7 @@ export default function Presentation({
                     <button
                       className="link"
                       onClick={() => {
-                        play(false);
+                        pause();
                         retry();
                       }}
                     >

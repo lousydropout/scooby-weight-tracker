@@ -286,3 +286,71 @@ it("checks original downloads against the stored digest", async () => {
     else await expect(blob).rejects.toThrow(/verification/);
   }
 });
+it("discards a late refresh without overwriting a new session", async () => {
+  let finish!: (r: Response) => void;
+  vi.mocked(fetch).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const old = api.refresh();
+  api.clearAccess();
+  tokens("current");
+  await api.refresh();
+  finish(Response.json({ token: "old", expiresIn: 900 }));
+  await expect(old).rejects.toMatchObject({ status: 409 });
+  reply(page());
+  await api.history();
+  expect(request(2).headers).toMatchObject({ Authorization: "Bearer current" });
+});
+it("does not replay a late unauthorized write across sign-out", async () => {
+  tokens();
+  await api.refresh();
+  let finish!: (r: Response) => void;
+  vi.mocked(fetch).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const write = api.save("scooby", {
+    action: "add",
+    requestId: "old",
+    weight: "12",
+  });
+  reply({});
+  await api.logout();
+  finish(Response.json({}, { status: 401 }));
+  await expect(write).rejects.toMatchObject({ status: 409 });
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+it("does not commit photo metadata when a session ends during the original upload", async () => {
+  tokens();
+  reply({ url: "https://storage.test/put", checksum: "checksum" });
+  vi.mocked(fetch).mockImplementationOnce(async () => {
+    api.clearAccess();
+    return new Response("", { status: 200 });
+  });
+  await expect(
+    api.changePhoto("scooby", {
+      action: "addPhoto",
+      file: new File(["abc"], "photo.jpg"),
+    }),
+  ).rejects.toMatchObject({ status: 409 });
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(request(1).body.action).toBe("uploadOriginal");
+});
+
+it("suppresses a second 401 returned after another session takes over", async () => {
+  tokens();
+  reply({}, 401);
+  tokens("rotated");
+  vi.mocked(fetch).mockImplementationOnce(async () => {
+    api.clearAccess();
+    return Response.json({}, { status: 401 });
+  });
+  await expect(api.history()).rejects.toMatchObject({ status: 409 });
+  expect(fetch).toHaveBeenCalledTimes(4);
+});

@@ -1,3 +1,4 @@
+import { saveOriginal } from "./flows/original";
 import { prepare } from "./prepare";
 import { clearPictures } from "./pictureCache";
 import type { Original, PhotoMeta } from "./gallery";
@@ -14,8 +15,15 @@ export class ApiError extends Error {
 }
 let access = "",
   expiry = 0;
+let generation = 0;
+function checkSession(start: number) {
+  if (start !== generation)
+    throw new ApiError("Session changed. Try again.", 409);
+}
 let refreshing: Promise<void> | undefined;
 export function clearAccess() {
+  generation++;
+  refreshing = undefined;
   clearPictures();
   access = "";
   expiry = 0;
@@ -56,16 +64,20 @@ async function request(path: string, body?: object, token?: string) {
   }
 }
 async function session(data: object) {
+  const start = generation;
   const result = await request("/auth/session", data);
+  checkSession(start);
   if (!result.token) throw new ApiError("Sign in again.", 401);
   access = result.token;
   expiry = Date.now() + result.expiresIn * 1000 - 30000;
 }
 export async function refresh() {
-  if (!refreshing)
-    refreshing = session({ action: "refresh" }).finally(() => {
-      refreshing = undefined;
+  if (!refreshing) {
+    const pending = session({ action: "refresh" }).finally(() => {
+      if (refreshing === pending) refreshing = undefined;
     });
+    refreshing = pending;
+  }
   return refreshing;
 }
 export const sendCode = async (email: string): Promise<string> =>
@@ -73,17 +85,28 @@ export const sendCode = async (email: string): Promise<string> =>
 export const signIn = (email: string, code: string, challenge: string) =>
   session({ action: "verify", email, code, session: challenge });
 export async function logout() {
+  if (refreshing) await refreshing.catch(() => {});
   await request("/auth/session", { action: "logout" });
   clearAccess();
 }
 async function authenticated(path: string, body?: object) {
-  if (Date.now() >= expiry) await refresh();
+  const start = generation;
   try {
-    return await request(path, body, access);
-  } catch (e) {
-    if (!(e instanceof ApiError) || e.status !== 401) throw e;
-    await refresh();
-    return request(path, body, access);
+    if (Date.now() >= expiry) await refresh();
+    checkSession(start);
+    const token = access;
+    try {
+      return await request(path, body, token);
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status !== 401) throw e;
+      checkSession(start);
+      if (token === access) await refresh();
+      checkSession(start);
+      return await request(path, body, access);
+    }
+  } finally {
+    // Neither a stale success nor a late 401 can affect the next session.
+    checkSession(start);
   }
 }
 export async function setGoals(
@@ -160,15 +183,12 @@ export async function history(profile = "me"): Promise<HistoryPage> {
   return data;
 }
 export async function save(profile: string, change: Change): Promise<Reading> {
-  const result = await authenticated(
-    "/" + encodeURIComponent(profile),
-    change.galleryPhoto?.file
-      ? {
-          ...change,
-          galleryPhoto: await withOriginal(profile, change.galleryPhoto),
-        }
-      : change,
-  );
+  const path = "/" + encodeURIComponent(profile);
+  const result = change.galleryPhoto?.file
+    ? await withOriginal(profile, change.galleryPhoto, (galleryPhoto) =>
+        authenticated(path, { ...change, galleryPhoto }),
+      )
+    : await authenticated(path, change);
   if (!result.record?.id)
     throw new ApiError("Couldn’t confirm the save. Try again.", 502);
   return result.record;
@@ -219,9 +239,8 @@ export async function changePhoto(
   profile: string,
   body: object,
 ): Promise<import("./gallery").PhotoMeta> {
-  const result = await authenticated(
-    "/" + encodeURIComponent(profile),
-    await withOriginal(profile, body),
+  const result = await withOriginal(profile, body, (payload) =>
+    authenticated("/" + encodeURIComponent(profile), payload),
   );
   if (!result.image?.id)
     throw new ApiError("Could not confirm photo upload.", 502);
@@ -274,42 +293,60 @@ export async function sha256(file: Blob) {
   ).join("");
 }
 
-async function withOriginal(profile: string, body: object) {
-  if (!("file" in body) || !(body.file instanceof File)) return body;
+async function withOriginal<T>(
+  profile: string,
+  body: object,
+  commit: (payload: object) => Promise<T>,
+) {
+  if (!("file" in body) || !(body.file instanceof File)) return commit(body);
   const { file, ...payload } = body;
-  const original: Original = {
-    filename: file.name,
-    size: file.size,
-    sha256: await sha256(file),
-  };
-  const plan = await authenticated("/" + encodeURIComponent(profile), {
-    action: "uploadOriginal",
-    ...original,
+  const start = generation;
+  let original: Original;
+  let plan: { url: string; checksum: string };
+  return saveOriginal({
+    async authorize() {
+      original = {
+        filename: file.name,
+        size: file.size,
+        sha256: await sha256(file),
+      };
+      checkSession(start);
+      plan = await authenticated("/" + encodeURIComponent(profile), {
+        action: "uploadOriginal",
+        ...original,
+      });
+      if (!plan.url || !plan.checksum)
+        throw new ApiError("Couldn’t start original upload.", 502);
+    },
+    async upload() {
+      checkSession(start);
+      try {
+        const result = await fetch(plan.url, {
+          method: "PUT",
+          body: file,
+          credentials: "omit",
+          headers: {
+            "Content-Type": "application/octet-stream",
+            "If-None-Match": "*",
+            "x-amz-checksum-sha256": plan.checksum,
+          },
+          signal: AbortSignal.timeout(180000),
+        });
+        // An identical object may already exist after an interrupted operation.
+        // The API verifies the stored checksum and size in either case.
+        if (!result.ok && result.status !== 412) throw Error();
+      } catch {
+        throw new ApiError(
+          "Original upload interrupted. Check your connection and retry.",
+          0,
+        );
+      }
+    },
+    commit() {
+      checkSession(start);
+      return commit({ ...payload, original });
+    },
   });
-  if (!plan.url || !plan.checksum)
-    throw new ApiError("Couldn’t start original upload.", 502);
-  try {
-    const result = await fetch(plan.url, {
-      method: "PUT",
-      body: file,
-      credentials: "omit",
-      headers: {
-        "Content-Type": "application/octet-stream",
-        "If-None-Match": "*",
-        "x-amz-checksum-sha256": plan.checksum,
-      },
-      signal: AbortSignal.timeout(180000),
-    });
-    // An identical object may already exist after an interrupted operation.
-    // The API verifies the stored checksum and size in either case.
-    if (!result.ok && result.status !== 412) throw Error();
-  } catch {
-    throw new ApiError(
-      "Original upload interrupted. Check your connection and retry.",
-      0,
-    );
-  }
-  return { ...payload, original };
 }
 
 export async function originalFile(

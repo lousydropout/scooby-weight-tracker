@@ -1,3 +1,5 @@
+import { useMachine } from "@xstate/react";
+import { careSaveMachine } from "./flows/exercise";
 import { lazy, Suspense, useState } from "react";
 import {
   PlusIcon,
@@ -22,7 +24,6 @@ import { dayDate, byDay, type PhotoMeta } from "./gallery";
 import type { PetDetails } from "./pets";
 import type { Milestone } from "./memoryData";
 import { Sheet } from "./Sheet";
-import * as api from "./api";
 import Splits from "./Splits";
 import { Exercise } from "./Exercise";
 import Push from "./Push";
@@ -76,8 +77,21 @@ function Editor({
     entry ? value : { ...value, withPerson: viewer },
   );
   const [mode, confirm] = useState(draft.mode);
-  const [busy, wait] = useState(false);
-  const [error, report] = useState("");
+  const [saveState, sendSave] = useMachine(
+    careSaveMachine.provide({
+      actions: {
+        saved: (_, result) => {
+          updated(result);
+          close();
+        },
+        failed: (_, { cause }) => {
+          authFailed(cause);
+        },
+      },
+    }),
+  );
+  const busy = saveState.matches("saving"),
+    error = saveState.context.error;
   const [requestId] = useState(() => crypto.randomUUID());
   const patch = (changes: Partial<CareFields>) =>
     set((old) => ({ ...old, ...changes }));
@@ -95,7 +109,7 @@ function Editor({
     !changed &&
     elapsed === value.seconds &&
     value.startTime === fields.startTime;
-  async function submit() {
+  function submit() {
     if (busy) return;
     const action =
       mode === "delete"
@@ -124,23 +138,20 @@ function Editor({
               : {}),
           }
         : {};
-    wait(true);
-    report("");
-    try {
-      const result = await api.changeCare(profile, {
-        ...data,
-        ...activity,
-        action,
-        requestId: entry ? crypto.randomUUID() : requestId,
-        id: entry?.id,
-        version: entry?.version,
-      });
-      updated(result);
-      close();
-    } catch (e) {
-      if (!authFailed(e)) report((e as Error).message);
-      wait(false);
-    }
+    sendSave({
+      type: "SAVE",
+      request: {
+        profile,
+        body: {
+          ...data,
+          ...activity,
+          action,
+          requestId: entry ? crypto.randomUUID() : requestId,
+          id: entry?.id,
+          version: entry?.version,
+        },
+      },
+    });
   }
   const [dirty, mark] = useState(!!recorded);
   return (

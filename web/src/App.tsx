@@ -1,3 +1,10 @@
+import { useMachine } from "@xstate/react";
+import {
+  createSignIn,
+  denied,
+  sessionMachine,
+  type TrackerPage,
+} from "./flows/auth";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import {
@@ -68,45 +75,36 @@ function Avatar() {
 }
 function SignIn({ done, banner }: { done: () => void; banner: ReactNode }) {
   const [email, setEmail] = useState(""),
-    [challenge, setChallenge] = useState(""),
     [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [wait, setWait] = useState(0);
-  useEffect(() => {
-    if (wait > 0) {
-      const timer = setTimeout(() => setWait((n) => n - 1), 1000);
-      return () => clearTimeout(timer);
-    }
-  }, [wait]);
-  async function send() {
-    if (busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      setChallenge(await api.sendCode(email.trim()));
-      setWait(45);
-      setCode("");
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+  const challengeId = useRef("");
+  const fields = useRef({ email: "", code: "" });
+  const [logic] = useState(() =>
+    createSignIn({
+      async request() {
+        challengeId.current = await api.sendCode(fields.current.email);
+        setCode("");
+      },
+      verify: () =>
+        api.signIn(
+          fields.current.email,
+          fields.current.code,
+          challengeId.current,
+        ),
+      complete: done,
+    }),
+  );
+  const [login, dispatch] = useMachine(logic);
+  const { wait, error } = login.context;
+  const challenge = login.matches("code") || login.matches("resending");
+  const busy =
+    !login.matches("email") && !login.matches({ code: { form: "editing" } });
+  function send() {
+    dispatch({ type: "REQUEST" });
   }
-  async function submit(e: FormEvent) {
+  function submit(e: FormEvent) {
     e.preventDefault();
-    if (busy) return;
-    if (!challenge) return send();
-    setBusy(true);
-    setError("");
-    try {
-      await api.signIn(email.trim(), code, challenge);
-      done();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    fields.current = { email: email.trim(), code };
+    dispatch({ type: challenge ? "VERIFY" : "REQUEST" });
   }
   return (
     <main className="login">
@@ -127,6 +125,7 @@ function SignIn({ done, banner }: { done: () => void; banner: ReactNode }) {
           <label>
             Email address
             <input
+              disabled={busy}
               autoComplete="email"
               type="email"
               required
@@ -141,6 +140,7 @@ function SignIn({ done, banner }: { done: () => void; banner: ReactNode }) {
             <input
               type="text"
               inputMode="numeric"
+              readOnly={busy}
               autoComplete="one-time-code"
               autoFocus
               required
@@ -162,8 +162,8 @@ function SignIn({ done, banner }: { done: () => void; banner: ReactNode }) {
             className="link"
             disabled={busy}
             onClick={() => {
-              setChallenge("");
-              setError("");
+              challengeId.current = "";
+              dispatch({ type: "CHANGE" });
               setCode("");
             }}
           >
@@ -214,18 +214,15 @@ function makeRoster(page: HistoryPage) {
     profiles: page.profiles.filter((id) => !details[id]?.archived),
   };
 }
-type TrackerPage = HistoryPage & {
-  health?: boolean;
-  confirmation?: string;
-  insights?: boolean;
-  activity?: boolean;
-};
 function Tracker({
   page,
   switchTo,
   target,
   setTarget,
   exit,
+  logout,
+  signingOut,
+  logoutFailed,
   banner,
   onInstall,
   appearance,
@@ -236,6 +233,9 @@ function Tracker({
   setTarget: (value?: Target) => void;
   switchTo: (data: TrackerPage) => void;
   exit: () => void;
+  logout: () => void;
+  signingOut: boolean;
+  logoutFailed: boolean;
   banner: ReactNode;
   onInstall?: () => void;
 }) {
@@ -298,9 +298,10 @@ function Tracker({
     undefined,
   );
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [busy, setBusy] = useState(false),
+  const [working, setBusy] = useState(false),
     [error, setError] = useState(""),
     [sync, setSync] = useState("");
+  const busy = working || signingOut;
   const [toast, setToast] = useState<{ text: string; undo?: Reading } | null>(
     page.confirmation ? { text: page.confirmation } : null,
   );
@@ -341,8 +342,7 @@ function Tracker({
     setPresenting(range ?? true);
   }
   function authFailed(e: unknown) {
-    if (e instanceof api.ApiError && [401, 403].includes(e.status)) {
-      api.clearAccess();
+    if (denied(e)) {
       exit();
       return true;
     }
@@ -594,20 +594,19 @@ function Tracker({
       lock.current = false;
     }
   }
-  async function signOut() {
-    setBusy(true);
-    lock.current = true;
+  function signOut() {
+    if (lock.current) return;
     rev.current++;
-    try {
-      await api.logout();
-      exit();
-    } catch {
-      setError("Reconnect to finish signing out.");
-    } finally {
-      setBusy(false);
-      lock.current = false;
-    }
+    lock.current = true;
+    setError("");
+    logout();
   }
+  useEffect(() => {
+    if (logoutFailed) {
+      lock.current = false;
+      setError("Reconnect to finish signing out.");
+    }
+  }, [logoutFailed]);
   function act(action: "restore" | "delete", row: Reading) {
     commit({
       action,
@@ -1440,52 +1439,18 @@ function Tracker({
 export function App() {
   const appearance = useAppearance();
   const install = useInstallGuide();
-  const [state, setState] = useState<"loading" | "login" | "ready" | "failed">(
-    "loading",
-  );
-  const [data, setData] = useState<TrackerPage | null>(null);
   const [targets, setTargets] = useState<Record<string, Target | undefined>>(
     {},
   );
-  function exit() {
-    setTargets({});
-    setData(null);
-    setState("login");
+  const [session, send] = useMachine(
+    sessionMachine.provide({ actions: { reset: () => setTargets({}) } }),
+  );
+  const { page: data, logoutFailed } = session.context;
+  const state = session.value;
+  function open() {
+    send({ type: "OPEN" });
   }
-  async function open() {
-    setState("loading");
-    try {
-      const target = location.hash.match(
-        /^#care=(scooby|pet-[0-9a-f-]{36})$/,
-      )?.[1];
-      if (target) {
-        const page = await api.history(target).catch(() => api.history());
-        window.history.replaceState(
-          null,
-          "",
-          location.pathname + location.search,
-        );
-        setData({ ...page, health: page.profile === target });
-      } else {
-        const home = await api.history("scooby");
-        setData(
-          home.petDetails?.scooby?.archived
-            ? await api.history(home.viewer)
-            : home,
-        );
-      }
-      setState("ready");
-    } catch (e) {
-      if (e instanceof api.ApiError && [401, 403].includes(e.status)) {
-        api.clearAccess();
-        exit();
-      } else setState("failed");
-    }
-  }
-  useEffect(() => {
-    open();
-  }, []);
-  if (state === "login" || state === "ready")
+  if (state === "login" || state === "ready" || state === "signingOut")
     return (
       <>
         {state === "login" ? (
@@ -1494,7 +1459,7 @@ export function App() {
           <Tracker
             key={data!.profile}
             page={data!}
-            switchTo={setData}
+            switchTo={(page) => send({ type: "SWITCH", page })}
             target={targets[data!.profile]}
             setTarget={(value) =>
               setTargets((previous) => ({
@@ -1502,7 +1467,10 @@ export function App() {
                 [data!.profile]: value,
               }))
             }
-            exit={exit}
+            exit={() => send({ type: "EXPIRED" })}
+            logout={() => send({ type: "LOGOUT" })}
+            signingOut={state === "signingOut"}
+            logoutFailed={logoutFailed}
             banner={install.banner}
             onInstall={install.show}
             appearance={<ThemePicker {...appearance} />}

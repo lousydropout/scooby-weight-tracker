@@ -1,4 +1,6 @@
-import { useState, useRef, useEffect } from "react";
+import { useMachine } from "@xstate/react";
+import { photoMachine } from "./flows/photos";
+import { useState, useRef } from "react";
 import { Sheet } from "./Sheet";
 import { jpegUrl, captureLabel, type PhotoMeta } from "./gallery";
 import { prepare } from "./prepare";
@@ -68,19 +70,23 @@ export default function RestoreOriginals({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [reviews, set] = useState<Review[]>([]);
-  const [status, report] = useState("");
+  const [comparison, report] = useState("");
   const [message, tell] = useState("");
-  const [saving, save] = useState(false);
+  const [state, send] = useMachine(photoMachine);
+  const saving = state.matches("writing") || state.matches("refreshing");
+  const status = state.matches("writing")
+    ? "Restoring · " +
+      (state.context.index + 1) +
+      " of " +
+      state.context.batch!.jobs.length
+    : state.matches("refreshing")
+      ? "Refreshing photos…"
+      : state.matches("preparing")
+        ? comparison
+        : "";
   const [count, restored] = useState(0);
-  const cancel = useRef(false);
-  useEffect(() => {
-    cancel.current = false;
-    return () => {
-      cancel.current = true;
-    };
-  }, []);
   const eligible = images.filter((p) => !p.deleted && !p.original);
-  async function compare(files: File[]) {
+  async function compare(files: File[], signal: AbortSignal) {
     if (!files.length) return;
     report("Checking gallery…");
     tell("");
@@ -88,7 +94,7 @@ export default function RestoreOriginals({
     const load = thumbnailCache(profile);
     let skipped = 0;
     for (let i = 0; i < eligible.length; i += 5) {
-      if (cancel.current) return;
+      if (signal.aborted) return;
       report("Checking gallery · " + (i + 1) + " of " + eligible.length);
       await Promise.all(
         eligible.slice(i, i + 5).map(async (image) => {
@@ -103,6 +109,7 @@ export default function RestoreOriginals({
         }),
       );
     }
+    if (signal.aborted) return;
     if (!album.length) {
       tell("Couldn’t load gallery photos. Please retry.");
       report("");
@@ -110,7 +117,7 @@ export default function RestoreOriginals({
     }
     const batch: Review[] = [];
     for (const [i, file] of files.entries()) {
-      if (cancel.current) return;
+      if (signal.aborted) return;
       report("Comparing · " + (i + 1) + " of " + files.length);
       try {
         const { thumb, captured } = await prepare(file);
@@ -129,7 +136,7 @@ export default function RestoreOriginals({
         skipped++;
       }
     }
-    if (cancel.current) return;
+    if (signal.aborted) return;
     set(batch);
     report("");
     tell(
@@ -148,39 +155,48 @@ export default function RestoreOriginals({
   function patch(r: Review, fields: Partial<Review>) {
     set((list) => list.map((v) => (v === r ? { ...r, ...fields } : v)));
   }
-  async function attach() {
-    if (duplicate || saving || !chosen.length) return;
-    save(true);
-    const saved = new Set<string>();
-    for (const [i, r] of chosen.entries()) {
-      report("Restoring · " + (i + 1) + " of " + chosen.length);
-      const { id, version } = r.choices[r.index].image;
-      try {
-        await api.changePhoto(profile, {
-          action: "attachOriginal",
-          file: r.file,
-          id,
-          version,
-          requestId: r.requestId,
-        });
-        saved.add(id);
-      } catch (e) {
-        if (authFailed(e)) return;
-        patch(r, { failure: (e as Error).message });
-      }
-    }
-    await sync();
-    restored((n) => n + saved.size);
-    set((list) =>
-      list
-        .filter((r) => !r.checked || !saved.has(r.choices[r.index].image.id))
-        .map((r) => {
-          const choices = r.choices.filter((c) => !saved.has(c.image.id));
-          return { ...r, choices, index: choices.indexOf(r.choices[r.index]) };
+  function attach() {
+    send({
+      type: "SUBMIT",
+      batch: {
+        authFailed,
+        sync,
+        jobs: chosen.map((r) => {
+          const { id, version } = r.choices[r.index].image;
+          return {
+            id,
+            write: () =>
+              api.changePhoto(profile, {
+                action: "attachOriginal",
+                file: r.file,
+                id,
+                version,
+                requestId: r.requestId,
+              }),
+            failed(error) {
+              patch(r, { failure: (error as Error).message });
+            },
+          };
         }),
-    );
-    save(false);
-    report("");
+        complete(saved) {
+          restored((n) => n + saved.size);
+          set((list) =>
+            list
+              .filter(
+                (r) => !r.checked || !saved.has(r.choices[r.index].image.id),
+              )
+              .map((r) => {
+                const choices = r.choices.filter((c) => !saved.has(c.image.id));
+                return {
+                  ...r,
+                  choices,
+                  index: choices.indexOf(r.choices[r.index]),
+                };
+              }),
+          );
+        },
+      },
+    });
   }
   return (
     <Sheet
@@ -204,6 +220,7 @@ export default function RestoreOriginals({
         </p>
       )}
       {status && <p role="status">{status}</p>}
+      {state.context.error && <p role="alert">{state.context.error}</p>}
       {message && <p>{message}</p>}
       {!status && !reviews.length && eligible.length > 0 && (
         <>
@@ -215,7 +232,11 @@ export default function RestoreOriginals({
             accept="image/*"
             aria-label="Choose originals"
             onChange={(e) => {
-              void compare(Array.from(e.target.files ?? []));
+              const files = Array.from(e.target.files ?? []);
+              send({
+                type: "PREPARE",
+                run: (signal) => compare(files, signal),
+              });
               e.target.value = "";
             }}
           />

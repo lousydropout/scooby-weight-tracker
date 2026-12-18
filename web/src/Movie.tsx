@@ -1,3 +1,6 @@
+import { useMachine } from "@xstate/react";
+import { videoMachine } from "./flows/video";
+import { useFrame, useTransport } from "./flows/playback";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftIcon,
@@ -20,10 +23,10 @@ import {
 } from "./story";
 import { width, height, paint } from "./storyCanvas";
 import { usePictures } from "./usePictures";
-import * as api from "./api";
+
 import "./graph.css";
-import { milestones, type Moment } from "./memoryData";
-import { dayOf } from "./gallery";
+import { type Moment } from "./memoryData";
+
 import "./movie.css";
 
 type Options = {
@@ -219,15 +222,20 @@ function Preview({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const previous = useRef<HTMLCanvasElement>(null);
-  const [index, go] = useState(0);
-  const [playing, play] = useState(false);
+  const transport = useTransport();
+  const { playing, send } = transport;
+  const index = Number(transport.position);
   const [ready, mark] = useState(-1);
   const [broken, setBroken] = useState(false);
-  const [file, setFile] = useState<File>();
   const [url, setUrl] = useState("");
-  const [error, setError] = useState("");
-  const [done, progress] = useState<number>();
-  const job = useRef<AbortController | undefined>(undefined);
+  const [movie, dispatch] = useMachine(videoMachine);
+  const { done, error } = movie.context;
+  const busy = movie.matches("exporting");
+  const file = busy ? undefined : movie.context.file;
+  useLayoutEffect(() => {
+    setBusy(busy);
+    return () => setBusy(false);
+  }, [busy, setBusy]);
   const cards = story.cards,
     card = cards[index],
     last = index === cards.length - 1;
@@ -238,17 +246,12 @@ function Preview({
   );
   const failed = broken || (!!card.picture && src === null);
   const waiting = ready !== index;
-  const busy = done !== undefined;
-  useEffect(() => {
-    function pause() {
-      if (document.hidden) play(false);
-    }
-    document.addEventListener("visibilitychange", pause);
-    return () => {
-      document.removeEventListener("visibilitychange", pause);
-      job.current?.abort();
-    };
-  }, []);
+  useFrame(
+    transport,
+    last ? undefined : String(index + 1),
+    card.duration,
+    waiting || failed,
+  );
   useEffect(() => {
     if (!file) return;
     const link = URL.createObjectURL(file);
@@ -286,109 +289,12 @@ function Preview({
       current = false;
     };
   }, [story, card, index, src]);
-  useEffect(() => {
-    if (!playing || waiting || failed) return;
-    if (last) {
-      play(false);
-      return;
-    }
-    const t = setTimeout(() => go((i) => i + 1), card.duration);
-    return () => clearTimeout(t);
-  }, [playing, waiting, failed, last, card]);
   function seek(i: number) {
-    play(false);
-    go(i);
+    send({ type: "SEEK", position: String(i) });
   }
-  function cancel() {
-    job.current?.abort();
-    job.current = undefined;
-    progress(undefined);
-    setBusy(false);
-  }
-  async function create() {
-    if (job.current) return;
-    const ctl = new AbortController();
-    job.current = ctl;
-    play(false);
-    progress(0);
-    setBusy(true);
-    setError("");
-    try {
-      const { encodeStory } = await import("./encodeStory");
-      const video = await encodeStory(
-        story,
-        profile,
-        ctl.signal,
-        (n) => {
-          if (!ctl.signal.aborted) progress(n);
-        },
-        reduced,
-      );
-      ctl.signal.throwIfAborted();
-      // Never publish a new image under an older preview or caption.
-      const fresh = await api.history(profile);
-      const current = milestones(
-        fresh.milestones ?? [],
-        fresh.petDetails?.[profile],
-        dayOf(new Date()),
-      ).events;
-      if (
-        story.cards.some(
-          (c) =>
-            c.milestone &&
-            !current.some(
-              (e) =>
-                e.id === c.milestone!.id &&
-                e.version === c.milestone!.version &&
-                e.title === c.headline &&
-                e.day === c.day,
-            ),
-        )
-      )
-        throw Error(
-          "Milestones changed. Refresh history before exporting again.",
-        );
-      const versions = new Map(
-        fresh.images?.filter((i) => !i.deleted).map((i) => [i.id, i.version]),
-      );
-      const legacy = new Map(
-        fresh.records
-          .filter((r) => !r.deleted && r.hasPhoto)
-          .map((r) => [r.id, r.version]),
-      );
-      if (
-        cards.some(
-          ({ picture: p }) =>
-            p && (p.legacy ? legacy : versions).get(p.id) !== p.version,
-        )
-      )
-        throw Error("Photos changed. Refresh history before exporting again.");
-      const saved = new Map(
-        fresh.records.filter((r) => !r.deleted).map((r) => [r.id, r.version]),
-      );
-      if (story.points.some(({ row }) => saved.get(row.id) !== row.version))
-        throw Error(
-          "Weigh-ins changed. Refresh history before exporting again.",
-        );
-      if (!ctl.signal.aborted) setFile(video);
-    } catch (e) {
-      if (!ctl.signal.aborted)
-        setError(
-          e instanceof Error && e.message
-            ? e.message
-            : "Couldn’t create this video. Try again.",
-        );
-    } finally {
-      if (job.current === ctl) cancel();
-    }
-  }
-  async function share() {
-    try {
-      await navigator.share({ files: [file!] });
-    } catch (e) {
-      if ((e as Error).name !== "AbortError")
-        setError("Sharing is unavailable. Download the file instead.");
-    }
+  function create() {
+    send({ type: "PAUSE" });
+    dispatch({ type: "CREATE", story, profile, reduced });
   }
   return (
     <>
@@ -454,7 +360,7 @@ function Preview({
           <div className="row">
             <button
               aria-label="Previous card"
-              disabled={!index}
+              disabled={busy || !index}
               onClick={() => seek(index - 1)}
             >
               <CaretLeftIcon />
@@ -464,8 +370,7 @@ function Preview({
               className="link"
               disabled={busy}
               onClick={() => {
-                if (last) go(0);
-                play(!playing);
+                send({ type: last ? "REPLAY" : playing ? "PAUSE" : "PLAY" });
               }}
             >
               {playing ? (
@@ -476,6 +381,7 @@ function Preview({
             </button>
             <input
               type="range"
+              disabled={busy}
               aria-label="Video position"
               value={index}
               min={0}
@@ -484,7 +390,7 @@ function Preview({
             />
             <button
               aria-label="Next card"
-              disabled={last}
+              disabled={busy || last}
               onClick={() => seek(index + 1)}
             >
               <CaretRightIcon />
@@ -496,7 +402,7 @@ function Preview({
             <span role="status">
               Creating video · {done} / {cards.length}
             </span>
-            <button onClick={cancel}>Cancel</button>
+            <button onClick={() => dispatch({ type: "CANCEL" })}>Cancel</button>
           </div>
         ) : file && url ? (
           <div className="row">
@@ -505,7 +411,11 @@ function Preview({
               Save {file.type === "video/mp4" ? "MP4" : "WebM"}
             </a>
             {navigator.canShare?.({ files: [file] }) && (
-              <button className="link" onClick={share}>
+              <button
+                className="link"
+                disabled={movie.matches("sharing")}
+                onClick={() => dispatch({ type: "SHARE" })}
+              >
                 <ShareNetworkIcon />
                 Share
               </button>
