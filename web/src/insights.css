@@ -1,0 +1,322 @@
+.insights {
+  --trend: var(--pale);
+  font-variant-numeric: tabular-nums;
+  display: grid;
+  gap: 26px;
+  margin-top: 24px;
+}
+.insight-trend,
+.insight-detail {
+  min-width: 0;
+}
+.insight-summary {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 19px;
+}
+.insight-summary > button,
+.insight-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: flex-start;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+}
+.insight-summary > div {
+  align-items: flex-end;
+  text-align: right;
+}
+.insight-summary strong {
+  color: var(--text);
+  font-size: clamp(32px, 10.5vw, 44px);
+  line-height: 1.14;
+  letter-spacing: -0.05em;
+}
+.insight-summary > div strong {
+  color: var(--trend);
+  font-size: clamp(26px, 8.5vw, 34px);
+  line-height: 1.45;
+}
+.insight-summary strong span {
+  font-size: 0.56em;
+  letter-spacing: -0.03em;
+}
+.insight-summary button:hover strong {
+  color: var(--mint);
+}
+.periods {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 3px;
+  background: var(--surface);
+  border-radius: 15px;
+}
+.periods button {
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.periods button[aria-pressed="true"] {
+  background: var(--mint);
+  color: var(--on-accent);
+}
+.insight-plot {
+  position: relative;
+  padding: 18px 0 30px;
+}
+.insight-plot .graph-area {
+  height: clamp(135px, 20vh, 190px);
+  min-height: 0;
+  margin: 0 9px 0 47px;
+}
+.insight-plot .expand-graph {
+  align-items: flex-end;
+  justify-content: center;
+}
+.insight-legend {
+  display: flex;
+  gap: clamp(7px, 2.6vw, 14px);
+  align-items: center;
+  color: var(--muted);
+  font-size: 13px;
+  min-height: 42px;
+}
+.insight-legend small {
+  font-size: inherit;
+}
+.insight-legend b {
+  margin-left: auto;
+  color: var(--trend);
+  white-space: nowrap;
+}
+.insight-legend span,
+.insight-legend button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.insight-legend span:before,
+.insight-legend button:before {
+  content: "";
+  width: 21px;
+  border-top: 3px solid var(--mint);
+}
+.insight-legend button:before {
+  border-top: 2px dashed var(--trend);
+}
+.insight-legend button[aria-pressed="false"] {
+  text-decoration: line-through;
+}
+.comparison-note,
+.insight-single,
+.insight-detail details p,
+.goal-form p {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.comparison-note b {
+  color: var(--text);
+}
+.insight-detail h2 {
+  font-size: 20px;
+  letter-spacing: -0.04em;
+}
+.insight-detail > .row {
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.insight-detail small {
+  color: var(--muted);
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+}
+.milestone,
+.goal-row {
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start;
+  font-size: 16px;
+  min-height: 66px;
+  font-weight: 650;
+  gap: 10px;
+}
+.milestone {
+  border-bottom: 1px solid var(--line);
+}
+.milestone > svg:first-child,
+.goal-row > svg:first-child {
+  color: var(--mint);
+}
+.milestone > svg:last-child,
+.goal-row > svg:last-child {
+  color: var(--muted);
+}
+.milestone > span,
+.goal-row > span {
+  flex: 1;
+}
+.milestone small,
+.goal-row small {
+  margin-top: 3px;
+}
+.milestone strong {
+  letter-spacing: -0.03em;
+}
+.goal-row {
+  margin: 16px 0 6px;
+  background: var(--surface);
+  padding: 10px 14px;
+  border-radius: 15px;
+  min-height: 54px;
+}
+.insight-detail summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--mint);
+  font-weight: 650;
+  font-size: 14px;
+}
+.insight-detail summary:focus-visible {
+  outline: 2px solid var(--mint);
+}
+.insight-detail summary:after {
+  content: "+";
+  font-size: 20px;
+  margin-left: auto;
+}
+.insight-detail details[open] summary:after {
+  content: "−";
+}
+.insight-detail details p + p {
+  margin-top: 10px;
+}
+.goal-form {
+  display: grid;
+  gap: 16px;
+  margin-top: 12px;
+}
+.goal-form label {
+  font-size: 15px;
+  font-weight: 600;
+}
+.goal-form input {
+  width: 100%;
+  margin-top: 6px;
+  font-size: 19px;
+}
+.goal-form [role="alert"] {
+  color: var(--red);
+}
+@media (min-width: 630px) and (orientation: landscape) {
+  .insights {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: clamp(22px, 4vw, 48px);
+  }
+  .insight-detail {
+    border-left: 1px solid var(--line);
+    padding-left: clamp(16px, 2.5vw, 28px);
+  }
+  .insight-summary strong {
+    font-size: 38px;
+  }
+  .insight-summary > div strong {
+    font-size: 30px;
+  }
+}
+@media (max-width: 369px) {
+  .milestone,
+  .goal-row {
+    font-size: 14px;
+    gap: 6px;
+  }
+  .insight-summary > button,
+  .insight-summary > div,
+  .periods button {
+    font-size: 13px;
+  }
+  .milestone small {
+    font-size: 12px;
+  }
+}
+@media (orientation: landscape) and (max-height: 579px) {
+  .insights {
+    margin-top: 10px;
+    gap: 15px;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+  .insight-summary {
+    margin-bottom: 8px;
+  }
+  .insight-summary > button,
+  .insight-summary > div {
+    font-size: 12px;
+    gap: 1px;
+  }
+  .insight-summary strong {
+    font-size: 27px;
+  }
+  .insight-summary > div strong {
+    font-size: 22px;
+  }
+  .insight-plot {
+    padding: 7px 0 25px;
+  }
+  .insight-plot .graph-area {
+    height: clamp(70px, calc(100dvh - 308px), 150px);
+    margin-left: 38px;
+  }
+  .insight-detail h2 {
+    font-size: 17px;
+  }
+  .insight-detail > .row {
+    gap: 4px;
+  }
+  .insight-detail small {
+    font-size: 12px;
+  }
+  .milestone,
+  .goal-row {
+    min-height: 53px;
+    font-size: 14px;
+    gap: 6px;
+  }
+  .goal-row {
+    margin-top: 8px;
+  }
+  .periods button {
+    font-size: 13px;
+  }
+  .insight-legend {
+    font-size: 12px;
+    gap: 8px;
+  }
+  .goal-form {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .goal-form p,
+  .goal-form small,
+  .goal-form .primary {
+    grid-column: 1/-1;
+    margin: 0;
+  }
+  dialog:has(.goal-form) .sheet-heading {
+    position: sticky;
+    top: 0;
+    background: var(--sheet);
+  }
+  dialog:has(.goal-form) section {
+    padding-block: 5px;
+  }
+  dialog:has(.goal-form) {
+    max-height: 100dvh;
+  }
+}

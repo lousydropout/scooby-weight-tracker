@@ -806,3 +806,74 @@ test("keeps zoom controls in place when the selected reading has no photos in ra
     await expect(open).toBeFocused();
   }
 });
+test("compares real and estimated weights, opens the selected range and follows milestones", async ({
+  page,
+}) => {
+  for (const [d, value] of [
+    ["01", "130"],
+    ["11", "132"],
+    ["14", "131"],
+    ["21", "134"],
+    ["31", "136"],
+  ]) {
+    await seed(page, "vincent", value, "2024-01-" + d + "T17:00:00Z");
+  }
+  await login(page);
+  await button(page, "Insights").click();
+  const insights = page.getByRole("region", { name: "Vincent’s insights" });
+  await expect(insights).toContainText("+6.0 lb");
+  await expect(insights).toContainText("+4.6%");
+  await expect(insights.locator(".insight-legend")).toContainText("133.7 lb");
+  await expect(insights.locator(".moving-average")).toBeVisible();
+  await button(page, "3-reading average").click();
+  await expect(insights.locator(".moving-average")).toHaveCount(0);
+  await button(page, "3-reading average").click();
+  await button(page, "7 days").click();
+  await expect(insights).toContainText("Estimated");
+  await expect(insights).toContainText("+1.4 lb");
+  await expect(insights).toContainText("134.6 lb");
+  await expect(insights).toContainText("Jan 24, 2024");
+  await expect(insights.locator(".baseline-estimate")).toBeVisible();
+  await button(page, "Open full screen graph").click();
+  await expect(page.getByLabel("From", { exact: true })).toHaveValue(
+    "2024-01-24",
+  );
+  await expect(page.getByLabel("Through")).toHaveValue("2024-01-31");
+  await button(page, "Close full screen").click();
+  await button(page, "90 days").click();
+  await expect(insights).toContainText("Less than 90 days logged");
+  await button(page, "All time").click();
+  await expect(insights).toContainText("5 weigh-ins");
+  await button(page, "Compare with a target").click();
+  await page.getByLabel(/Target or lower/).fill("132");
+  await page.getByLabel(/Upper limit/).fill("137");
+  await button(page, "Apply target").click();
+  await expect(insights).toContainText("Within range");
+  await expect(button(page, /Target ·/)).toBeInViewport();
+  // The target editor is below the fold on phones. Check the header from the top.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  for (const [width, height] of [
+    [320, 568],
+    [390, 844],
+    [667, 375],
+    [844, 390],
+    [1280, 800],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(button(page, "Insights")).toBeInViewport();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await expect(button(page, "Log weight")).toBeInViewport();
+  }
+  await button(page, /First weigh-in/).click();
+  await expect(page.locator(".readingLine[aria-expanded=true]")).toContainText(
+    "130.0 lb",
+  );
+  await expect(page.locator(".readingLine[aria-expanded=true]")).toBeFocused();
+  await page.reload();
+  await button(page, "Insights").click();
+  await expect(button(page, "Compare with a target")).toBeVisible();
+});

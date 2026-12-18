@@ -28,6 +28,7 @@ import {
   type Picture,
   chartWeight,
   photoPoint,
+  pointOnDay,
   type ChartPoint,
   samples,
 } from "./playback";
@@ -45,6 +46,8 @@ export function Graph({
   months,
   add,
   initialPhoto,
+  initialWindow,
+  average,
   initialReading,
   choose,
   edit,
@@ -57,6 +60,8 @@ export function Graph({
   months: number;
   add: (day: string) => void;
   initialPhoto?: Picture;
+  initialWindow?: WindowDays;
+  average?: Pick<ChartPoint, "x" | "y">[];
   initialReading?: string;
   choose: (r: Reading) => void;
   edit: (r: Reading) => void;
@@ -79,6 +84,7 @@ export function Graph({
     end: Math.max(last, initialDay ?? last),
   };
   const [w, setW] = useState(() => {
+    if (initialWindow) return initialWindow;
     const view = preset(bounds, months);
     return { ...view, start: Math.min(view.start, initialDay ?? view.start) };
   });
@@ -353,7 +359,17 @@ export function Graph({
           onPointerCancel={finish}
           onLostPointerCapture={finish}
         >
-          <Trace data={data} w={w} active={active} />
+          <Trace
+            data={data}
+            w={w}
+            active={active}
+            baseline={
+              initialWindow && data.length
+                ? pointOnDay(points, w.start)
+                : undefined
+            }
+            average={average?.filter((p) => p.x >= w.start && p.x < w.end + 1)}
+          />
         </div>
         <div className="graph-controls">
           <button

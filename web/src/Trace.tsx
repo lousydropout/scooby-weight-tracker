@@ -21,12 +21,16 @@ export function Trace({
   w,
   active,
   through,
+  average = [],
+  baseline,
   animate = false,
 }: {
   data: Sample[];
   w: WindowDays;
   active?: ChartPoint;
   through?: number;
+  average?: Pick<Sample, "x" | "y">[];
+  baseline?: ChartPoint;
   animate?: boolean;
 }) {
   const fill = useId();
@@ -47,7 +51,11 @@ export function Trace({
     if (through !== undefined) path.push(estimate);
     else if (after.day > w.end) path.push(edge(w.end + 1));
   }
-  const values = (through === undefined ? path : data).map((p) => p.y);
+  const start = baseline && !baseline.row && !estimate ? baseline : undefined;
+  if (start) path.unshift(start);
+  const values = [...(through === undefined ? path : data), ...average].map(
+    (p) => p.y,
+  );
   const low = Math.min(...values),
     high = Math.max(...values);
   const step = Math.max(0.1, Math.ceil(((high - low) * 10) / 4) / 10);
@@ -108,7 +116,24 @@ export function Trace({
                 />
               )}
             </g>
+            {average.length > 1 && (
+              <polyline
+                className="moving-average"
+                vectorEffect="non-scaling-stroke"
+                fill="none"
+                stroke="var(--pale)"
+                strokeWidth="2.5"
+                strokeDasharray="6 4"
+                points={average.map((p) => x(p) + "," + y(p)).join(" ")}
+              />
+            )}
           </svg>
+          {start && (
+            <span
+              className="graph-dot baseline-estimate"
+              style={{ left: x(start) + "%", top: y(start) + "%" }}
+            />
+          )}
           {data.length < 55 &&
             shown.map((p) => (
               <span

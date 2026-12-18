@@ -7,6 +7,7 @@ import {
   ArrowClockwiseIcon,
   CalendarDotsIcon,
   CameraIcon,
+  ChartLineIcon,
   CaretRightIcon,
   ScalesIcon,
   CaretDownIcon,
@@ -30,6 +31,7 @@ import { Sheet } from "./Sheet";
 import { chartWeight, photoPoint, samples, type Picture } from "./playback";
 import { byDay, dayDate, dayOf } from "./gallery";
 import { Editor, AddPet } from "./Editor";
+import type { Target } from "./insightData";
 import { people } from "./weigh";
 import { SavedPhoto } from "./Photo";
 import { InstallSteps, useInstallGuide } from "./InstallGuide";
@@ -173,6 +175,7 @@ function SignIn({ done, banner }: { done: () => void; banner: ReactNode }) {
   );
 }
 
+const Insights = lazy(() => import("./Insights"));
 const Gallery = lazy(() => import("./Gallery"));
 const Presentation = lazy(() => import("./Presentation"));
 const Trend = lazy(() => import("./Trend"));
@@ -180,10 +183,12 @@ type Panel =
   | { mode: "new"; day?: string }
   | { mode: "settings" | "addPet" }
   | { mode: "edit" | "delete"; row: Reading };
-type TrackerPage = HistoryPage & { confirmation?: string };
+type TrackerPage = HistoryPage & { confirmation?: string; insights?: boolean };
 function Tracker({
   page,
   switchTo,
+  target,
+  setTarget,
   exit,
   banner,
   onInstall,
@@ -191,6 +196,8 @@ function Tracker({
 }: {
   appearance: ReactNode;
   page: TrackerPage;
+  target?: Target;
+  setTarget: (value?: Target) => void;
   switchTo: (data: TrackerPage) => void;
   exit: () => void;
   banner: ReactNode;
@@ -206,7 +213,9 @@ function Tracker({
   const isPet = Object.hasOwn(pets, profile);
 
   const [galleryDate, setGalleryDate] = useState("");
-  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [view, setView] = useState<"history" | "photos" | "insights">(
+    page.insights ? "insights" : "history",
+  );
   const [images, setImages] = useState(page.images ?? []);
   const groups = useMemo(() => byDay(images), [images]);
   const [rows, setRows] = useState(() => initial.slice().sort(newest));
@@ -308,7 +317,7 @@ function Tracker({
     rev.current++;
     try {
       const updated = await api.history(next);
-      switchTo(updated);
+      switchTo({ ...updated, insights: view === "insights" });
       window.scrollTo(0, 0);
     } catch (e) {
       if (!authFailed(e))
@@ -485,7 +494,7 @@ function Tracker({
     });
   }
   function switchBin(v: boolean) {
-    setGalleryOpen(false);
+    setView("history");
     setPreview(undefined);
     setBin(v);
     setFilter("");
@@ -499,15 +508,18 @@ function Tracker({
     setLimit(Math.max(40, visible.findIndex((x) => x.id === r.id) + 1));
   }
   function choose(r: Reading) {
+    setView("history");
     setPreview(undefined);
     setBin(false);
     revealReading(r);
     setChosen(r.id);
-    requestAnimationFrame(() =>
-      document
-        .getElementById("reading-" + r.id)
-        ?.scrollIntoView({ block: "nearest" }),
-    );
+    requestAnimationFrame(() => {
+      const entry = document.getElementById("reading-" + r.id);
+      entry
+        ?.querySelector<HTMLButtonElement>(".readingLine")
+        ?.focus({ preventScroll: true });
+      entry?.scrollIntoView({ block: "center" });
+    });
   }
   return (
     <main className="tracker">
@@ -579,29 +591,40 @@ function Tracker({
         </div>
       )}
       {!bin && (
-        <div className="profile-tabs" aria-label="Profile views">
+        <div className="profile-tabs" role="group" aria-label="Profile views">
           <button
             disabled={busy}
-            aria-pressed={!galleryOpen}
-            onClick={() => setGalleryOpen(false)}
+            aria-pressed={view === "history"}
+            onClick={() => setView("history")}
           >
             History
           </button>
           <button
             disabled={busy}
-            aria-pressed={galleryOpen}
+            aria-pressed={view === "photos"}
             onClick={() => {
               setGalleryDate("");
               setPreview(undefined);
-              setGalleryOpen(true);
+              setView("photos");
             }}
           >
             <CameraIcon />
             Photos
           </button>
+          <button
+            disabled={busy}
+            aria-pressed={view === "insights"}
+            onClick={() => {
+              setPreview(undefined);
+              setView("insights");
+            }}
+          >
+            <ChartLineIcon />
+            Insights
+          </button>
         </div>
       )}
-      {galleryOpen ? (
+      {view === "photos" ? (
         <Suspense fallback={<p role="status">Opening photos…</p>}>
           <Gallery
             title={title}
@@ -616,6 +639,21 @@ function Tracker({
               setImages(list);
             }}
             authFailed={authFailed}
+          />
+        </Suspense>
+      ) : view === "insights" ? (
+        <Suspense fallback={<p role="status">Opening insights…</p>}>
+          <Insights
+            points={points}
+            rows={visible}
+            title={title}
+            choose={choose}
+            photos={{ profile, images }}
+            edit={edit}
+            add={addOn}
+            present={present}
+            target={target}
+            setTarget={setTarget}
           />
         </Suspense>
       ) : (
@@ -810,7 +848,7 @@ function Tracker({
                               onClick={() => {
                                 setGalleryDate(dayOf(date));
                                 setPreview(undefined);
-                                setGalleryOpen(true);
+                                setView("photos");
                                 window.scrollTo(0, 0);
                               }}
                             >
@@ -862,36 +900,38 @@ function Tracker({
               Show older weigh-ins
             </button>
           )}
-          <footer>
-            {toast && !presenting && (
-              <div className="toast row" role="status">
-                <CheckCircleIcon />
-                {toast.text}
-                {toast.undo && (
-                  <button
-                    className="link"
-                    onClick={() => act("restore", toast.undo!)}
-                  >
-                    Undo
-                  </button>
-                )}
-              </div>
-            )}
-            {bin ? (
-              <button className="primary" onClick={() => switchBin(false)}>
-                Return to history
-              </button>
-            ) : (
-              <button
-                className="primary"
-                disabled={busy}
-                onClick={() => show({ mode: "new" })}
-              >
-                <PlusIcon weight="bold" /> Log weight
-              </button>
-            )}
-          </footer>
         </>
+      )}
+      {view !== "photos" && (
+        <footer>
+          {toast && !presenting && (
+            <div className="toast row" role="status">
+              <CheckCircleIcon />
+              {toast.text}
+              {toast.undo && (
+                <button
+                  className="link"
+                  onClick={() => act("restore", toast.undo!)}
+                >
+                  Undo
+                </button>
+              )}
+            </div>
+          )}
+          {bin ? (
+            <button className="primary" onClick={() => switchBin(false)}>
+              Return to history
+            </button>
+          ) : (
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => show({ mode: "new" })}
+            >
+              <PlusIcon weight="bold" /> Log weight
+            </button>
+          )}
+        </footer>
       )}
       {presenting && (visible.length > 0 || groups.size > 0) && (
         <Suspense fallback={<div role="status">Opening presentation…</div>}>
@@ -1016,7 +1056,11 @@ export function App() {
     "loading",
   );
   const [data, setData] = useState<TrackerPage | null>(null);
+  const [targets, setTargets] = useState<Record<string, Target | undefined>>(
+    {},
+  );
   function exit() {
+    setTargets({});
     setData(null);
     setState("login");
   }
@@ -1045,6 +1089,13 @@ export function App() {
             key={data!.profile}
             page={data!}
             switchTo={setData}
+            target={targets[data!.profile]}
+            setTarget={(value) =>
+              setTargets((previous) => ({
+                ...previous,
+                [data!.profile]: value,
+              }))
+            }
             exit={exit}
             banner={install.banner}
             onInstall={install.show}

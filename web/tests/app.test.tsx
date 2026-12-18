@@ -377,3 +377,87 @@ it("keeps the automatic photo estimate, latest value and expanded graph in sync 
     "≈36.2 lb",
   );
 });
+
+it("shows insights through the first two saves and opens the starting entry", async () => {
+  await ready();
+  click("Insights");
+  await screen.findByText(/first weight to start tracking/);
+  save.mockResolvedValueOnce(reading("first", "35", "2024-01-01"));
+  click("Log weight");
+  input(/Scooby’s weight/, "35");
+  click("Save weight");
+  await screen.findByText(/Log another weight/);
+  expect(screen.queryByText("Lowest")).toBeNull();
+  save.mockResolvedValueOnce(reading("second", "34.5", "2024-01-04"));
+  click("Log weight");
+  input(/Scooby’s weight/, "34.5");
+  click("Save weight");
+  await screen.findByText(/Less than 30 days logged/);
+  expect(document.querySelector(".insight-summary")).toHaveTextContent(
+    "−0.5 lb",
+  );
+  click(/First weigh-in/);
+  expect(button("History")).toHaveAttribute("aria-pressed", "true");
+  expect(button(/35.0 lb/)).toHaveAttribute("aria-expanded", "true");
+});
+it("links to historical milestones beyond pagination, even after a month filter", async () => {
+  await ready(
+    page("scooby", [
+      ...Array.from({ length: 45 }, (_, i) =>
+        reading("day" + i, "35", "2025-04-18"),
+      ),
+      reading("old", "30", "2024-03-28"),
+      { ...reading("deleted", "200", "2025-05-01"), deleted: true },
+    ]),
+  );
+  input("Filter history by month", "2025-04");
+  click("Insights");
+  await screen.findByText("46 weigh-ins");
+  expect(button(/Highest/)).toHaveTextContent("35.0 lb");
+  click(/Lowest/);
+  expect(screen.getByLabelText("Filter history by month")).toHaveValue("");
+  expect(button(/30.0 lb/)).toHaveAttribute("aria-expanded", "true");
+});
+it("keeps targets separate by profile, supports clearing them and forgets them on sign-out", async () => {
+  const dog = page("scooby", [reading("a", "36")]);
+  const person = page("vincent", [reading("b", "136")]);
+  await ready(dog);
+  click("Insights");
+  await screen.findByText("Compare with a target");
+  click("Compare with a target");
+  input(/Target or lower/, "38");
+  input(/Upper limit/, "35");
+  expect(button("Apply target")).toBeDisabled();
+  input(/Upper limit/, "40");
+  click("Apply target");
+  expect(button(/Target ·/)).toHaveTextContent("2.0 lb below target");
+  history.mockResolvedValueOnce(person);
+  input("Choose profile", "vincent");
+  await heading("Vincent");
+  click("Compare with a target");
+  input(/Target or lower/, "120");
+  click("Apply target");
+  expect(button(/Target ·/)).toHaveTextContent("16.0 lb above target");
+  click(/Target ·/);
+  click("Clear target");
+  expect(button("Compare with a target")).toBeVisible();
+  history.mockResolvedValueOnce(dog);
+  input("Choose profile", "scooby");
+  await heading("Scooby");
+  expect(button(/Target ·/)).toHaveTextContent("38.0–40.0 lb");
+  click("Settings");
+  vi.mocked(api.logout).mockResolvedValueOnce();
+  click("Sign out");
+  await screen.findByLabelText("Email address");
+  vi.mocked(api.sendCode).mockResolvedValueOnce("demo");
+  input("Email address", "member@example.org");
+  click("Email me a code");
+  await screen.findByLabelText("Email code");
+  vi.mocked(api.signIn).mockResolvedValueOnce();
+  history.mockResolvedValueOnce(dog);
+  input("Email code", "123456");
+  click("Sign in");
+  await heading("Scooby");
+  click("Insights");
+  expect(button("Compare with a target")).toBeVisible();
+});

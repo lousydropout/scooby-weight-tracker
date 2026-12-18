@@ -2,7 +2,7 @@
 
 Scooby tracks family and pet weights, notes and photos. Use the [web app](https://scooby.doingcloudstuff.com/) or try the [React Native and Expo prototype](mobile/README.md).
 
-[Run locally](#run-locally) · [Run tests](#local-verification) · [PWA usability audit](docs/pwa-ux-audit-2026-12-18.md) · [Prepare for TestFlight](mobile/README.md#release-configuration) · [Deploy to AWS](#deployment-and-recovery)
+[Run locally](#run-locally) · [Run tests](#local-verification) · [Roadmap](ROADMAP.md) · [PWA usability audit](docs/pwa-ux-audit-2026-12-18.md) · [Prepare for TestFlight](mobile/README.md#release-configuration) · [Deploy to AWS](#deployment-and-recovery)
 
 ## Appearance
 
@@ -89,6 +89,15 @@ Open **Log weight** from any profile and choose the method. The app starts on **
 - **Person only** saves the selected person’s scale reading.
 - Tap a chart for the full-screen view. Pick a preset or exact start and end dates. Pinch or use + and − to zoom. Drag or use the arrows to pan. Tap a point to inspect it and tap the weight above the chart to find it in history. With a keyboard, focus the chart and use the arrow keys to step through readings. Home and End jump to the first and last visible readings.
 - Choose **Camera** or **Library** while logging or editing a weight to save a picture to that profile’s gallery for the weigh-in date. Editing or deleting the reading later leaves the gallery unchanged. Open a reading to see a link to the day’s photos.
+
+## Insights in the PWA
+
+Choose a person or pet, then open **Insights**. The comparison ends on that profile’s latest weigh-in. Choose **7 days**, **30 days**, **90 days** or **All time**. Tap the chart to inspect the same dates in full screen.
+
+- The change in pounds and percent uses the last weight recorded on the starting date. When that date falls between weigh-ins, Scooby estimates the starting weight by linear interpolation and labels the comparison **Estimated**. For a shorter history or **All time**, the comparison starts at the first recorded weight. Calculations use unrounded values.
+- Tap **3-reading average** to hide or show the dashed line. Each average uses the current and two previous weigh-ins, even if an earlier reading lies outside the chart. The line appears when at least two averages are visible.
+- Tap the latest weight or an all-time milestone to open that entry in History. Deleted readings and calculated estimates never count toward milestones. Tied weights link to the earliest occurrence.
+- Tap **Compare with a target** to try a single weight or a range. The target applies to the selected profile in the current tab. Switching profiles keeps each comparison separate. Reloading or signing out clears the targets. They are never sent to AWS.
 
 ## Photos
 

@@ -1187,3 +1187,15 @@ dialog:has(.photo-form) {
     display: none;
   }
 }
+.profile-tabs button {
+  min-width: 0;
+  gap: 6px;
+}
+@media (max-width: 370px), (orientation: landscape) and (max-height: 579px) {
+  .profile-tabs button {
+    font-size: 14px;
+  }
+  .profile-tabs button svg {
+    display: none;
+  }
+}
