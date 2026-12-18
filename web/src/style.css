@@ -1456,3 +1456,41 @@ dialog:has(.pet-form) {
   color: var(--mint);
   margin: 0.5rem 0;
 }
+.settings {
+  position: relative;
+}
+.update-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--surface);
+  background: var(--mint);
+  border-radius: 50%;
+}
+.app-build {
+  margin-top: 12px;
+  padding: 12px 14px;
+  background: var(--field);
+  border-radius: 16px;
+  display: grid;
+  gap: 3px;
+}
+.app-build small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.app-build small:empty {
+  display: none;
+}
+.app-build > .link {
+  justify-self: start;
+}
+.app-build .row {
+  justify-content: space-between;
+}
+.app-build .primary {
+  width: auto;
+  padding: 8px 12px;
+}

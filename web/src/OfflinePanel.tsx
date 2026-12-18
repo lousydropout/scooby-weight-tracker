@@ -10,6 +10,7 @@ import { nameOf } from "./data";
 import type { Checkpoint } from "./offlineStore";
 import { duration, type CareFields } from "./care";
 import { QueueContext, type Offline } from "./offline";
+import { SyncDetails } from "./SyncDetails";
 import "./offline.css";
 
 export default function OfflinePanel(props: {
@@ -207,13 +208,15 @@ export default function OfflinePanel(props: {
                     {local.items().length} pending ·{" "}
                     {local.busy()
                       ? "Syncing…"
-                      : local.waiting()
-                        ? "Retrying soon"
-                        : local.items().length
-                          ? local.items().some((i) => i.issue)
-                            ? "Needs review"
-                            : "Saved on this phone"
-                          : "Up to date"}
+                      : local.blocked()
+                        ? "Sync paused"
+                        : local.waiting()
+                          ? "Retrying soon"
+                          : local.items().length
+                            ? local.items().some((i) => i.issue)
+                              ? "Needs review"
+                              : "Saved on this phone"
+                            : "Up to date"}
                   </strong>
                   {local.items().length > 0 && (
                     <>
@@ -232,6 +235,7 @@ export default function OfflinePanel(props: {
                       )}
                     </>
                   )}
+                  <SyncDetails local={local} />
                   <For each={local.items()}>
                     {(item) => (
                       <div class="offline-entry">

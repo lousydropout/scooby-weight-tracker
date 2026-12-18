@@ -371,3 +371,23 @@ it("asks before deleting progress and warns when checkpoint storage fails", asyn
   click("Start exercise");
   await screen.findByText(/Recovery unavailable/);
 });
+it("explains a paused sync, unknown legacy sizes and the next successful sync", async () => {
+  vi.mocked(disk.configured).mockResolvedValue(device);
+  vi.mocked(disk.pending).mockResolvedValue([item]);
+  vi.mocked(api.syncRecording).mockRejectedValueOnce(
+    new api.ApiError("Session expired", 401),
+  );
+  await mount();
+  await find(/Review offline recordings/);
+  click(/Review offline recordings/);
+  await find("Retry sync");
+  screen.getByText("Storage and sync").click();
+  await screen.findByText(/Site storage estimate unavailable/);
+  expect(screen.getByText(/Pending data · Unknown/)).toBeVisible();
+  expect(screen.getByText(/Sync paused/)).toBeVisible();
+  vi.mocked(disk.pending).mockResolvedValueOnce([item]).mockResolvedValue([]);
+  vi.mocked(api.syncRecording).mockResolvedValue(undefined);
+  click("Retry sync");
+  await screen.findByText(/Last upload this session/);
+  expect(screen.getByText(/Pending data · 0 B/)).toBeVisible();
+});

@@ -1785,7 +1785,7 @@ test("upgrades an installed React shell to Solid without losing the session or c
     await registration.update();
     await activated;
   });
-  await expect.poll(shellCaches).toEqual(["scooby-shell-v11"]);
+  await expect.poll(shellCaches).toEqual(["scooby-shell-v12"]);
   await page.reload();
   await expect(page.locator(".readingLine")).toContainText("34.5 lb");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -1999,6 +1999,12 @@ test("offline recording survives a cold start and syncs weights, a walk and orig
   await expect(
     page.getByRole("dialog", { name: "Offline recording" }),
   ).toContainText("3 pending");
+  await page.getByText("Storage and sync", { exact: true }).click();
+  await expect(page.locator(".sync-details")).toContainText(
+    /Pending data · [1-9]/,
+  );
+  await expect(page.locator(".sync-details")).toContainText("Oldest pending");
+  await expect(page.locator(".sync-details")).toContainText("Site storage");
   await page.reload();
   await button(page, "Offline recording").click();
   await expect(
@@ -2183,4 +2189,36 @@ test("offline recording isolates a timestamp conflict and syncs the next entry",
   await button(page, "Discard local copy").click();
   await button(page, "Close").click();
   await expect(button(page, /30.1 lb/)).toBeVisible();
+});
+
+test("offers a new build in Settings and reloads only when requested", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Email address").fill("member@example.org");
+  await page.evaluate(() => {
+    document.querySelector<HTMLMetaElement>(
+      'meta[name="scooby-version"]',
+    )!.content = "0000000000";
+  });
+  await button(page, "Email me a code").click();
+  await page.getByLabel("Email code").fill("123456");
+  await button(page, "Sign in").click();
+  await button(page, "Settings").click();
+  await expect(sheet(page)).toContainText("Build 0000000000");
+  await button(page, "Check for updates").click();
+  await expect(button(page, "Reload to update")).toBeVisible();
+  await button(page, "Close").click();
+  await expect(page.locator(".update-dot")).toHaveCount(1);
+  await button(page, "Settings").click();
+  await button(page, "Later").click();
+  await button(page, "Check for updates").click();
+  await Promise.all([
+    page.waitForEvent("load"),
+    button(page, "Reload to update").click(),
+  ]);
+  await button(page, "Settings").click();
+  await expect(sheet(page)).not.toContainText("Build 0000000000");
+  await button(page, "Check for updates").click();
+  await expect(sheet(page)).toContainText("You’re up to date");
 });

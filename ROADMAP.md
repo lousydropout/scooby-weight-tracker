@@ -28,7 +28,7 @@ See the [December usability audit](docs/pwa-ux-audit-2026-12-18.md) for the 45 o
 
 ## Data and reliability
 
-- **Recovery.** Repeat the isolated DynamoDB recovery drill periodically, checking item keys, paired entries, gallery metadata and image bytes together.
+- **Recovery.** CI checks simulated recovery and the [isolated restore tool](infra/README.md#automated-verification) verifies table contents and original file bytes. Repeat the isolated DynamoDB recovery drill periodically, checking item keys, paired entries, gallery metadata and image bytes together.
 - **Monitoring.** Review API error rates, latency and AWS spending. Keep weights, notes, pictures and sign-in codes out of diagnostic logs.
 - **Offline entry.** [Offline recording](README.md#offline-recording) supports new weights, photos and recoverable walks. Check storage pressure and interrupted sync on a physical iPhone.
 
@@ -41,6 +41,8 @@ The [Expo prototype](mobile/README.md) is a separate project in this repository.
 - Keep paid builds and Apple submissions separate from local prototype testing. See the [TestFlight preparation notes](mobile/README.md#release-configuration).
 
 ## Recently shipped
+
+- Settings shows the PWA build, offers updates and reports local storage and sync status. XState tests cover late exercise events, queue arrivals, playback interruptions and sign-in cooldowns.
 
 - The PWA runs on Solid 2 and XState 5. The Expo prototype remains separate. The browser suite checks the React upgrade, iPhone dashboard snapshots in both themes and orientations, and gallery performance with 1,080 photos. The web suite enforces 90% overall coverage for lines, statements, functions and branches.
 

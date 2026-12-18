@@ -103,3 +103,19 @@
   border-radius: 12px;
   padding: 6px 12px;
 }
+.sync-details {
+  background: var(--field);
+  border-radius: 14px;
+  padding: 0 12px;
+}
+.sync-details summary {
+  line-height: 1.4;
+  padding: 12px 0;
+  font-weight: 650;
+  color: var(--mint);
+  cursor: pointer;
+}
+.sync-details small {
+  display: block;
+  padding-bottom: 8px;
+}

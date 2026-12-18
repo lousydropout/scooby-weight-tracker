@@ -14,6 +14,7 @@ import {
   RecoveryContext,
   type Offline,
 } from "./offline";
+import { useUpdates, AppUpdates } from "./AppUpdates";
 import { cell, createMachineActor, watch } from "./reactive";
 import type { JSX } from "@solidjs/web";
 import { waitFor } from "xstate";
@@ -312,6 +313,7 @@ function Tracker(props: {
     day: "",
   });
   const [care, setCare] = createSignal(props.page.care ?? []);
+  const updates = useUpdates();
   const [goals, setGoals] = createSignal(props.page.activityGoals ?? noGoals);
   const [showActivity, setActivity] = createSignal(
     untrack(isPet) && !!props.page.activity,
@@ -896,6 +898,13 @@ function Tracker(props: {
           }
         >
           <GearIcon size={26} />
+          {updates.available() && (
+            <span
+              class="update-dot"
+              role="status"
+              aria-label="Update available"
+            />
+          )}
         </button>
       </header>
       {!bin() && props.banner}
@@ -1547,6 +1556,10 @@ function Tracker(props: {
             ) : activePanel.mode === "settings" ? (
               <>
                 {props.appearance}
+                <AppUpdates
+                  updates={updates}
+                  busy={busy() || props.local.busy()}
+                />
                 <div class="options">
                   {isPet() && (
                     <button disabled={busy()} onClick={openPet}>

@@ -31,6 +31,7 @@ export function createOffline(
   const [problem, report] = createSignal("");
   const [opened, show] = createSignal(false);
 
+  const [confirmed, setConfirmed] = createSignal<number>();
   const [refresh, changed] = createSignal(0);
   let epoch = 0;
   let updates = Promise.resolve();
@@ -66,6 +67,7 @@ export function createOffline(
             return;
           }
           setItems((list) => list.filter((i) => i.id !== item.id));
+          setConfirmed(Date.now());
           changed((n) => n + 1);
         },
       },
@@ -146,6 +148,7 @@ export function createOffline(
     ([user, session]) => {
       epoch++;
       send({ type: "STOP" });
+      setConfirmed(undefined);
       setOwner(undefined);
       setItems([]);
       setWalks([]);
@@ -229,6 +232,9 @@ export function createOffline(
     refresh,
     available: () => !!owner() && !online(),
     error: () => problem() || sync().context.error,
+    confirmed,
+    attempt: () => sync().context.attempt,
+    blocked: () => sync().matches("blocked"),
     waiting: () => sync().matches("waiting"),
     retry: () => {
       if (sync().matches("blocked") || sync().matches("waiting"))
@@ -265,6 +271,7 @@ export function createOffline(
       if (current !== epoch) return;
       report("");
       send({ type: "STOP" });
+      setConfirmed(undefined);
       setOwner(undefined);
       setItems([]);
       setWalks([]);

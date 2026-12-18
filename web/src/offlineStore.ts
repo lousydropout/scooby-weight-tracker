@@ -18,6 +18,7 @@ export type Checkpoint = {
   value: CareFields;
 };
 export type Summary = {
+  payloadBytes?: number;
   issue?: string;
   id: string;
   label: string;
@@ -210,6 +211,8 @@ export function enqueue(viewer: string, profile: string, entry: EntryBody) {
     const original = file
       ? await seal(device.key, "file:" + id, await file.arrayBuffer())
       : undefined;
+    summary.payloadBytes =
+      payload.bytes.byteLength + (original?.bytes.byteLength ?? 0);
     const header = await seal(device.key, "summary:" + id, summary);
     // Never acknowledge a write until both halves have committed together.
     const tx = db.transaction(

@@ -168,6 +168,8 @@ Open **Settings → Offline recording → Enable offline recording** while conne
 
 If the app closes during exercise, open **Offline recording** or **Review unfinished exercise**. **Review saved progress** ends the session at the last checkpoint. **Resume exercise** includes the elapsed time away and restarts GPS if it was enabled. Gaps add no estimated distance. Only reviewed sessions that you save are uploaded. The latest seconds can be lost if the app closes before a checkpoint finishes.
 
+Open **Settings → Offline recording → Storage and sync** for an estimate of browser storage used by the whole site, queued payload size, unfinished walks, the oldest pending item, conflicts, retry progress and the latest confirmed upload in this session. The estimate refreshes when you expand it. Older entries may have an unknown size. These diagnostics stay on the device.
+
 The queue stores the profile list, pending entries and selected files in IndexedDB. A device-stored key encrypts these records without an additional PIN. Anyone who can open the unlocked app can access pending entries. Sign-out locks the queue until the same member signs in again. Original files can include location metadata. Clearing website data, reinstalling the PWA or losing browser storage may erase pending items. Keep original photos until sync is confirmed.
 
 ## Exercise and pet health
@@ -239,6 +241,10 @@ Use the slider or arrows to move between slides, or choose a speed from 0.5× to
 
 Tap **Add to Home Screen** on the sign-in page or dashboard for the [iOS installation steps](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios). The prompt stays hidden while entering a code and in the installed app. Dismissing the banner or tapping **Got it** saves one preference in that browser. Reopen the guide under **Settings → Add to Home Screen**. An iOS browser tab cannot reliably detect a separate Home Screen installation.
 
+### Updating Scooby
+
+Open **Settings → Check for updates** while connected. The build ID identifies the installed web app. A dot on Settings means a different build is available. Choose **Later** or **Reload to update** after saving drafts. No uninstall is needed. Scooby checks when you reconnect, when you return to the foreground (at most once per five minutes), and hourly while visible. A check never reloads the app automatically.
+
 ## Architecture
 
 - [The Solid entry point](web/src/main.tsx) mounts the PWA. [The actor adapter](web/src/reactive.ts) subscribes before starting each XState actor, exposes its snapshots through a signal and stops the actor when its Solid owner is disposed. Drafts live in their editor until submission. Switching profiles disposes the previous tracker. [The photo loader](web/src/usePictures.ts) scopes requests to a profile, photo version and size, ignores late results and prefetches adjacent pictures after the visible image loads.
@@ -264,9 +270,10 @@ Scooby keeps the original DynamoDB partition. New pets use the `pet#` prefix wit
 
 GitHub Actions runs five jobs on pushes and pull requests. Complete [local setup](#set-up-once) first. The checks need no AWS credentials, live user accounts or Terraform workspace access.
 
+- [Restore tests](tests/test_restore_drill.py) run a simulated backup and restore with synthetic photos and paired weights, then exercise failure and cleanup paths. See [recovery checks](infra/README.md#recovery-checks).
 - Lambda tests use Moto and a simulated Cognito client. Both line and branch coverage must reach 90% across `src/`.
 - Vitest checks the AWS CDK v2 stack, including the staged Python files, API authorization, table keys, regional domain, certificate reference and retention policies. CI also synthesizes the stack and checks all three Bun projects for high or critical dependency advisories.
-- Vitest and DOM Testing Library cover the PWA and service worker. Line, statement, branch and function coverage must each reach 90% overall. From `web/`, run `bunx --no-install vitest run tests/flows.test.ts tests/workflowPaths.test.ts tests/workflowRaces.test.ts` to check the workflows. [Path tests](web/tests/workflowPaths.test.ts) use `xstate/graph` to generate paths for a bounded set of events. [Transition tests](web/tests/flows.test.ts) and [race tests](web/tests/workflowRaces.test.ts) use simulated clocks and controlled promises to exercise timeouts, cancellation, retries and late responses.
+- Vitest and DOM Testing Library cover the PWA and service worker. Line, statement, branch and function coverage must each reach 90% overall. From `web/`, run `bunx --no-install vitest run tests/flows.test.ts tests/workflowPaths.test.ts tests/workflowRaces.test.ts tests/reliabilityPaths.test.ts tests/updates.test.tsx` to check the workflows. [Path tests](web/tests/workflowPaths.test.ts) use `xstate/graph` to generate paths for a bounded set of events. [Transition tests](web/tests/flows.test.ts) and [race tests](web/tests/workflowRaces.test.ts) use simulated clocks and controlled promises to exercise timeouts, cancellation, retries and late responses. [Reliability tests](web/tests/reliabilityPaths.test.ts) replay generated exercise and playback paths and check retry boundaries, queue arrivals and sign-in cooldowns.
 - Playwright exercises the production build configuration with a local API in desktop Chromium and mobile WebKit. The server on `127.0.0.1:4281` uses the Python handlers with a fresh in-memory DynamoDB table per test. Login uses a fake code. Tests never send email or write to the live tracker.
 - The [mobile checks](mobile/README.md#local-development) run Bun unit tests and a Lambda integration test. CI also exports the iOS bundle with a placeholder client ID and checks that local test settings are absent.
 
