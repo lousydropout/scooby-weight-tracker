@@ -1,3 +1,4 @@
+import { PhotoCarousel, type ProfilePhotos } from "./PhotoCarousel";
 import { Area, AreaChart, XAxis, YAxis, ResponsiveContainer } from "recharts";
 import { useMemo, useState } from "react";
 import { Graph } from "./Graph";
@@ -12,12 +13,14 @@ const windows = [
 ] as const;
 export default function Trend({
   rows,
+  photos,
   choose,
   edit,
   present,
   title,
 }: {
   rows: Reading[];
+  photos: ProfilePhotos;
   title: string;
   choose: (r: Reading) => void;
   edit: (r: Reading) => void;
@@ -40,88 +43,96 @@ export default function Trend({
   const lo = min === max ? min - 1 : min,
     hi = min === max ? max + 1 : max;
   return (
-    <section className="trend" aria-label="Weight trend">
-      <div className="select range">
-        <span>{windows.find((w) => w[0] === range)?.[1]}</span>
-        <CaretDownIcon weight="bold" />
-        <select
-          aria-label="Trend range"
-          value={range}
-          onChange={(e) => setRange(Number(e.target.value))}
-        >
-          {windows.map(([v, t]) => (
-            <option key={v} value={v}>
-              {t}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="graph-preview">
-        {data.length ? (
-          <div className="plot">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart
-                data={data}
-                margin={{ top: 9, right: 8, bottom: 8, left: 0 }}
-                accessibilityLayer={false}
-              >
-                <XAxis
-                  hide
-                  dataKey="x"
-                  type="number"
-                  domain={["dataMin", "dataMax"]}
-                />
-                <YAxis
-                  width={27}
-                  domain={[lo, hi]}
-                  interval={0}
-                  tickCount={4}
-                  tickLine={false}
-                  axisLine={{ stroke: "var(--line)" }}
-                  tick={{ fill: "var(--muted)", fontSize: 13 }}
-                  allowDecimals={false}
-                />
-                <Area
-                  type="linear"
-                  dataKey="y"
-                  stroke="var(--mint)"
-                  strokeWidth={2}
-                  fill="var(--mint)"
-                  fillOpacity={0.025}
-                  dot={
-                    data.length < 34
-                      ? { r: 2.8, fill: "var(--mint)", strokeWidth: 0 }
-                      : false
-                  }
-                  activeDot={{ r: 5, fill: "var(--mint)", stroke: "var(--bg)" }}
-                  isAnimationActive={false}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        ) : (
-          <small>No entries in this range</small>
+    <>
+      <section className="trend" aria-label="Weight trend">
+        <div className="select range">
+          <span>{windows.find((w) => w[0] === range)?.[1]}</span>
+          <CaretDownIcon weight="bold" />
+          <select
+            aria-label="Trend range"
+            value={range}
+            onChange={(e) => setRange(Number(e.target.value))}
+          >
+            {windows.map(([v, t]) => (
+              <option key={v} value={v}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="graph-preview">
+          {data.length ? (
+            <div className="plot">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart
+                  data={data}
+                  margin={{ top: 9, right: 8, bottom: 8, left: 0 }}
+                  accessibilityLayer={false}
+                >
+                  <XAxis
+                    hide
+                    dataKey="x"
+                    type="number"
+                    domain={["dataMin", "dataMax"]}
+                  />
+                  <YAxis
+                    width={27}
+                    domain={[lo, hi]}
+                    interval={0}
+                    tickCount={4}
+                    tickLine={false}
+                    axisLine={{ stroke: "var(--line)" }}
+                    tick={{ fill: "var(--muted)", fontSize: 13 }}
+                    allowDecimals={false}
+                  />
+                  <Area
+                    type="linear"
+                    dataKey="y"
+                    stroke="var(--mint)"
+                    strokeWidth={2}
+                    fill="var(--mint)"
+                    fillOpacity={0.025}
+                    dot={
+                      data.length < 34
+                        ? { r: 2.8, fill: "var(--mint)", strokeWidth: 0 }
+                        : false
+                    }
+                    activeDot={{
+                      r: 5,
+                      fill: "var(--mint)",
+                      stroke: "var(--bg)",
+                    }}
+                    isAnimationActive={false}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <small>No entries in this range</small>
+          )}
+          <button
+            className="expand-graph"
+            aria-label="Open full screen graph"
+            aria-haspopup="dialog"
+            onClick={() => setExpanded(true)}
+          >
+            <ArrowsOutSimpleIcon />
+          </button>
+        </div>
+        {expanded && rows.length > 0 && (
+          <Graph
+            rows={rows}
+            months={range}
+            photos={photos}
+            choose={choose}
+            edit={edit}
+            present={present}
+            close={() => setExpanded(false)}
+            title={title}
+          />
         )}
-        <button
-          className="expand-graph"
-          aria-label="Open full screen graph"
-          aria-haspopup="dialog"
-          onClick={() => setExpanded(true)}
-        >
-          <ArrowsOutSimpleIcon />
-        </button>
-      </div>
-      {expanded && rows.length > 0 && (
-        <Graph
-          rows={rows}
-          months={range}
-          choose={choose}
-          edit={edit}
-          present={present}
-          close={() => setExpanded(false)}
-          title={title}
-        />
-      )}
-    </section>
+      </section>
+      <PhotoCarousel rows={rows} photos={photos} />
+    </>
   );
 }

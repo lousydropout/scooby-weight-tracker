@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { XIcon } from "@phosphor-icons/react";
+import PhotoDate, { type WeighIns } from "./PhotoDate";
 import { Sheet } from "./Sheet";
 import { prepare } from "./prepare";
 import {
@@ -11,8 +12,9 @@ import {
 } from "./gallery";
 import * as api from "./api";
 
-export type Selection = { files: File[]; day: string };
+export type Selection = { file: File; day: string; captured?: string }[];
 export default function ImportPhotos({
+  history,
   batch,
   profile,
   title,
@@ -21,6 +23,7 @@ export default function ImportPhotos({
   sync,
   authFailed,
 }: {
+  history: WeighIns;
   batch: Selection;
   profile: string;
   title: string;
@@ -38,7 +41,7 @@ export default function ImportPhotos({
   useEffect(() => {
     let stale = false;
     async function read() {
-      for (const file of batch.files) {
+      for (const { file, day, captured } of batch) {
         const draft: Draft = {
           id: crypto.randomUUID(),
           name: file.name,
@@ -46,8 +49,8 @@ export default function ImportPhotos({
           caption: "",
         };
         try {
-          draft.photo = await prepare(file);
-          draft.day = proposedDate(draft.photo.captured, batch.day);
+          draft.photo = await prepare(file, captured);
+          draft.day = proposedDate(draft.photo.captured, day);
         } catch {
           draft.failure = "Can’t read this file. Try a smaller JPEG or PNG.";
         }
@@ -129,24 +132,21 @@ export default function ImportPhotos({
             {title}’s gallery · Shared with all three members. Check each date
             before uploading. Location data is removed.
           </p>
-          {missing > 0 && !reading && (
+          {missing > 1 && !reading && (
             <div className="fallback">
-              <label>
-                {missing} {missing === 1 ? "photo needs" : "photos need"} a date
-                <input
-                  type="date"
-                  min="1900-01-01"
-                  value={fallback}
-                  aria-label="Date for undated photos"
-                  onChange={(e) => setFallback(e.target.value)}
-                />
-              </label>
+              <PhotoDate
+                name="Date for undated photos"
+                history={history}
+                day={fallback}
+                onChange={setFallback}
+                disabled={busy}
+              />
               <button
                 className="link"
-                disabled={!fallback || fallback < "1900-01-01" || busy}
+                disabled={!fallback || busy}
                 onClick={() => setDrafts((list) => fillMissing(list, fallback))}
               >
-                Apply to undated
+                Apply to {missing} undated photos
               </button>
             </div>
           )}
@@ -159,54 +159,54 @@ export default function ImportPhotos({
           >
             {drafts.map((d, i) => (
               <div className="draft" key={d.id}>
-                {d.photo ? (
-                  <img
-                    loading="lazy"
-                    alt={"Photo " + (i + 1)}
-                    src={jpegUrl(d.photo.thumb)}
-                  />
-                ) : (
-                  <small>{d.name}</small>
-                )}
-                <div>
+                <div className="draft-top">
                   {d.photo && (
-                    <>
-                      <small>{captureLabel(d.photo.captured)}</small>
-                      <input
-                        type="date"
-                        aria-label={"Gallery date " + (i + 1)}
-                        required
-                        min="1900-01-01"
-                        disabled={busy || d.attempted}
-                        value={d.day}
-                        onChange={(e) => patch(d.id, { day: e.target.value })}
-                      />
-                      <input
-                        placeholder="Add caption"
-                        aria-label={"Caption " + (i + 1)}
-                        maxLength={500}
-                        disabled={busy || d.attempted}
-                        value={d.caption}
-                        onChange={(e) =>
-                          patch(d.id, { caption: e.target.value })
-                        }
-                      />
-                    </>
+                    <img
+                      loading="lazy"
+                      alt={"Photo " + (i + 1)}
+                      src={jpegUrl(d.photo.thumb)}
+                    />
                   )}
-                  {d.failure && <p role="alert">{d.failure}</p>}
+                  <div>
+                    <strong>
+                      {d.photo ? captureLabel(d.photo.captured) : d.name}
+                    </strong>
+                    {d.photo && <small>{d.name}</small>}
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={"Remove selection " + (i + 1)}
+                    disabled={busy}
+                    onClick={() =>
+                      drafts.length === 1 && !reading
+                        ? close()
+                        : setDrafts((list) => list.filter((x) => x.id !== d.id))
+                    }
+                  >
+                    <XIcon size={20} />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  aria-label={"Remove selection " + (i + 1)}
-                  disabled={busy}
-                  onClick={() =>
-                    drafts.length === 1 && !reading
-                      ? close()
-                      : setDrafts((list) => list.filter((x) => x.id !== d.id))
-                  }
-                >
-                  <XIcon size={20} />
-                </button>
+                {d.photo && (
+                  <>
+                    <PhotoDate
+                      index={i + 1}
+                      history={history}
+                      captured={d.photo.captured}
+                      day={d.day}
+                      disabled={busy || d.attempted}
+                      onChange={(day) => patch(d.id, { day })}
+                    />
+                    <input
+                      placeholder="Add caption"
+                      aria-label={"Caption " + (i + 1)}
+                      maxLength={500}
+                      disabled={busy || d.attempted}
+                      value={d.caption}
+                      onChange={(e) => patch(d.id, { caption: e.target.value })}
+                    />
+                  </>
+                )}
+                {d.failure && <p role="alert">{d.failure}</p>}
               </div>
             ))}
             <div className="import-bar" aria-live="polite">
@@ -226,7 +226,7 @@ export default function ImportPhotos({
                       ? "Preparing " +
                         drafts.length +
                         " of " +
-                        batch.files.length +
+                        batch.length +
                         "…"
                       : missing
                         ? "Choose " +

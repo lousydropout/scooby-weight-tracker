@@ -588,6 +588,7 @@ function Tracker({
               </div>
               <Suspense fallback={<div className="trend" aria-busy="true" />}>
                 <Trend
+                  photos={{ profile, images }}
                   title={title}
                   rows={visible}
                   choose={choose}

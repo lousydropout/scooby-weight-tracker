@@ -11,7 +11,7 @@ import type { Reading } from "./data";
 
 const prefix = "data:image/jpeg;base64,";
 import { prepare } from "./prepare";
-import type { Prepared } from "./gallery";
+import { captureLabel, type Prepared } from "./gallery";
 
 export function PhotoInput({
   profile,
@@ -58,11 +58,17 @@ export function PhotoInput({
       </div>
       {existing && row && <SavedPhoto profile={profile} row={row} preview />}
       {photo && (
-        <img
-          className="photo-preview"
-          src={prefix + photo.jpeg}
-          alt="Selected weigh-in"
-        />
+        <>
+          <img
+            className="photo-preview"
+            src={prefix + photo.jpeg}
+            alt="Selected weigh-in"
+          />
+          <small>
+            {captureLabel(photo.captured)}. This photo will use the weigh-in
+            date.
+          </small>
+        </>
       )}
       <input
         hidden

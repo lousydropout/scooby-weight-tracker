@@ -1,3 +1,4 @@
+import { formatDay } from "./data.ts";
 import { dayInput, dayNumber, parseDay } from "./dates.ts";
 export type PhotoMeta = {
   id: string;
@@ -79,4 +80,9 @@ export function fillMissing(drafts: Draft[], day: string) {
   return drafts.map((d) => (d.photo && !d.day ? { ...d, day } : d));
 }
 export const captureLabel = (value: string) =>
-  value ? "Taken " + value.slice(0, 16).replace("T", " · ") : "No capture date";
+  value
+    ? "Taken " +
+      formatDay(dayDate(value.slice(0, 10))) +
+      " · " +
+      value.slice(11, 16)
+    : "No capture date found";

@@ -13,7 +13,11 @@ beforeEach(() => {
   if (typeof document === "undefined") return;
   vi.stubGlobal(
     "matchMedia",
-    vi.fn(() => ({ matches: false })),
+    vi.fn(() => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
   );
   vi.stubGlobal(
     "ResizeObserver",

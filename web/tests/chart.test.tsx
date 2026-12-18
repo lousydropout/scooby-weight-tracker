@@ -16,6 +16,7 @@ const rows = [
 function props() {
   return {
     title: "Mochi",
+    photos: { profile: "pet-1", images: [] },
     rows,
     edit: vi.fn(),
     present: vi.fn(),

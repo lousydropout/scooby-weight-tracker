@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   CameraIcon,
   ImagesIcon,
+  MagnifyingGlassIcon,
   PlusIcon,
   PlayIcon,
   StarIcon,
@@ -21,6 +22,8 @@ import {
 } from "./gallery";
 import { type Reading, dateOf, formatDay, month } from "./data";
 import { Sheet } from "./Sheet";
+import FindPhotos from "./FindPhotos";
+import PhotoDate, { weighInLabel, type WeighIns } from "./PhotoDate";
 import ImportPhotos, { type Selection } from "./ImportPhotos";
 import "./gallery.css";
 
@@ -102,12 +105,13 @@ function Picture({
 }
 
 function EditPhoto({
+  history,
   profile,
   image,
   close,
   authFailed,
   sync,
-}: Context & { image: PhotoMeta }) {
+}: Context & { image: PhotoMeta; history: WeighIns }) {
   const [day, setDay] = useState(image.day);
   const [caption, setCaption] = useState(image.caption);
   const [replacement, replace] = useState<Prepared>();
@@ -252,17 +256,13 @@ function EditPhoto({
               save("editPhoto", { day, caption, ...replacement });
             }}
           >
-            <label>
-              Gallery date
-              <input
-                type="date"
-                required
-                min="1900-01-01"
-                disabled={busy}
-                value={day}
-                onChange={(e) => setDay(e.target.value)}
-              />
-            </label>
+            <PhotoDate
+              history={history}
+              day={day}
+              onChange={setDay}
+              disabled={busy}
+              captured={replacement?.captured ?? image.captured}
+            />
             <label>
               Caption
               <textarea
@@ -315,6 +315,7 @@ export default function Gallery({
     const timer = setTimeout(() => setUploaded(0), 4500);
     return () => clearTimeout(timer);
   }, [uploaded]);
+  const [finding, setFinding] = useState(false);
   const [batch, setBatch] = useState<Selection>();
   const [detail, setDetail] = useState<PhotoMeta>();
   const [error, setError] = useState("");
@@ -329,6 +330,7 @@ export default function Gallery({
     const date = dayOf(dateOf(row));
     counts.set(date, (counts.get(date) ?? 0) + 1);
   }
+  const history = { counts, dates: [...counts.keys()].sort() };
   const filtered = dates
     .filter((d) => d.startsWith(filter))
     .flatMap((day) => albums.get(day)!);
@@ -350,7 +352,8 @@ export default function Gallery({
   function select(el: HTMLInputElement) {
     const files = Array.from(el.files ?? []);
     el.value = "";
-    if (files.length) setBatch({ files, day: chosen.current });
+    if (files.length)
+      setBatch(files.map((file) => ({ file, day: chosen.current })));
   }
   function choose(day = "", take = false) {
     chosen.current = day;
@@ -389,6 +392,11 @@ export default function Gallery({
           </button>
         )}
       </div>
+      {!trash && history.dates.length > 0 && (
+        <button className="link" onClick={() => setFinding(true)}>
+          <MagnifyingGlassIcon size={20} /> Find matching photos
+        </button>
+      )}
       {error && (
         <div role="alert" className="row spread notice">
           {error}
@@ -422,13 +430,7 @@ export default function Gallery({
             <div className="row spread">
               <div>
                 <h2>{label}</h2>
-                {!trash && (
-                  <small>
-                    {n
-                      ? n + (n === 1 ? " weigh-in" : " weigh-ins")
-                      : "No weigh-in"}
-                  </small>
-                )}
+                {!trash && <small>{weighInLabel(n)}</small>}
               </div>
               {!trash && (
                 <button
@@ -540,8 +542,20 @@ export default function Gallery({
           )}
         </div>
       </footer>
+      {finding && (
+        <FindPhotos
+          title={title}
+          dates={history.dates}
+          close={() => setFinding(false)}
+          review={(items) => {
+            setFinding(false);
+            setBatch(items);
+          }}
+        />
+      )}
       {batch && (
         <ImportPhotos
+          history={history}
           title={title}
           profile={profile}
           authFailed={authFailed}
@@ -556,6 +570,7 @@ export default function Gallery({
       )}
       {detail && (
         <EditPhoto
+          history={history}
           profile={profile}
           authFailed={authFailed}
           image={detail}

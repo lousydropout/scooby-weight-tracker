@@ -14,7 +14,11 @@ import { SavedPhoto } from "../src/Photo";
 import { image, prepared, reading } from "./fixtures";
 import { button, click, input, dialog, photoFile } from "./ui";
 
-vi.mock("../src/prepare", () => ({ prepare: vi.fn() }));
+vi.mock("../src/prepare", () => ({
+  prepare: vi.fn(),
+  taken: vi.fn(),
+  maxPhotoBytes: 32 * 1024 * 1024,
+}));
 vi.mock("../src/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/api")>()),
   gallery: vi.fn(),
@@ -98,7 +102,9 @@ it("moves a photo without replacing its capture metadata and refreshes on confli
   change.mockRejectedValueOnce(new api.ApiError("Already changed", 409));
   const { updated } = open();
   click(/Open Mar/);
-  input("Gallery date", "2025-04-12");
+  click(/^Gallery date,/);
+  click("Next month");
+  click("Apr 12, 2025, No weigh-in");
   input("Caption", "Walk");
   expect(button("Favorite")).toBeDisabled();
   click("Save changes");
@@ -158,14 +164,22 @@ it("supports cancelling deletion and restoring from the deleted list", async () 
 });
 it("reviews missing dates and applies a fallback only to undated files", async () => {
   vi.mocked(prepare).mockResolvedValueOnce({ ...prepared, captured: "" });
+  vi.mocked(prepare)
+    .mockResolvedValueOnce(prepared)
+    .mockResolvedValueOnce({ ...prepared, captured: "" });
   open([]);
   upload(3);
-  await btn("Apply to undated");
-  expect(button("Choose 1 missing date")).toBeDisabled();
-  input("Date for undated photos", "2024-12-30");
-  click("Apply to undated");
-  expect(screen.getByLabelText("Gallery date 2")).toHaveValue("2025-03-01");
-  input("Gallery date 2", "2025-03-02");
+  await btn("Apply to 2 undated photos");
+  expect(button("Choose 2 missing dates")).toBeDisabled();
+  click(/^Date for undated photos,/);
+  input("Year", "2024");
+  input("Month", "11");
+  click("Dec 30, 2024, No weigh-in");
+  click("Apply to 2 undated photos");
+  expect(button(/^Gallery date 3,/)).toHaveTextContent("Dec 30, 2024");
+  expect(button(/^Gallery date 2,/)).toHaveTextContent("Mar 1, 2025");
+  click(/^Gallery date 2,/);
+  click("Mar 2, 2025, No weigh-in");
   input("Caption 2", "Mochi");
   click("Remove selection 3");
   expect(change).not.toHaveBeenCalled();
@@ -216,7 +230,7 @@ it("keeps manual date overrides when adding via the day button and handles refre
   click(/Add photos for/);
   upload(1);
   await btn("Upload 1 photo");
-  expect(screen.getByLabelText("Gallery date 1")).toHaveValue("2025-02-02");
+  expect(button(/^Gallery date 1,/)).toHaveTextContent("Feb 2, 2025");
   click("Upload 1 photo");
   await closed();
   click("Refresh");
@@ -287,11 +301,77 @@ it("uses the selected date for a camera capture opened from a filtered gallery",
   click("Take photo");
   upload(1, "Capture photo");
   await btn("Upload 1 photo");
-  expect(screen.getByLabelText("Gallery date 1")).toHaveValue("2024-03-10");
+  expect(button(/^Gallery date 1,/)).toHaveTextContent("Mar 10, 2024");
 });
 it("shows the old attachment as a preview while editing", async () => {
   vi.mocked(api.photo).mockResolvedValueOnce("aW1hZ2U=");
   render(<SavedPhoto preview profile="scooby" row={reading()} />);
   expect(await screen.findByAltText("Current attachment")).toBeVisible();
   expect(screen.queryByRole("button", { name: "View full photo" })).toBeNull();
+});
+
+it("offers one-tap weigh-in dates without changing the camera timestamp", async () => {
+  const captured = "2025-03-02T00:05:00+14:00";
+  vi.mocked(prepare).mockResolvedValueOnce({ ...prepared, captured });
+  open([]);
+  upload(1);
+  await btn("Upload 1 photo");
+  expect(screen.getByText("Taken Mar 2, 2025 · 00:05")).toBeVisible();
+  expect(button(/^Gallery date 1,/)).toHaveTextContent("No weigh-in");
+  click(/Mar 1, 2025 1 day earlier/);
+  expect(button(/^Gallery date 1,/)).toHaveTextContent("1 weigh-in");
+  click(/Use capture date/);
+  expect(button(/^Gallery date 1,/)).toHaveTextContent("Mar 2, 2025");
+  click(/Mar 1, 2025 1 day earlier/);
+  click("Upload 1 photo");
+  await closed();
+  expect(change.mock.calls[0][1]).toMatchObject({
+    day: "2025-03-01",
+    captured,
+  });
+});
+
+it("opens an undated upload at the latest weigh-in without assigning it until chosen", async () => {
+  vi.mocked(prepare).mockResolvedValueOnce({ ...prepared, captured: "" });
+  open([]);
+  upload(1);
+  await screen.findByText("No capture date found");
+  expect(button("Choose 1 missing date")).toBeDisabled();
+  click(/^Gallery date 1,/);
+  const calendar = screen.getByRole("dialog", { name: "Gallery date" });
+  expect(button("Mar 1, 2025, 1 weigh-in", calendar)).toHaveClass(
+    "has-reading",
+  );
+  click("Previous month", calendar);
+  expect(screen.getByRole("group", { name: "February 2025" })).toBeVisible();
+  click("Close", calendar);
+  expect(change).not.toHaveBeenCalled();
+  expect(button("Choose 1 missing date")).toBeDisabled();
+  click(/^Gallery date 1,/);
+  click("Mar 1, 2025, 1 weigh-in");
+  click("Upload 1 photo");
+  await closed();
+  expect(change.mock.calls[0][1]).toMatchObject({
+    day: "2025-03-01",
+    captured: "",
+  });
+});
+
+it("updates suggestions for replacements and restores them on undo", async () => {
+  open();
+  click(/Open Mar/);
+  vi.mocked(prepare).mockResolvedValueOnce({
+    ...prepared,
+    captured: "2025-02-27T19:54:30Z",
+  });
+  upload(1, "Replacement photo");
+  await screen.findByText("Taken Feb 27, 2025 · 19:54");
+  expect(button(/Mar 1, 2025 2 days later/)).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  click("Undo replace");
+  expect(screen.queryByText(/days later/)).toBeNull();
+  expect(screen.getByText("Taken Mar 1, 2025 · 10:00")).toBeVisible();
+  expect(change).not.toHaveBeenCalled();
 });

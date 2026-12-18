@@ -1,6 +1,8 @@
 import { captureDate, type Prepared } from "./gallery";
 
-async function taken(file: File) {
+export const maxPhotoBytes = 32 * 1024 * 1024;
+
+export async function taken(file: File) {
   try {
     const exifr = await import("exifr");
     const data = await exifr.parse(file, {
@@ -17,10 +19,12 @@ async function taken(file: File) {
   }
 }
 
-export async function prepare(file: File): Promise<Prepared> {
-  if (file.size > 32 * 1024 * 1024)
-    throw new Error("Choose a photo under 32 MB.");
-  const captured = await taken(file);
+export async function prepare(
+  file: File,
+  timestamp?: string,
+): Promise<Prepared> {
+  if (file.size > maxPhotoBytes) throw new Error("Choose a photo under 32 MB.");
+  const captured = timestamp ?? (await taken(file));
   const url = URL.createObjectURL(file);
   const image = new Image();
   const canvas = document.createElement("canvas");

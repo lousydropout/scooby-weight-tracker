@@ -206,8 +206,13 @@ async function uploadPair(page: Page) {
   await button(page, "Photos").click();
   await page.getByLabel("Choose photos").setInputFiles(library);
   await expect(button(page, "Choose 2 missing dates")).toBeDisabled();
-  await page.getByLabel("Date for undated photos").fill("2024-05-05");
-  await button(page, "Apply to undated").click();
+  await button(page, /^Date for undated photos/).click();
+  await page.getByLabel("Year", { exact: true }).selectOption("2024");
+  await page
+    .getByLabel("Month", { exact: true })
+    .selectOption({ label: "May" });
+  await button(page, /^May 5, 2024,/).click();
+  await button(page, "Apply to 2 undated photos").click();
   await page.getByLabel("Caption 1", { exact: true }).fill("Morning");
   await page.getByLabel("Caption 2", { exact: true }).fill("Sunset");
   await button(page, "Upload 2 photos").click();
@@ -220,6 +225,7 @@ test("keeps a daily favorite first in both presentations even without weight dat
   await addPet(page, "Mochi");
   await uploadPair(page);
   await expect(tiles(page)).toHaveCount(2);
+  await expect(page.getByAltText("Sunset")).toBeVisible();
   await button(page, /^Open .*Sunset/).click();
   await button(page, "Favorite").click();
   await expect(tiles(page).first()).toHaveAccessibleName(
@@ -293,7 +299,12 @@ test("saves a weigh-in photo, moves and restores it independently of the reading
   await button(page, "Photos").click();
   await expect(page.getByText("1 weigh-in", { exact: true })).toBeVisible();
   await tiles(page).click();
-  await page.getByLabel("Gallery date").fill("2024-05-07");
+  await button(page, /^Gallery date,/).click();
+  await expect(button(page, "May 5, 2024, 1 weigh-in")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await button(page, "May 7, 2024, No weigh-in").click();
   await page.getByLabel("Caption").fill("Park walk");
   await button(page, "Save changes").click();
   await expect(page.getByText("No weigh-in", { exact: true })).toBeVisible();
@@ -408,4 +419,165 @@ test("appearance follows the system, persists overrides and updates browser colo
   await scheme("dark");
   await page.emulateMedia({ colorScheme: "light" });
   await scheme("light");
+});
+
+// Build a tiny JPEG with an embedded EXIF DateTimeOriginal and OffsetTimeOriginal.
+// The camera's March 1 is still February 29 in the browser's time zone.
+async function datedPhoto(page: Page) {
+  const pixels = await page.evaluate(
+    () =>
+      document.createElement("canvas").toDataURL("image/jpeg").split(",")[1],
+  );
+  const jpeg = Buffer.from(pixels, "base64");
+  const exif = Buffer.concat([
+    Buffer.from("Exif\0\0"),
+    Buffer.from(
+      "49492a0008000000" + // little-endian TIFF
+        "010069870400010000001a00000000000000" + // ExifIFD at 26
+        "0200039002001400000038000000" + // DateTimeOriginal at 56
+        "11900200070000004c00000000000000",
+      "hex",
+    ), // OffsetTimeOriginal at 76
+    Buffer.from("2024:03:01 00:15:00\0+09:00\0"),
+  ]);
+  const marker = Buffer.from([0xff, 0xe1, 0, exif.length + 2]);
+  return {
+    name: "camera.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.concat([
+      jpeg.subarray(0, 2),
+      marker,
+      exif,
+      jpeg.subarray(2),
+    ]),
+  };
+}
+
+test("matches a camera date with nearby weigh-ins and keeps its original timestamp after moving", async ({
+  page,
+}) => {
+  await seed(page, "vincent", "140", "2024-02-29T22:30:00Z");
+  await seed(page, "vincent", "141", "2024-03-01T01:30:00Z");
+  await seed(page, "vincent", "142", "2024-03-03T18:00:00Z");
+  await seed(page, "scooby", "22", "2024-03-01T19:00:00Z");
+  await login(page);
+  await button(page, "Photos").click();
+  await page.getByLabel("Choose photos").setInputFiles(await datedPhoto(page));
+  await expect(sheet(page)).toContainText("Taken Mar 1, 2024 · 00:15");
+  await expect(button(page, /^Gallery date 1,/)).toContainText("No weigh-in");
+  await expect(button(page, /Mar 3, 2024 2 days later/)).toBeVisible();
+  await button(page, /Feb 29, 2024 1 day earlier/).click();
+  await expect(button(page, /^Gallery date 1,/)).toContainText("2 weigh-ins");
+  await button(page, "Upload 1 photo").click();
+  await tiles(page).click();
+  await expect(sheet(page)).toContainText("Taken Mar 1, 2024 · 00:15");
+  await button(page, /^Gallery date,/).click();
+  await expect(button(page, "Feb 29, 2024, 2 weigh-ins")).toHaveClass(
+    /has-reading/,
+  );
+  await button(page, "Next month").click();
+  await expect(button(page, "Mar 1, 2024, No weigh-in")).not.toHaveClass(
+    /has-reading/,
+  );
+  await button(page, "Mar 3, 2024, 1 weigh-in").click();
+  await button(page, "Save changes").click();
+  await expect(heading(page, "Mar 3, 2024")).toBeVisible();
+});
+
+test("searches only chosen photos within two days and uploads only approved matches", async ({
+  page,
+}) => {
+  await seed(page, "vincent", "141", "2024-03-03T18:00:00Z");
+  await login(page);
+  await button(page, "Photos").click();
+  const writes: string[] = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().endsWith("/mock/vincent"))
+      writes.push(req.postDataJSON().day);
+  });
+  await button(page, "Find matching photos").click();
+  const camera = await datedPhoto(page);
+  const older = {
+    ...camera,
+    name: "older.jpg",
+    buffer: Buffer.from(camera.buffer),
+  };
+  older.buffer.write("2024:02:29", older.buffer.indexOf("2024:03:01"));
+  await page.getByLabel("Photos to search", { exact: true }).setInputFiles([
+    camera,
+    older,
+    { ...camera, name: "other.jpg" },
+    {
+      name: "undated.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("bad"),
+    },
+  ]);
+  await expect(sheet(page)).toContainText("2 matches for Vincent");
+  await expect(sheet(page)).toContainText("1 outside the date range");
+  await expect(sheet(page)).toContainText("1 without a readable date");
+  await expect(page.getByRole("checkbox")).toHaveCount(2);
+  await expect(button(page, "Review 0 photos")).toBeDisabled();
+  await page.getByRole("checkbox").first().check();
+  await button(page, "Review 1 photo").click();
+  await expect(button(page, /^Gallery date 1,/)).toContainText("Mar 3, 2024");
+  await expect(sheet(page)).toContainText("Taken Mar 1, 2024");
+  expect(writes).toEqual([]);
+  await button(page, "Upload 1 photo").click();
+  await expect(tiles(page)).toHaveCount(1);
+  expect(writes).toEqual(["2024-03-03"]);
+});
+test("shows dated photos on landscape history and full-screen graph, with manual rotation controls", async ({
+  page,
+}) => {
+  await seed(page, "vincent", "141", "2024-05-05T18:00:00Z");
+  await login(page);
+  await uploadPair(page);
+  await expect(tiles(page)).toHaveCount(2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button(page, "History").click();
+  const panel = page.getByRole("complementary", { name: "Weight photos" });
+  await button(page, "Open full screen graph").waitFor();
+  await expect(panel).toHaveCount(0);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(panel).toContainText("May 5, 2024");
+  await button(page, "Pause photo rotation").click();
+  const first = await panel.locator("img").getAttribute("alt");
+  await button(page, "Next photo").click();
+  await expect(panel.locator("img")).not.toHaveAttribute("alt", first!);
+  await button(page, "Previous photo").click();
+  await expect(panel.locator("img")).toHaveAttribute("alt", first!);
+  await button(page, "Open full screen graph").click();
+  await expect(
+    sheet(page).getByRole("complementary").locator("img"),
+  ).toBeVisible();
+  await expect(sheet(page).getByRole("complementary")).toContainText(
+    "May 5, 2024",
+  );
+  await expect(page.locator(".graph-area")).toBeInViewport();
+  await button(page, "Close full screen").click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(panel).toHaveCount(0);
+});
+
+test("checks a chosen folder including subfolders without uploading", async ({
+  page,
+}, testInfo) => {
+  await seed(page, "vincent", "141", "2024-03-01T18:00:00Z");
+  await login(page);
+  await button(page, "Photos").click();
+  await button(page, "Find matching photos").click();
+  const folder = page.getByLabel("Folder to search");
+  test.skip((await folder.count()) === 0, "Browser has no directory picker");
+  const { mkdir, writeFile } = await import("node:fs/promises");
+  const root = testInfo.outputPath("photos");
+  await mkdir(resolve(root, "nested"), { recursive: true });
+  await writeFile(
+    resolve(root, "nested", "camera.jpg"),
+    (await datedPhoto(page)).buffer,
+  );
+  await folder.setInputFiles(root);
+  await expect(sheet(page)).toContainText("Same-day weigh-in");
+  await button(page, "Close").click();
+  await expect(tiles(page)).toHaveCount(0);
 });

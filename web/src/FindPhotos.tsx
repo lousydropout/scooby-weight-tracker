@@ -1,0 +1,261 @@
+import { useEffect, useRef, useState } from "react";
+import { FolderOpenIcon, ImagesIcon } from "@phosphor-icons/react";
+import { Sheet } from "./Sheet";
+import { maxPhotoBytes, taken } from "./prepare";
+import { parseDay } from "./dates";
+import { formatDay } from "./data";
+import { dayDate, captureLabel } from "./gallery";
+import type { Selection } from "./ImportPhotos";
+
+// Index the five calendar days around each weigh-in once per scan. A tie
+// goes to the earlier weigh-in. A file appears only once even in overlapping windows.
+export function matchWindow(dates: string[]) {
+  const days = new Map<number, { day: string; distance: number }>();
+  for (const day of dates) {
+    const n = parseDay(day);
+    for (let offset = -2; offset <= 2; offset++) {
+      const prior = days.get(n + offset);
+      const distance = Math.abs(offset);
+      if (
+        !prior ||
+        distance < prior.distance ||
+        (distance === prior.distance && day < prior.day)
+      )
+        days.set(n + offset, { day, distance });
+    }
+  }
+  return days;
+}
+
+type Match = { file: File; captured: string; day: string; distance: number };
+type Results = {
+  matches: Match[];
+  undated: number;
+  outside: number;
+  skipped: number;
+};
+
+function Preview({ file }: { file: File }) {
+  const img = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const url = URL.createObjectURL(file);
+    img.current!.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  return <img ref={img} alt="" loading="lazy" />;
+}
+
+export default function FindPhotos({
+  title,
+  dates,
+  close,
+  review,
+}: {
+  title: string;
+  dates: string[];
+  close: () => void;
+  review: (items: Selection) => void;
+}) {
+  const files = useRef<HTMLInputElement>(null);
+  const folder = useRef<HTMLInputElement>(null);
+  const scanning = useRef(false);
+  const [progress, setProgress] = useState("");
+  const [results, setResults] = useState<Results>();
+  const [picked, setPicked] = useState(new Set<File>());
+  const [page, setPage] = useState(0);
+  const size = 24;
+  useEffect(
+    () => () => {
+      scanning.current = false;
+    },
+    [],
+  );
+
+  async function scan(input: HTMLInputElement) {
+    const list = Array.from(input.files ?? []);
+    input.value = "";
+    if (!list.length || scanning.current) return;
+    scanning.current = true;
+    const days = matchWindow(dates);
+    const found: Results = { matches: [], undated: 0, outside: 0, skipped: 0 };
+    for (const [i, file] of list.entries()) {
+      if (!scanning.current) return;
+      if (i % 10 === 0)
+        setProgress("Checking " + (i + 1) + " of " + list.length + "…");
+      if (
+        file.size > maxPhotoBytes ||
+        !(
+          file.type.startsWith("image/") ||
+          /\.(jpe?g|png|heic|heif|avif|webp)$/i.test(file.name)
+        )
+      ) {
+        found.skipped++;
+        continue;
+      }
+      const captured = await taken(file);
+      if (!captured) {
+        found.undated++;
+        continue;
+      }
+      const match = days.get(parseDay(captured.slice(0, 10)));
+      if (match) found.matches.push({ file, captured, ...match });
+      else found.outside++;
+    }
+    if (!scanning.current) return;
+    scanning.current = false;
+    setProgress("");
+    setResults(found);
+  }
+
+  const matches = results?.matches ?? [];
+  return (
+    <Sheet title="Find matching photos" busy={false} close={close}>
+      {progress ? (
+        <>
+          <p role="status">{progress}</p>
+          <button className="link" onClick={close}>
+            Cancel search
+          </button>
+        </>
+      ) : !results ? (
+        <>
+          <p>
+            Find pictures taken on {title}’s weigh-in days or up to two days
+            before or after.
+          </p>
+          <p>
+            Scooby checks only the photos you choose on this device. You’ll
+            review matches before uploading.
+          </p>
+          <input
+            type="file"
+            ref={files}
+            hidden
+            multiple
+            accept="image/*"
+            aria-label="Photos to search"
+            onChange={(e) => scan(e.currentTarget)}
+          />
+          <button className="primary" onClick={() => files.current?.click()}>
+            <ImagesIcon />
+            Choose photos to search
+          </button>
+          {"webkitdirectory" in document.createElement("input") && (
+            <>
+              <input
+                type="file"
+                ref={folder}
+                hidden
+                multiple
+                webkitdirectory=""
+                aria-label="Folder to search"
+                onChange={(e) => scan(e.currentTarget)}
+              />
+              <button className="link" onClick={() => folder.current?.click()}>
+                <FolderOpenIcon />
+                Choose folder and subfolders
+              </button>
+            </>
+          )}
+        </>
+      ) : (
+        <>
+          <p role="status">
+            {matches.length
+              ? matches.length + (matches.length === 1 ? " match" : " matches")
+              : "No matches"}{" "}
+            for {title}. {results.outside} outside the date range.{" "}
+            {results.undated} without a readable date.{" "}
+            {results.skipped > 0 &&
+              results.skipped + " non-images or large files skipped."}
+          </p>
+          {results.undated > 0 && (
+            <small>Use Add photos to choose dates for undated pictures.</small>
+          )}
+          {matches.length > 0 && (
+            <>
+              <p>
+                Choose photos to review. Scooby suggests the closest weigh-in
+                for each. You can change the date before uploading.
+              </p>
+              {matches
+                .slice(page * size, (page + 1) * size)
+                .map(({ file, captured, day, distance }, i) => (
+                  <label key={page * size + i} className="match-row">
+                    <Preview file={file} />
+                    <span>
+                      <b>{captureLabel(captured)}</b>{" "}
+                      <small>
+                        {distance
+                          ? formatDay(dayDate(day)) +
+                            " weigh-in · " +
+                            distance +
+                            (distance === 1 ? " day" : " days") +
+                            " apart"
+                          : "Same-day weigh-in"}
+                      </small>{" "}
+                      <small>{file.name}</small>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={picked.has(file)}
+                      onChange={() => {
+                        const next = new Set(picked);
+                        if (next.has(file)) next.delete(file);
+                        else next.add(file);
+                        setPicked(next);
+                      }}
+                    />
+                  </label>
+                ))}
+              {matches.length > size && (
+                <div className="row spread">
+                  <button
+                    className="link"
+                    disabled={!page}
+                    onClick={() => setPage(page - 1)}
+                  >
+                    Previous
+                  </button>
+                  <small>
+                    {page + 1} / {Math.ceil(matches.length / size)}
+                  </small>
+                  <button
+                    className="link"
+                    disabled={(page + 1) * size >= matches.length}
+                    onClick={() => setPage(page + 1)}
+                  >
+                    Next
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+          <button
+            className="link"
+            onClick={() => {
+              setResults(undefined);
+              setPage(0);
+              setPicked(new Set());
+            }}
+          >
+            Search again
+          </button>
+          {matches.length > 0 && (
+            <div className="import-bar">
+              <button
+                className="primary"
+                disabled={!picked.size}
+                onClick={() =>
+                  review(matches.filter((m) => picked.has(m.file)))
+                }
+              >
+                Review {picked.size} {picked.size === 1 ? "photo" : "photos"}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </Sheet>
+  );
+}

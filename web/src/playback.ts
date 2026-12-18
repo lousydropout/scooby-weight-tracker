@@ -47,6 +47,26 @@ function shuffle(list: Picture[], seed: number) {
     [list[i], list[j]] = [list[j], list[i]];
   }
 }
+export function pictureDays(rows: Reading[], images: PhotoMeta[]) {
+  const photos: Picture[] = [...images];
+  for (const row of rows) {
+    // Keep attachments from older installed versions visible.
+    if (row.hasPhoto && !row.deleted)
+      photos.push({
+        legacy: true,
+        id: row.id,
+        day: dayInput(dayNumber(new Date(row.at))),
+        captured: row.at,
+        created: row.at,
+        version: row.version,
+        deleted: false,
+        favorite: false,
+        caption: "",
+      });
+  }
+  return byDay(photos);
+}
+
 export function timeline(
   points: Sample[],
   start: string,
@@ -57,25 +77,14 @@ export function timeline(
   const first = parseDay(start);
   const readings = points.filter((p) => p.day >= first);
   const groups = new Map<number, Reading[]>();
-  const photos: Picture[] = [...images];
   for (const { row, day } of readings) {
     if (!groups.has(day)) groups.set(day, []);
     groups.get(day)!.push(row);
-    // Keep attachments from older installed versions visible.
-    if (row.hasPhoto)
-      photos.push({
-        legacy: true,
-        id: row.id,
-        day: dayInput(day),
-        captured: row.at,
-        created: row.at,
-        version: row.version,
-        deleted: false,
-        favorite: false,
-        caption: "",
-      });
   }
-  const dates = byDay(photos);
+  const dates = pictureDays(
+    readings.map((p) => p.row),
+    images,
+  );
   for (const date of dates.keys()) {
     const n = parseDay(date);
     if (n >= first && !groups.has(n)) groups.set(n, []);

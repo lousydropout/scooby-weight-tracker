@@ -1,3 +1,4 @@
+import { PhotoCarousel, type ProfilePhotos } from "./PhotoCarousel";
 import { useEffect, useRef, useState, useMemo } from "react";
 import type { PointerEvent } from "react";
 import {
@@ -39,6 +40,7 @@ const intervals = [
 ] as const;
 export function Graph({
   rows,
+  photos,
   months,
   choose,
   edit,
@@ -47,6 +49,7 @@ export function Graph({
   title,
 }: {
   rows: Reading[];
+  photos: ProfilePhotos;
   months: number;
   choose: (r: Reading) => void;
   edit: (r: Reading) => void;
@@ -324,6 +327,12 @@ export function Graph({
             />
           </label>
         </div>
+        <PhotoCarousel
+          rows={rows}
+          photos={photos}
+          range={w}
+          selected={selected && active ? dayInput(active.day) : undefined}
+        />
         <small>Tap a point to inspect it. Pinch to zoom or drag to move.</small>
       </div>
     </dialog>

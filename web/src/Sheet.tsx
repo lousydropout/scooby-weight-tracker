@@ -38,6 +38,7 @@ export function Sheet({
           <h2 id={label}>{title}</h2>
           <button
             className="close"
+            type="button"
             aria-label="Close"
             disabled={busy}
             onClick={close}

@@ -92,7 +92,13 @@ Open **Log weight** from any profile and choose the method. The app starts on **
 
 ## Photos
 
-Open **Photos → Add photos**, select one or more files, then review their dates and captions. Each profile can have several pictures and readings on the same day, or pictures without any weigh-in. The app suggests the camera’s local capture date when available. Use **Apply to undated** to fill missing dates together, or choose any date individually. The **+** beside a day suggests that date for all selected files.
+Open **Photos → Add photos** and select one or more files. Scooby shows the camera’s local capture time when available. Tap **Gallery date** to see a dot on each date with a weigh-in for the current profile. The count shows how many readings share that date. You can also pick a date without a reading.
+
+Tap a suggested weigh-in to change the gallery date while keeping the original timestamp. Scooby suggests the nearest reading on each side within a week. If both are farther away, it shows the single closest date and its distance. The **+** beside a day starts all selected photos on that date. If several photos lack a timestamp, you can apply a date to all the undated photos together.
+
+**Photos → Find matching photos** checks capture dates on your device against all weigh-ins for the current profile. Choose a batch of photos or, in supported browsers, a folder including its subfolders. On iPhone the web app can search only what you select. The search includes the weigh-in date and two days on either side. Each match appears once, with the earlier weigh-in suggested if two are equally close. Check the pictures you want, then tap **Review** to adjust dates or captions. Use **Add photos** for pictures without a readable capture date.
+
+In landscape, **History** shows rotating photos alongside the graph. The full-screen graph uses photos in its date range. Tap a reading to see that day’s photos when available. Each photo displays its own gallery date. Rotation advances every eight seconds and starts paused with reduced motion. Use the arrows to browse manually or the play button to resume.
 
 Review the selection before uploading. Keep Scooby open until the upload finishes. If the connection drops, retry in the same review screen. Each file has a unique request ID. Confirmed uploads drop out of the queue. Closing the app discards unsent selections.
 
