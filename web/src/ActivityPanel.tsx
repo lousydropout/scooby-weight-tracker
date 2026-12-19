@@ -23,6 +23,7 @@ import {
   duration,
   miles,
   exerciseSummary,
+  timing,
   reminders,
   type Entry,
 } from "./care";
@@ -32,6 +33,8 @@ import { dayDate, type PhotoMeta } from "./gallery";
 import { thumbnailCache } from "./thumbnails";
 import { bests, sessionRates } from "./exerciseInsights";
 import { DailyTimeline, WeekComparison, DailyAverages } from "./ExerciseTrends";
+import { WalkFamily, WalkComparison, isWalk } from "./WalkFamily";
+import { SavedTrail } from "./WalkTrail";
 import Splits from "./Splits";
 import { Viewer, ordered } from "./PhotoViewer";
 import { Sheet } from "./Sheet";
@@ -67,7 +70,7 @@ function GoalsButton(props: Shared) {
         onClick={() => open(true)}
       >
         <TargetIcon />
-        {props.goals.minutes || props.goals.hundredths
+        {props.goals.minutes || props.goals.hundredths || props.goals.walks
           ? "Edit goals"
           : "Set goals"}
       </button>
@@ -95,6 +98,9 @@ function GoalForm(
   },
 ) {
   const original = props.goals;
+  const [walks, setWalks] = createSignal(
+    original.walks ? String(original.walks) : "",
+  );
   const [distance, setDistance] = createSignal(
     original.hundredths ? String(original.hundredths / 100) : "",
   );
@@ -108,7 +114,8 @@ function GoalForm(
   const changed = createMemo(
     () =>
       original.hundredths !== hundredths() ||
-      Number(time()) !== original.minutes,
+      Number(time()) !== original.minutes ||
+      Number(walks()) !== (original.walks ?? 0),
   );
   async function save() {
     if (!changed() || busy()) return;
@@ -121,6 +128,7 @@ function GoalForm(
             version: original.version,
             hundredths: hundredths(),
             minutes: Number(time()),
+            ...(original.walks || walks() ? { walks: Number(walks()) } : {}),
           },
           id,
         ),
@@ -139,7 +147,7 @@ function GoalForm(
       close={props.close}
     >
       <p>
-        Everyone sees the same goals for {props.title}. Set either or both.
+        Everyone sees the same goals for {props.title}. Set any combination.
         Leave a field blank to turn it off.
       </p>
       <form
@@ -174,11 +182,26 @@ function GoalForm(
             onInput={(e) => setTime(e.target.value)}
           />
         </label>
+        <label>
+          Walks per day
+          <input
+            type="number"
+            min="1"
+            max="99"
+            step="1"
+            placeholder="Optional"
+            inputmode="numeric"
+            value={walks()}
+            onInput={(e) => setWalks(e.target.value)}
+          />
+        </label>
         {error() && <p role="alert">{error()}</p>}
         <button class="primary" disabled={!changed() || busy()}>
           {busy() ? "Saving…" : "Save goals"}
         </button>
-        {(original.hundredths > 0 || original.minutes > 0) && (
+        {(original.hundredths > 0 ||
+          original.minutes > 0 ||
+          !!original.walks) && (
           <button
             type="button"
             class="link"
@@ -186,9 +209,12 @@ function GoalForm(
             onClick={() => {
               setDistance("");
               setTime("");
+              setWalks("");
             }}
           >
-            Clear both fields
+            {original.walks || walks()
+              ? "Clear all goals"
+              : "Clear both fields"}
           </button>
         )}
       </form>
@@ -332,6 +358,7 @@ export function Dashboard(
     analytics: () => void;
     timeline?: () => void;
     walk?: string;
+    refresh?: () => void;
   },
 ) {
   const day = createMemo(() => periodData(props.data, props.today, "Day")),
@@ -362,6 +389,12 @@ export function Dashboard(
             second
           />
         </div>
+        <WalkFamily
+          profile={props.profile}
+          entries={day().sessions}
+          goal={props.goals.walks}
+          refresh={props.refresh}
+        />
         {day().partial + day().missing > 0 && (
           <small>
             {day().missing === day().count
@@ -664,6 +697,24 @@ export function ActivityPanel(props: Shared) {
             <b>{e.title}</b>
             <span>{short(e.day)}</span>
             <small>{exerciseSummary(e)}</small>
+            {timing(e) && <small>{timing(e)}</small>}
+            {period() === "Day" && isWalk(e) && (
+              <WalkComparison
+                entries={props.data.sessions.filter(
+                  (p) =>
+                    p.day < e.day ||
+                    (p.day === e.day &&
+                      !!p.startTime &&
+                      !!e.startTime &&
+                      p.startTime < e.startTime),
+                )}
+                seconds={e.seconds!}
+                meters={
+                  e.distanceSource === "partial" ? null : (e.meters ?? null)
+                }
+              />
+            )}
+            {e.hasRoute && <SavedTrail entry={e} profile={props.profile} />}
             {sessionRates(e) && <small>Average · {sessionRates(e)}</small>}
             {exerciseInfo(e) && <small>{exerciseInfo(e)}</small>}
             <Splits

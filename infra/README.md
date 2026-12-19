@@ -96,3 +96,9 @@ The December 18, 2026 drill verified every item, including binary data, against 
 ## Adoption record
 
 The import used an [import-only CloudFormation change set](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/resource-import-new-stack.html), the existing CDK bootstrap bucket and a verified copy of the existing Lambda ZIP. CloudFormation added ownership tags. Lambda revision IDs changed during import, but code hashes and environment values matched. The table contents were compared before and after import. The existing IAM role, certificates, DNS, Cognito and PWA were left in place. See the [original one-time adoption guide](https://github.com/lousydropout/scooby-weight-tracker/blob/3a6d432/infra/README.md) for the procedure and Terraform state precautions.
+
+### Family walks
+
+Deploy `ScoobyReminders` before `ScoobyApi`, followed by the PWA. The reminders stack exports the delivery function name as `ScoobyReminders-Delivery`. The API stack imports it into the POST handler and grants the API execution role invocation access on that function. Remove the import before removing the export during a rollback. The existing daily schedule stays unchanged.
+
+The authenticated walk status GET returns unexpired per-pet status. Heartbeats replace one record per walker and pet under `live#`. Expiration controls visibility, with no new table or scheduled cleanup. Walk subscriptions use distinct `walk-` keys under `push#devices`. Only start and stop dispatch asynchronous events. No route or measurement enters these events. Coordinates require explicit consent and are stored with exercise records. History exposes a flag and the authenticated `exerciseRoute` action retrieves an undeleted trail by pet, ID and version. Treat table backups as location-sensitive.

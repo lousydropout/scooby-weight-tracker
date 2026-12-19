@@ -102,3 +102,81 @@ it("builds an encrypted push locally without calling a provider", () => {
   expect(details.body.includes(pet)).toBe(false);
   expect(details.headers.Authorization).toMatch(/^vapid /);
 });
+
+import { notifyWalk } from "../reminders/check.mjs";
+const walkEvent = {
+  phase: "start",
+  walker: "fiona",
+  profile: pet,
+  token: "00000000-0000-0000-0000-000000000123",
+  issued: now.getTime() / 1000,
+};
+const walkDevice = {
+  ...device,
+  datetime: { S: "walk-123" },
+  walker: { S: "jackie" },
+};
+function delivery() {
+  return {
+    ...setup({
+      "push#devices": [
+        device,
+        walkDevice,
+        { ...walkDevice, walker: { S: "fiona" } },
+      ],
+      "care#scooby": [row],
+    }),
+    claimWalk: vi.fn(async () => true),
+    removeWalk: vi.fn(),
+    releaseWalk: vi.fn(),
+  };
+}
+it("excludes family subscriptions from scheduled reminders", async () => {
+  const io = delivery();
+  expect(await check(io, now)).toEqual({ sent: 1 });
+  expect(io.claimWalk).not.toHaveBeenCalled();
+});
+it.each(["start", "stop"])(
+  "delivers one short-lived %s alert without revealing the walker or route",
+  async (phase) => {
+    const io = delivery();
+    expect(await notifyWalk(io, { ...walkEvent, phase }, now)).toEqual({
+      sent: 1,
+    });
+    expect(io.send).toHaveBeenCalledWith(
+      expect.anything(),
+      phase + "|" + pet,
+      60,
+    );
+    expect(io.claimWalk).toHaveBeenCalledOnce();
+    io.claimWalk.mockResolvedValue(false);
+    expect(await notifyWalk(io, { ...walkEvent, phase }, now)).toEqual({
+      sent: 0,
+    });
+  },
+);
+it.each([
+  { issued: 1 },
+  { phase: "moving" },
+  { profile: "vincent" },
+  { walker: "other" },
+  { token: "bad" },
+])("drops stale or invalid walk events %j", async (patch) => {
+  const io = delivery();
+  expect(await notifyWalk(io, { ...walkEvent, ...patch }, now)).toEqual({
+    sent: 0,
+  });
+  expect(io.list).not.toHaveBeenCalled();
+});
+it("removes expired endpoints and releases transient alert failures", async () => {
+  const io = delivery();
+  io.send
+    .mockRejectedValueOnce({ statusCode: 410 })
+    .mockRejectedValueOnce({ statusCode: 503 });
+  await notifyWalk(io, walkEvent, now);
+  expect(io.removeWalk).toHaveBeenCalledOnce();
+  await expect(notifyWalk(io, walkEvent, now)).rejects.toThrow(
+    "Walk alert delivery incomplete",
+  );
+  expect(io.releaseWalk).toHaveBeenCalledOnce();
+});

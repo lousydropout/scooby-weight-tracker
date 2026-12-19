@@ -65,6 +65,7 @@ it("precaches just the shell and distinct local assets, then retires only older 
     "scooby-shell-v9",
     "scooby-shell-v10",
     "scooby-shell-v11",
+    "scooby-shell-v12",
     "startPage",
   ]);
   await lifecycle("activate");
@@ -74,6 +75,7 @@ it("precaches just the shell and distinct local assets, then retires only older 
     "scooby-shell-v9",
     "scooby-shell-v10",
     "scooby-shell-v11",
+    "scooby-shell-v12",
     "startPage",
   ]);
   expect(worker.clients.claim).toHaveBeenCalledOnce();
@@ -147,3 +149,25 @@ it("displays only a generic reminder and opens the intended pet", async () => {
   await done;
   expect(worker.clients.openWindow).toHaveBeenCalledWith("/#care=scooby");
 });
+it.each(["start", "stop"])(
+  "keeps %s alerts generic and distinct from health reminders",
+  async (phase) => {
+    worker.registration = { showNotification: vi.fn(async () => {}) };
+    let done;
+    listeners.push({
+      data: { text: () => phase + "|scooby" },
+      waitUntil: (p) => {
+        done = p;
+      },
+    });
+    await done;
+    const [, options] = worker.registration.showNotification.mock.calls[0];
+    expect(options.body).toBe(
+      phase === "start"
+        ? "A family walk has started."
+        : "A family walk has finished.",
+    );
+    expect(options.tag).toBe("scooby-walk");
+    expect(options.data).toEqual({ profile: "scooby" });
+  },
+);

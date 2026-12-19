@@ -8,6 +8,9 @@ import {
 } from "solid-js";
 import { createMachineActor } from "./reactive";
 import { MapPinIcon, PlayIcon, StopIcon } from "./icons";
+import { WalkTrail } from "./WalkTrail";
+import { presence } from "./WalkFamily";
+import { splitLabel, splitRows } from "./exerciseInsights";
 import { localInput } from "./data";
 import { RecoveryContext } from "./offline";
 import type { Checkpoint } from "./offlineStore";
@@ -28,8 +31,68 @@ export function Exercise(props: {
   const [gps, enable] = createSignal(prior?.gps ?? true);
   const [problem, report] = createSignal(false);
   const id = prior?.id ?? crypto.randomUUID();
-  let last = 0;
-  function persist(start: number, value: CareFields, stopped: boolean) {
+  const [recordRoute, trace] = createSignal(!!prior?.value.route);
+  const [alerts, alertOn] = createSignal(false);
+  const [announcement, announce] = createSignal("");
+  const [live, setLive] = createSignal(false);
+  let sharing: ReturnType<typeof presence> | undefined;
+  let last = 0,
+    wasPaused = false,
+    previousBoundary = 0;
+  let chime: AudioContext | undefined;
+  function splitAlert(now: number, stats: Parameters<typeof walkDraft>[2]) {
+    const boundary = Math.floor(now / 300000);
+    if (boundary <= previousBoundary) return;
+    previousBoundary = boundary;
+    if (
+      !alerts() ||
+      stats.paused ||
+      document.hidden ||
+      now % 300000 > 3000 ||
+      !stats.splits
+    )
+      return;
+    const rows = splitRows(
+      localInput(new Date(start())).slice(11),
+      stats.seconds,
+      stats.splits,
+    );
+    const row = rows
+      .reverse()
+      .find(
+        (r) =>
+          r.to ===
+          duration(
+            new Date(boundary * 300000).getHours() * 3600 +
+              new Date(boundary * 300000).getMinutes() * 60,
+          ),
+      );
+    if (!row || !row.seconds) return;
+    announce(
+      "Split · " +
+        row.from.slice(0, 5) +
+        "–" +
+        row.to.slice(0, 5) +
+        " · " +
+        duration(row.seconds).slice(3) +
+        (row.meters == null ? "" : " · " + miles(row.meters) + " mi"),
+    );
+    if (chime?.state === "running") {
+      const tone = chime.createOscillator(),
+        gain = chime.createGain();
+      gain.gain.value = 0.08;
+      tone.frequency.value = 660;
+      tone.connect(gain).connect(chime.destination);
+      tone.start();
+      tone.stop(chime.currentTime + 0.16);
+    }
+  }
+  function persist(
+    start: number,
+    value: CareFields,
+    stopped: boolean,
+    paused = false,
+  ) {
     if (!props.profile || !local?.owner()) return;
     void local
       .checkpoint(id, {
@@ -38,6 +101,7 @@ export function Exercise(props: {
         start,
         gps: gps(),
         stopped,
+        paused,
         value,
       })
       .then(
@@ -47,6 +111,7 @@ export function Exercise(props: {
     return id;
   }
   function cancel() {
+    sharing?.("cancel");
     if (start() && local?.owner()) void local.checkpoint(id).catch(() => {});
     props.close();
   }
@@ -54,16 +119,25 @@ export function Exercise(props: {
     exerciseMachine.provide({
       actions: {
         checkpoint: (_, { session, stats }) => {
-          if (!local?.owner() || (!document.hidden && stats.now - last < 5000))
+          splitAlert(stats.now, stats);
+          if (
+            !local?.owner() ||
+            (!document.hidden &&
+              stats.now - last < 5000 &&
+              wasPaused === !!stats.paused)
+          )
             return;
           last = stats.now;
+          wasPaused = !!stats.paused;
           persist(
             session.start,
             walkDraft(session.start, session.activity, stats),
             false,
+            stats.paused,
           );
         },
         review: (_, draft) => {
+          sharing?.("stop");
           const requestId = persist(start(), draft, true);
           if (requestId) props.finish(draft, requestId);
           else props.finish(draft);
@@ -73,17 +147,49 @@ export function Exercise(props: {
   );
 
   const start = createMemo(() => state().context.session?.start ?? 0);
+  const paused = () => state().matches({ recording: "paused" });
+  let beat: number | undefined;
   function begin() {
+    previousBoundary = Math.floor(Date.now() / 300000);
+    if (alerts() && typeof AudioContext !== "undefined") {
+      try {
+        chime = new AudioContext();
+        void chime.resume().catch(() => {});
+      } catch {
+        /* visual split alerts still work */
+      }
+    }
+    if (props.profile && activity() === "Walk" && navigator.onLine) {
+      sharing = presence(props.profile, id, setLive);
+      sharing(prior ? "moving" : "start");
+      beat = window.setInterval(
+        () => sharing?.(paused() ? "paused" : "moving"),
+        30000,
+      );
+    }
     send({
       type: "START",
       start: prior?.start ?? Date.now(),
       previous: prior?.value.splits,
+      options: {
+        route: recordRoute() && gps(),
+        prior: prior?.value.route,
+        moving: prior?.value.movingSeconds,
+        pausedAt: prior?.paused
+          ? (prior.value.splits?.elapsed ?? prior.value.seconds)
+          : undefined,
+      },
       activity: activity(),
       gps: gps(),
     });
   }
   onSettled(() => {
     if (prior) begin();
+    return () => {
+      window.clearInterval(beat);
+      sharing?.("cancel");
+      void chime?.close().catch(() => {});
+    };
   });
   function stop() {
     send({
@@ -115,14 +221,49 @@ export function Exercise(props: {
             <button
               class="care-toggle"
               aria-pressed={gps() ? "true" : "false"}
-              onClick={() => enable(!gps())}
+              onClick={() => {
+                enable(!gps());
+                trace(false);
+              }}
             >
               <MapPinIcon /> GPS distance{" "}
               <strong>{gps() ? "On" : "Off"}</strong>
             </button>
+            {gps() && (
+              <button
+                class="care-toggle"
+                aria-pressed={recordRoute() ? "true" : "false"}
+                onClick={() => trace(!recordRoute())}
+              >
+                Save GPS route<strong>{recordRoute() ? "On" : "Off"}</strong>
+              </button>
+            )}
+            <button
+              class="care-toggle"
+              aria-pressed={alerts() ? "true" : "false"}
+              onClick={() => alertOn(!alerts())}
+            >
+              Split alerts<strong>{alerts() ? "On" : "Off"}</strong>
+            </button>
+            {alerts() && (
+              <small>
+                Alert and optional chime at each five-minute mark while open.
+              </small>
+            )}
+            {activity() === "Walk" && (
+              <small>
+                Online, family sees who’s walking and when they started.
+              </small>
+            )}
+            {recordRoute() && (
+              <p>
+                All three members can see saved routes, including both
+                endpoints. No live location is shared.
+              </p>
+            )}
             <p>
               {gps()
-                ? "Allow location when prompted. Keep Scooby open with the screen on. Locking your phone or switching apps can leave gaps in distance. Five-minute splits are saved without a route."
+                ? "Allow location for distance. Keep Scooby open and the screen on to avoid GPS gaps."
                 : "Time only. You can enter a distance when you stop."}
             </p>
             <button class="primary" onClick={begin}>
@@ -133,13 +274,59 @@ export function Exercise(props: {
         }
       >
         {(stats) => (
-          <div class="walk-live">
-            <small>{activity()} · Elapsed time</small>
+          <div class="walk-live walk-active">
+            <small>
+              {activity()} · {paused() ? "Paused" : "Active time"}
+            </small>
             <strong role="timer">
-              {duration(
-                Math.max(0, Math.floor((stats().now - start()) / 1000)),
-              )}
+              {duration(stats().now - start() < 1000 ? 0 : stats().seconds)}
             </strong>
+            <div class="walk-numbers">
+              <div>
+                <small>Elapsed</small>
+                <b>
+                  {duration(
+                    Math.max(0, Math.floor((stats().now - start()) / 1000)),
+                  )}
+                </b>
+              </div>
+              <div>
+                <small>Moving · GPS</small>
+                <b>
+                  {stats().movingSeconds == null
+                    ? "—"
+                    : duration(stats().movingSeconds!)}
+                </b>
+              </div>
+              {gps() && (
+                <>
+                  <div>
+                    <small>Live pace · min/mi</small>
+                    <b>
+                      {stats().speed
+                        ? splitLabel(1609.344 / stats().speed!, "pace")
+                        : "—"}
+                    </b>
+                  </div>
+                  <div>
+                    <small>Speed · mph</small>
+                    <b>
+                      {stats().speed == null
+                        ? "—"
+                        : splitLabel(
+                            (stats().speed! * 3600) / 1609.344,
+                            "speed",
+                          )}
+                    </b>
+                  </div>
+                </>
+              )}
+            </div>
+            {announcement() && (
+              <div aria-live="polite" class="walk-note">
+                {announcement()}
+              </div>
+            )}
             {gps() && (
               <>
                 <b>
@@ -153,12 +340,19 @@ export function Exercise(props: {
                 )}
               </>
             )}
-            <p>
+            {activity() === "Walk" && props.profile && (
+              <small>
+                {live()
+                  ? "Walk status shared with family"
+                  : "Live status unavailable"}
+              </small>
+            )}
+            <small>
               {state().context.awake
                 ? "Screen kept awake"
                 : "Keep the screen awake"}{" "}
               · Keep this page open.
-            </p>
+            </small>
             {problem() ? (
               <small role="alert">
                 Recovery unavailable. Keep the app open and check device
@@ -169,10 +363,24 @@ export function Exercise(props: {
                 <small>Recovery on · saves progress every 5 seconds</small>
               )
             )}
-            <button class="primary" onClick={stop}>
-              <StopIcon weight="fill" />
-              Stop exercise
-            </button>
+            <div class="walk-actions">
+              <button
+                onClick={() => {
+                  const resume = paused();
+                  send({ type: resume ? "RESUME" : "PAUSE", now: Date.now() });
+                  sharing?.(resume ? "moving" : "paused");
+                }}
+              >
+                {paused() ? "Resume exercise" : "Pause exercise"}
+              </button>
+              <button class="primary" onClick={stop}>
+                <StopIcon weight="fill" />
+                Stop exercise
+              </button>
+            </div>
+            {stats().route?.length ? (
+              <WalkTrail route={stats().route!} />
+            ) : null}
             <Splits
               entry={{
                 startTime: localInput(new Date(start())).slice(11),

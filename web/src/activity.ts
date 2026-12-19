@@ -1,7 +1,12 @@
 import { type Entry, miles } from "./care";
 import { dayInput, parseDay } from "./dates";
 
-export type Goals = { hundredths: number; minutes: number; version: number };
+export type Goals = {
+  walks?: number;
+  hundredths: number;
+  minutes: number;
+  version: number;
+};
 export const noGoals: Goals = { hundredths: 0, minutes: 0, version: 0 };
 export type Period = "Day" | "Week" | "Month";
 export function bounds(day: string, period: Period) {

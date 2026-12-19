@@ -1,4 +1,4 @@
-"""Pet-only care fields and per-device subscriptions. Never persist location samples."""
+"""Pet-only care fields and per-device subscriptions. Routes require explicit opt-in."""
 
 import base64
 import hashlib
@@ -6,7 +6,7 @@ import re
 
 from botocore.exceptions import ClientError
 
-from helpers import album
+from helpers import album, walks
 from helpers.access import reply
 from helpers.profiles import PEOPLE, attribution, partition
 
@@ -22,7 +22,14 @@ KINDS = (
     "other",
 )
 ACTIONS = ("addCare", "editCare", "deleteCare", "restoreCare")
-PUSH = ("enablePush", "disablePush", "pushStatus")
+PUSH = (
+    "enablePush",
+    "disablePush",
+    "pushStatus",
+    "enableWalkPush",
+    "disableWalkPush",
+    "walkPushStatus",
+)
 ENDPOINT = re.compile(
     r"https://(?:web\.push\.apple\.com|fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com)/[A-Za-z0-9._~%:?=&/+-]{1,1900}"
 )
@@ -76,16 +83,32 @@ def fields(body):
         ):
             raise ValueError
         data.update(seconds=seconds, meters=meters, distanceSource=source)
+        if "movingSeconds" in body:
+            moving = body["movingSeconds"]
+            if (
+                type(moving) is not int
+                or not 0 <= moving <= seconds
+                or source not in ("gps", "partial")
+            ):
+                raise ValueError
+            data["movingSeconds"] = moving
+        if body.get("saveRoute") is True:
+            route = walks.trail(body["route"])
+            if route:
+                data["route"] = route
         if "splits" in body:
             splits = body["splits"]
             second, values = splits["second"], splits["meters"]
+            elapsed = splits.get("elapsed", seconds)
             if (
-                not clock
+                type(elapsed) is not int
+                or not seconds <= elapsed <= 604800
+                or not clock
                 or type(second) is not int
                 or not 0 <= second < 60
                 or not isinstance(values, list)
                 or len(values)
-                != (int(clock[-2:]) % 5 * 60 + second + seconds + 299) // 300
+                != (int(clock[-2:]) % 5 * 60 + second + elapsed + 299) // 300
                 or any(v is not None and (type(v) is not int or v < 0) for v in values)
                 or source == "manual"
             ):
@@ -94,6 +117,23 @@ def fields(body):
             if (sum(measured) if measured else None) != meters:
                 raise ValueError
             data["splits"] = {"second": second, "meters": values}
+            if elapsed != seconds or "active" in splits:
+                active = splits["active"]
+                offset = int(clock[-2:]) % 5 * 60 + second
+                if (
+                    not isinstance(active, list)
+                    or len(active) != len(values)
+                    or any(
+                        type(n) is not int
+                        or not 0
+                        <= n
+                        <= min(elapsed + offset, (i + 1) * 300) - max(offset, i * 300)
+                        for i, n in enumerate(active)
+                    )
+                    or sum(active) != seconds
+                ):
+                    raise ValueError
+                data["splits"].update(elapsed=elapsed, active=active)
     if kind == "medication":
         dosage = album.caption(body.get("dosage", ""))
         if len(dosage) > 120 or type(body["active"]) is not bool:
@@ -104,11 +144,19 @@ def fields(body):
 
 def present(row):
     data = fields(
-        row
+        {k: v for k, v in row.items() if k != "route"}
         | (
             {
                 "splits": {
                     "second": int(row["splits"]["second"]),
+                    **(
+                        {
+                            "active": [int(n) for n in row["splits"]["active"]],
+                            "elapsed": int(row["splits"]["elapsed"]),
+                        }
+                        if "active" in row["splits"]
+                        else {}
+                    ),
                     "meters": [
                         None if v is None else int(v) for v in row["splits"]["meters"]
                     ],
@@ -119,7 +167,7 @@ def present(row):
         )
         | {
             k: int(row[k])
-            for k in ("repeatDays", "seconds", "meters")
+            for k in ("repeatDays", "seconds", "meters", "movingSeconds")
             if row.get(k) is not None
         }
     )
@@ -128,6 +176,7 @@ def present(row):
         id=row["datetime"],
         version=int(row["version"]),
         deleted=row["deleted"],
+        **({"hasRoute": True} if row.get("route") else {}),
         **attribution(row.get("loggedBy")),
     )
 
@@ -138,7 +187,11 @@ def goal_key(profile):
 
 def goals(table, profile):
     row = table.get_item(Key=goal_key(profile), ConsistentRead=True).get("Item", {})
-    return {key: int(row.get(key, 0)) for key in ("version", "hundredths", "minutes")}
+    return {
+        key: int(row.get(key, 0))
+        for key in ("version", "hundredths", "minutes", "walks")
+        if key != "walks" or row.get(key)
+    }
 
 
 def set_goals(table, profile, body):
@@ -149,6 +202,9 @@ def set_goals(table, profile, body):
             body["hundredths"],
             body["minutes"],
         )
+        count = body.get("walks", goals(table, profile).get("walks", 0))
+        if type(count) is not int or not 0 <= count <= 99:
+            raise ValueError
         if any(type(n) is not int for n in (version, distance, minutes)) or not (
             0 <= version < 10**12 and 0 <= distance <= 62100 and 0 <= minutes <= 1440
         ):
@@ -156,6 +212,8 @@ def set_goals(table, profile, body):
     except (KeyError, ValueError, AttributeError, TypeError):
         return reply(400, {"message": "Check the daily activity goals."})
     values = {"version": version + 1, "hundredths": distance, "minutes": minutes}
+    if count:
+        values["walks"] = count
     item = {**goal_key(profile), **values, "mutationId": token}
     # Preserve the version even when clearing both goals, to reject stale edits.
     guard = (
@@ -182,7 +240,7 @@ def set_goals(table, profile, body):
     return reply(200, {"activityGoals": values})
 
 
-def subscription(table, body):
+def subscription(table, body, viewer):
     endpoint = body.get("endpoint")
     if not isinstance(endpoint, str) or not ENDPOINT.fullmatch(endpoint):
         return reply(400, {"message": "Unsupported push service."})
@@ -190,9 +248,15 @@ def subscription(table, body):
         "name": "push#devices",
         "datetime": hashlib.sha256(endpoint.encode()).hexdigest(),
     }
-    if body["action"] == "disablePush":
+    walking = body["action"] in ("enableWalkPush", "disableWalkPush", "walkPushStatus")
+    if walking:
+        key["datetime"] = "walk-" + key["datetime"]
+    if body["action"] in ("disablePush", "disableWalkPush"):
         table.delete_item(Key=key)
         return reply(200, {"enabled": False})
+    if body["action"] == "walkPushStatus":
+        row = table.get_item(Key=key, ConsistentRead=True).get("Item", {})
+        return reply(200, {"enabled": row.get("walker") == viewer})
     if body["action"] == "pushStatus":
         return reply(
             200, {"enabled": "Item" in table.get_item(Key=key, ConsistentRead=True)}
@@ -211,5 +275,12 @@ def subscription(table, body):
             keys[k] = value
     except (ValueError, TypeError, KeyError):
         return reply(400, {"message": "Invalid subscription."})
-    table.put_item(Item={**key, "endpoint": endpoint, "keys": keys})
+    table.put_item(
+        Item={
+            **key,
+            "endpoint": endpoint,
+            "keys": keys,
+            **({"walker": viewer} if walking else {}),
+        }
+    )
     return reply(200, {"enabled": True})

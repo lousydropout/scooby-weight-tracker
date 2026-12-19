@@ -169,3 +169,26 @@ it("rechecks consent after returning from settings without prompting", async () 
   expect(update).toHaveBeenCalledTimes(2);
   expect(requestPermission).not.toHaveBeenCalled();
 });
+it("keeps daily reminders when turning off family walk alerts", async () => {
+  const { subscription } = browser("granted", true);
+  update
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(true);
+  render(() => <Push walk />);
+  await waitFor(() =>
+    expect(button(/Family walk alerts/)).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    ),
+  );
+  click(/Family walk alerts/);
+  await waitFor(() =>
+    expect(button(/Family walk alerts/)).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    ),
+  );
+  expect(update).toHaveBeenCalledWith("disableWalkPush", subscription);
+  expect(subscription.unsubscribe).not.toHaveBeenCalled();
+});

@@ -104,6 +104,21 @@ def change(table, profile, body, actor=None):
         }
     # Old clients omit the optional exercise fields on edits.
     if not new and fields.get("kind") == previous["kind"] == "exercise":
+        if (
+            previous.get("route")
+            and "route" not in fields
+            and body.get("removeRoute") is not True
+        ):
+            fields["route"] = previous["route"]
+        if (
+            "movingSeconds" in previous
+            and "movingSeconds" not in body
+            and all(
+                fields.get(k) == previous.get(k)
+                for k in ("seconds", "meters", "distanceSource")
+            )
+        ):
+            fields["movingSeconds"] = previous["movingSeconds"]
         for attr in ("startTime", "withPerson"):
             if attr not in body and attr in previous:
                 fields[attr] = previous[attr]

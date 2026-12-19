@@ -28,6 +28,8 @@ const signals = (
 const walkEvents: EventFrom<typeof exerciseMachine>[] = [
   start,
   { ...start, gps: false },
+  { type: "PAUSE", now: 61000 },
+  { type: "RESUME", now: 62000 },
   ...signals,
   stop,
   {
@@ -61,6 +63,7 @@ it("reaches every GPS mode and review through the real exercise graph", () => {
     [
       "ready",
       "recording.hidden",
+      "recording.paused",
       "recording.interrupted",
       "recording.locating",
       "recording.stopping",
@@ -83,7 +86,9 @@ for (const path of walkPaths.filter((p) => p.state.matches("recording"))) {
         exerciseMachine.provide({
           actors: {
             device: fromCallback(({ receive }) => {
-              receive(stopDevice);
+              receive((event) => {
+                if (event.type === "STOP") stopDevice(event);
+              });
               return release;
             }),
           },

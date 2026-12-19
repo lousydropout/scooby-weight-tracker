@@ -141,13 +141,22 @@ export async function changeCare(
   return result.care;
 }
 export async function device(
-  action: "enablePush" | "disablePush" | "pushStatus",
+  action:
+    | "enablePush"
+    | "disablePush"
+    | "pushStatus"
+    | "enableWalkPush"
+    | "disableWalkPush"
+    | "walkPushStatus",
   subscription: PushSubscription,
 ) {
   const result = await authenticated("/scooby", {
     action,
     endpoint: subscription.endpoint,
-    keys: action === "enablePush" ? subscription.toJSON().keys : undefined,
+    keys:
+      action === "enablePush" || action === "enableWalkPush"
+        ? subscription.toJSON().keys
+        : undefined,
   });
   return result.enabled === true;
 }
@@ -441,4 +450,43 @@ export async function syncRecording(
     if (result.care?.id) return;
   } else throw new ApiError("This offline entry cannot be synced.", 400);
   throw new ApiError("The server did not confirm the recording.", 502);
+}
+
+export type LiveWalker = {
+  person: string;
+  started: number;
+  paused: boolean;
+  remaining: number;
+};
+export async function liveWalkers(profile: string): Promise<LiveWalker[]> {
+  const result = await authenticated(
+    "/" + encodeURIComponent(profile) + "?format=walk-status",
+  );
+  if (!Array.isArray(result.active)) throw new Error("Status unavailable");
+  return result.active;
+}
+export async function shareWalk(
+  profile: string,
+  session: string,
+  phase: "start" | "paused" | "moving" | "stop" | "cancel",
+) {
+  const result = await authenticated("/" + encodeURIComponent(profile), {
+    action: "walkState",
+    session,
+    phase,
+  });
+  return result.shared === true;
+}
+export async function exerciseRoute(
+  profile: string,
+  id: string,
+  version: number,
+): Promise<import("./care").Trail> {
+  const result = await authenticated("/" + encodeURIComponent(profile), {
+    action: "exerciseRoute",
+    id,
+    version,
+  });
+  if (!result.route?.length) throw new Error("Route unavailable");
+  return result.route;
 }

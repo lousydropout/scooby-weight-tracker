@@ -1,4 +1,4 @@
-import { Stack, DockerImage, AssetHashType } from "aws-cdk-lib";
+import { Stack, CfnOutput, DockerImage, AssetHashType } from "aws-cdk-lib";
 import { CfnRole } from "aws-cdk-lib/aws-iam";
 import { CfnFunction } from "aws-cdk-lib/aws-lambda";
 import { CfnSchedule } from "aws-cdk-lib/aws-scheduler";
@@ -127,6 +127,10 @@ export class Reminders extends Stack {
       memorySize: 256,
       handler: "index.handler",
       code: { s3Bucket: code.s3BucketName, s3Key: code.s3ObjectKey },
+    });
+    new CfnOutput(this, "WalkDelivery", {
+      value: task.ref,
+      exportName: "ScoobyReminders-Delivery",
     });
     const schedule = role("ScheduleRole", "scheduler", [
       {

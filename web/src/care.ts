@@ -11,6 +11,8 @@ export const categories = {
   exercise: "Exercise",
 };
 export type Source = "gps" | "manual" | "partial" | "none";
+// Integer degrees × 100,000. Each segment is independent across GPS gaps.
+export type Trail = [number, number][][];
 export type CareFields = {
   kind: keyof typeof categories;
   title: string;
@@ -25,7 +27,17 @@ export type CareFields = {
   seconds?: number;
   meters?: number | null;
   distanceSource?: Source;
-  splits?: { second: number; meters: (number | null)[] };
+  movingSeconds?: number;
+  route?: Trail;
+  saveRoute?: boolean;
+  hasRoute?: boolean;
+  removeRoute?: boolean;
+  splits?: {
+    second: number;
+    elapsed?: number;
+    active?: number[];
+    meters: (number | null)[];
+  };
 };
 export type Entry = CareFields & {
   loggedBy?: string;
@@ -56,6 +68,15 @@ export const duration = (seconds: number) =>
     .map((n) => String(n).padStart(2, "0"))
     .join(":");
 export const miles = (m: number) => (m / 1609.344).toFixed(2);
+export function timing(e: CareFields) {
+  return [
+    e.splits?.elapsed && duration(e.splits.elapsed) + " elapsed",
+    e.movingSeconds != null &&
+      duration(e.movingSeconds) + " moving (GPS estimate)",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 export function exerciseSummary(e: CareFields) {
   return (
     duration(e.seconds!) +
@@ -88,12 +109,80 @@ function separation(a: Fix, b: Fix) {
       Math.sin(((b.longitude - a.longitude) * rad) / 2) ** 2;
   return 12742000 * Math.asin(Math.sqrt(Math.min(1, h)));
 }
-// Keep just one accepted fix in memory. A gap must never become a straight-line route.
-export function meter(start: number, previous?: CareFields["splits"]) {
+// A separate, opt-in trail keeps accepted fixes only. Pauses and lost
+// signals break the trace, even if the next fix is nearby.
+export function meter(
+  start: number,
+  previous?: CareFields["splits"],
+  options: {
+    route?: boolean;
+    prior?: Trail;
+    moving?: number;
+    pausedAt?: number;
+  } = {},
+) {
   const first = new Date(start);
   const offset = (first.getMinutes() % 5) * 60 + first.getSeconds();
   const boundary = start - first.getMilliseconds() - offset * 1000;
   const distances = new Map<number, number>();
+  const trail: Trail = options.prior?.map((path) => path.slice()) ?? [];
+  let path: Trail[number] | undefined;
+  let moving = options.moving ?? 0,
+    currentSpeed = 0,
+    lastMovement = 0;
+  function append(a: Fix, b: Fix) {
+    if (!options.route) return;
+    const point = (p: Fix): [number, number] => [
+      Math.round(p.latitude * 1e5),
+      Math.round(p.longitude * 1e5),
+    ];
+    if (!path) {
+      path = [point(a)];
+      trail.push(path);
+    }
+    path.push(point(b));
+    if (trail.reduce((n, p) => n + p.length, 0) > 1000) {
+      // Retain the endpoints of each segment. Never join gaps to save space.
+      for (const p of trail)
+        if (p.length > 2)
+          p.splice(1, p.length - 2, ...p.slice(1, -1).filter((_, i) => i % 2));
+      if (trail.reduce((n, p) => n + p.length, 0) > 1000) trail.shift();
+    }
+  }
+  function route() {
+    return !options.route ? undefined : trail.map((p) => p.slice());
+  }
+  const paused = new Map<number, number>();
+  let pausedAt = options.pausedAt;
+  const wall = (now: number) => Math.max(0, Math.floor((now - start) / 1000));
+  const span = (i: number, end: number) =>
+    Math.max(
+      0,
+      Math.min(end + offset, (i + 1) * 300) - Math.max(offset, i * 300),
+    );
+  if (previous?.active && previous.elapsed)
+    previous.active.forEach((value, i) =>
+      paused.set(i, span(i, previous.elapsed!) - value),
+    );
+  function pause(now: number) {
+    if (pausedAt !== undefined) return;
+    pausedAt = Math.max(1, wall(now));
+    anchor = undefined;
+    path = undefined;
+    currentSpeed = 0;
+  }
+  function resume(now: number) {
+    if (pausedAt === undefined) return;
+    const end = Math.min(604800, wall(now));
+    for (
+      let i = Math.floor((pausedAt + offset) / 300);
+      i < Math.ceil((end + offset) / 300);
+      i++
+    )
+      paused.set(i, (paused.get(i) ?? 0) + span(i, end) - span(i, pausedAt));
+    pausedAt = undefined;
+    lastSignal = now;
+  }
   function distribute(from: number, to: number, meters: number) {
     // Apportion accepted GPS segments that straddle a clock boundary.
     for (let t = from; t < to;) {
@@ -124,8 +213,11 @@ export function meter(start: number, previous?: CareFields["splits"]) {
   function interrupt() {
     partial = true;
     anchor = undefined;
+    path = undefined;
+    currentSpeed = 0;
   }
   function add(p: GeolocationPosition, now: number) {
+    if (pausedAt !== undefined) return false;
     const { latitude, longitude, accuracy } = p.coords;
     const time = p.timestamp;
     if (
@@ -141,6 +233,7 @@ export function meter(start: number, previous?: CareFields["splits"]) {
     )
       return false;
     if (time - lastSignal > 30000) interrupt();
+    const last = lastSignal;
     lastSignal = time;
     const next = { latitude, longitude, accuracy, time };
     if (anchor) {
@@ -153,7 +246,16 @@ export function meter(start: number, previous?: CareFields["splits"]) {
         interrupt();
         return false;
       }
-      distribute(anchor.time, time, meters);
+      // GPS motion estimate excludes long stationary periods between fixes.
+      const from =
+        time - anchor.time > 15000 ? Math.max(last, anchor.time) : anchor.time;
+      const dt = (time - from) / 1000;
+      if (dt <= 0) return false;
+      moving += dt;
+      currentSpeed = meters / dt;
+      lastMovement = time;
+      append(anchor, next);
+      distribute(from, time, meters);
       total += meters;
       segments++;
     }
@@ -161,16 +263,31 @@ export function meter(start: number, previous?: CareFields["splits"]) {
     return true;
   }
   function summary(now: number) {
-    const gap = partial || now - lastSignal > 30000;
+    const gap = partial || (pausedAt === undefined && now - lastSignal > 30000);
+    const seconds = Math.max(
+      1,
+      (pausedAt ?? wall(now)) -
+        [...paused.values()].reduce((sum, n) => sum + n, 0),
+    );
     return {
-      seconds: Math.max(1, Math.floor((now - start) / 1000)),
+      seconds,
+      ...(segments
+        ? {
+            movingSeconds: Math.min(seconds, Math.round(moving)),
+            speed: now - lastMovement < 15000 ? currentSpeed : 0,
+          }
+        : {}),
       meters: segments ? Math.round(total) : null,
       distanceSource: (!segments ? "none" : gap ? "partial" : "gps") as Source,
       partial: gap,
     };
   }
-  function splits(seconds: number) {
-    const count = Math.ceil((seconds + offset) / 300);
+  function splits(seconds: number, elapsed = seconds) {
+    const count = Math.ceil((elapsed + offset) / 300);
+    const active = Array.from(
+      { length: Math.min(count, 2017) },
+      (_, i) => span(i, pausedAt ?? elapsed) - (paused.get(i) ?? 0),
+    );
     const values = Array<number | null>(Math.min(count, 2017)).fill(null);
     // Rounding cumulative distances keeps the sum identical to the session.
     for (const [index, d] of distances) {
@@ -180,6 +297,7 @@ export function meter(start: number, previous?: CareFields["splits"]) {
     let cumulative = 0;
     return {
       second: first.getSeconds(),
+      ...(elapsed > seconds ? { elapsed, active } : {}),
       meters: values.map((d) => {
         if (d === null) return null;
         const before = Math.round(cumulative);
@@ -188,5 +306,5 @@ export function meter(start: number, previous?: CareFields["splits"]) {
       }),
     };
   }
-  return { add, interrupt, summary, splits };
+  return { add, interrupt, summary, splits, pause, resume, route };
 }

@@ -15,6 +15,7 @@ export type Checkpoint = {
   start: number;
   gps: boolean;
   stopped: boolean;
+  paused?: boolean;
   value: CareFields;
 };
 export type Summary = {

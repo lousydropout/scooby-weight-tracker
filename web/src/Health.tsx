@@ -15,6 +15,7 @@ import {
   categories,
   complete,
   exerciseSummary,
+  timing,
   miles,
   reminders,
   type Entry,
@@ -27,6 +28,8 @@ import type { Milestone } from "./memoryData";
 import { Sheet } from "./Sheet";
 import Splits from "./Splits";
 import { Exercise } from "./Exercise";
+import { WalkTrail, SavedTrail } from "./WalkTrail";
+import { WalkComparison } from "./WalkFamily";
 import Push from "./Push";
 import "./health.css";
 import { exerciseInfo } from "./timeline";
@@ -53,6 +56,7 @@ type Draft = {
   value: CareFields;
   entry?: Entry;
   recorded?: boolean;
+  history?: Entry[];
   requestId?: string;
   recovered?: boolean;
   mode?: "complete" | "restore" | "delete";
@@ -142,6 +146,11 @@ export function Editor(
       exercise() && !mode()
         ? {
             seconds: elapsed(),
+            movingSeconds: keepSplits()
+              ? props.draft.value.movingSeconds
+              : undefined,
+            saveRoute: fields().removeRoute ? undefined : fields().saveRoute,
+            route: fields().removeRoute ? undefined : fields().route,
             splits: keepSplits() ? props.draft.value.splits : undefined,
             ...(changed() || (!props.draft.recorded && !props.draft.entry)
               ? {
@@ -295,6 +304,45 @@ export function Editor(
           </label>
           {exercise() && (
             <>
+              {props.draft.recorded &&
+                props.draft.history &&
+                /\bwalk(?:ing)?\b/i.test(fields().title) && (
+                  <WalkComparison
+                    entries={props.draft.history}
+                    seconds={elapsed()}
+                    meters={
+                      changed() || fields().distanceSource === "partial"
+                        ? null
+                        : (fields().meters ?? null)
+                    }
+                  />
+                )}
+              {keepSplits() && timing(fields()) && (
+                <small>{timing(fields())}</small>
+              )}
+              {(fields().hasRoute || !!props.draft.value.route?.length) && (
+                <>
+                  {fields().route?.length && !fields().removeRoute ? (
+                    <WalkTrail route={fields().route!} />
+                  ) : null}
+                  <button
+                    type="button"
+                    class="care-toggle"
+                    aria-pressed={fields().removeRoute ? "false" : "true"}
+                    onClick={() =>
+                      patch({ removeRoute: !fields().removeRoute })
+                    }
+                  >
+                    Keep family route{" "}
+                    <strong>{fields().removeRoute ? "Off" : "On"}</strong>
+                  </button>
+                  <small>
+                    {fields().removeRoute
+                      ? "Saving removes the route from this entry."
+                      : "All three family members can open this route."}
+                  </small>
+                </>
+              )}
               {props.draft.value.splits &&
                 (keepSplits() ? (
                   <Splits entry={fields()} />
@@ -599,6 +647,7 @@ export default function Health(props: Props) {
           </div>
         ))}
         <Push />
+        <Push walk />
       </section>
       <div class="row spread">
         <h3>Journal</h3>
@@ -652,6 +701,8 @@ export default function Health(props: Props) {
             {e.kind === "exercise" && (
               <>
                 <strong class="journal-exercise">{exerciseSummary(e)}</strong>
+                {timing(e) && <small>{timing(e)}</small>}
+                {e.hasRoute && <SavedTrail entry={e} profile={props.profile} />}
                 <Splits entry={e} />
                 {exerciseInfo(e) && <small>{exerciseInfo(e)}</small>}
               </>
@@ -695,6 +746,7 @@ export default function Health(props: Props) {
             open({
               value,
               recorded: true,
+              history: props.entries.filter((e) => e.day <= props.today),
               requestId,
             });
           }}

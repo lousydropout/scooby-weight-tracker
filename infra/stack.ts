@@ -2,6 +2,7 @@ import { join } from "node:path";
 import {
   ArnFormat,
   CfnParameter,
+  Fn,
   CfnResource,
   IgnoreMode,
   RemovalPolicy,
@@ -105,6 +106,12 @@ export class ScoobyStack extends Stack {
         ],
       },
     });
+    const delivery = Fn.importValue("ScoobyReminders-Delivery");
+    new CfnPermission(this, "WalkDeliveryInvoke", {
+      action: "lambda:InvokeFunction",
+      functionName: delivery,
+      principal: role,
+    });
     const variables = {
       SCOOBY_ORIGINALS: originals.ref,
       SCOOBY_POOL: pool,
@@ -177,7 +184,12 @@ export class ScoobyStack extends Stack {
         architectures: ["x86_64"],
         memorySize: 128,
         timeout: 12,
-        environment: { variables },
+        environment: {
+          variables:
+            entry === "post"
+              ? { ...variables, WALK_DELIVERY: delivery }
+              : variables,
+        },
       });
       new CfnPermission(this, name + "Invoke", {
         action: "lambda:InvokeFunction",

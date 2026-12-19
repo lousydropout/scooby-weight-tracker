@@ -1785,7 +1785,7 @@ test("upgrades an installed React shell to Solid without losing the session or c
     await registration.update();
     await activated;
   });
-  await expect.poll(shellCaches).toEqual(["scooby-shell-v12"]);
+  await expect.poll(shellCaches).toEqual(["scooby-shell-v13"]);
   await page.reload();
   await expect(page.locator(".readingLine")).toContainText("34.5 lb");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -2221,4 +2221,78 @@ test("offers a new build in Settings and reloads only when requested", async ({
   await expect(sheet(page)).not.toContainText("Build 0000000000");
   await button(page, "Check for updates").click();
   await expect(sheet(page)).toContainText("You’re up to date");
+});
+
+test("family walk goal, live status, paused timer and opt-in private route survive a round trip", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(55000);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "geolocation", {
+      value: {
+        watchPosition(fn: PositionCallback) {
+          fn({
+            timestamp: Date.now(),
+            coords: { latitude: 47, longitude: -122, accuracy: 3 },
+          } as GeolocationPosition);
+          return window.setTimeout(
+            () =>
+              fn({
+                timestamp: Date.now(),
+                coords: { latitude: 47.0001, longitude: -122, accuracy: 3 },
+              } as GeolocationPosition),
+            1400,
+          );
+        },
+        clearWatch(id: number) {
+          clearTimeout(id);
+        },
+      },
+    });
+  });
+  await login(page, "Scooby");
+  await button(page, "Set goals").click();
+  await page.getByLabel("Walks per day").fill("3");
+  await button(page, "Save goals").click();
+  await expect(page.getByLabel("Daily walks")).toHaveAttribute("max", "3");
+  await button(page, "Exercise").click();
+  await expect(button(page, /Save GPS route/)).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await button(page, /Save GPS route/).click();
+  await button(page, "Start exercise").click();
+  await expect(page.getByText("Walk status shared with family")).toBeVisible();
+  await expect(page.getByLabel(/GPS route, north up/)).toBeVisible();
+  const observer = await context.newPage();
+  await observer.goto("/");
+  await expect(observer.getByText(/Vincent · Walking now/)).toBeVisible();
+  const pause = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      r.request().postDataJSON()?.phase === "paused",
+  );
+  await button(page, "Pause exercise").click();
+  await pause;
+  const frozen = await page.getByRole("timer").innerText();
+  await observer.reload();
+  await expect(observer.getByText(/Vincent · Walk paused/)).toBeVisible();
+  await expect.poll(() => page.getByRole("timer").innerText()).toBe(frozen);
+  await observer.close();
+  await button(page, "Resume exercise").click();
+  await button(page, "Stop exercise").click();
+  await expect(sheet(page).getByText(/Keep family route/)).toBeVisible();
+  await button(page, "Save exercise").click();
+  await page.getByRole("button", { name: "View route" }).waitFor();
+  await page.reload();
+  await expect(page.getByLabel("Daily walks")).toHaveAttribute("value", "1");
+  await expect(page.locator(".family-row")).toContainText("Vincent · Walk");
+  await button(page, "Health").click();
+  await button(page, "View route").click();
+  await expect(page.getByLabel(/GPS route, north up/)).toBeVisible();
+  await button(page, "Edit Walk").click();
+  await button(page, /Keep family route/).click();
+  await button(page, "Save exercise").click();
+  await expect(button(page, "View route")).toHaveCount(0);
 });

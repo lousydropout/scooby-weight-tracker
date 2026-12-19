@@ -10,14 +10,14 @@ export function splitRows(
 ) {
   const [hour, minute] = time.split(":").map(Number);
   let clock = hour * 3600 + minute * 60 + splits.second;
-  const end = clock + seconds;
-  return splits.meters.map((meters) => {
+  const end = clock + (splits.elapsed ?? seconds);
+  return splits.meters.map((meters, i) => {
     const from = clock;
     clock = Math.min(end, from + 300 - (from % 300));
     return {
       from: duration(from % 86400),
       to: duration(clock % 86400),
-      seconds: clock - from,
+      seconds: splits.active?.[i] ?? clock - from,
       meters,
     };
   });
@@ -134,7 +134,10 @@ export function timeline(entries: Entry[]) {
     const start = secondOfDay(e);
     return {
       entry: e,
-      time: start == null ? null : { start, end: start + e.seconds! },
+      time:
+        start == null
+          ? null
+          : { start, end: start + (e.splits?.elapsed ?? e.seconds!) },
     };
   });
   const timed = rows.flatMap((row) => (row.time ? [row.time] : []));
@@ -153,7 +156,7 @@ export function timeline(entries: Entry[]) {
       entry,
       slot: time && {
         left: (100 * (time.start - start)) / span,
-        width: (100 * entry.seconds!) / span,
+        width: (100 * (entry.splits?.elapsed ?? entry.seconds!)) / span,
         end: clockLabel(time.end),
       },
     })),

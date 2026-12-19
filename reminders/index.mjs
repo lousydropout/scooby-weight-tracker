@@ -6,7 +6,7 @@ import {
 } from "@aws-sdk/client-dynamodb";
 import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm";
 import { sendNotification } from "web-push";
-import { check } from "./check.mjs";
+import { check, notifyWalk } from "./check.mjs";
 
 const db = new DynamoDBClient({});
 const TableName = "ScoobyTable";
@@ -88,15 +88,63 @@ const io = {
       }),
     );
   },
-  async send(device, pet) {
+  async claimWalk(d, marker, issued) {
+    try {
+      await db.send(
+        new UpdateItemCommand({
+          ...key(d),
+          ConditionExpression:
+            "#walker = :owner AND (attribute_not_exists(#seen) OR #seen < :issued)",
+          ExpressionAttributeNames: {
+            "#walker": "walker",
+            "#seen": "last_" + marker.split("-").slice(0, 2).join("_"),
+          },
+          ExpressionAttributeValues: {
+            ":owner": d.walker,
+            ":issued": { N: String(issued) },
+            ":key": { S: marker },
+          },
+          UpdateExpression: "SET #seen=:issued, walkClaim=:key",
+        }),
+      );
+      return true;
+    } catch (e) {
+      if (e.name === "ConditionalCheckFailedException") return false;
+      throw e;
+    }
+  },
+  async removeWalk(d, marker) {
+    await db.send(
+      new DeleteItemCommand({
+        ...key(d),
+        ConditionExpression: "walkClaim=:k",
+        ExpressionAttributeValues: { ":k": { S: marker } },
+      }),
+    );
+  },
+  async releaseWalk(d, marker) {
+    await db.send(
+      new UpdateItemCommand({
+        ...key(d),
+        ConditionExpression: "walkClaim=:k",
+        ExpressionAttributeNames: {
+          "#seen": "last_" + marker.split("-").slice(0, 2).join("_"),
+        },
+        ExpressionAttributeValues: { ":k": { S: marker } },
+        UpdateExpression: "REMOVE #seen, walkClaim",
+      }),
+    );
+  },
+  async send(device, pet, ttl = 21600) {
     await sendNotification(device, pet, {
-      TTL: 21600,
+      TTL: ttl,
       timeout: 6000,
       vapidDetails: await signingKey(),
     });
   },
 };
 export async function handler(event) {
+  if (event?.action === "walk") return notifyWalk(io, event, new Date());
   const dry = event?.action === "verify";
   if (!dry && event?.action !== "daily") return { sent: 0 };
   if (dry) await signingKey();

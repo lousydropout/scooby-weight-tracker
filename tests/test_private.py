@@ -495,6 +495,207 @@ class PrivateTests(unittest.TestCase):
                 query.call_args.kwargs["ExclusiveStartKey"], {"datetime": "a"}
             )
 
+    def test_family_presence_uses_authenticated_member_and_expires(self):
+        from helpers import walks
+
+        session = {
+            "action": "walkState",
+            "session": str(uuid4()),
+            "phase": "start",
+            "viewer": "fiona",
+            "route": [[1, 2]],
+        }
+        status = lambda: self.gallery_request(fmt="walk-status")["active"]
+        with (
+            patch.object(walks, "notify") as notify,
+            patch.object(walks.time, "time", return_value=1800000000),
+        ):
+            self.gallery_request(session, "jackie", status=400)
+            self.gallery_request({**session, "phase": "lost"}, status=400)
+            with patch.dict(os.environ, SCOOBY_PROFILES="{}"):
+                self.gallery_request(session, status=403)
+                self.gallery_request(fmt="walk-status", status=403)
+            self.assertTrue(self.gallery_request(session)["shared"])
+            self.assertTrue(self.gallery_request(session)["shared"])
+            self.assertEqual(notify.call_count, 1)
+            self.assertEqual(
+                status(),
+                [
+                    {
+                        "person": "vincent",
+                        "paused": False,
+                        "started": 1800000000,
+                        "remaining": 105,
+                    }
+                ],
+            )
+            self.gallery_request({**session, "session": str(uuid4())}, status=409)
+            self.gallery_request({**session, "phase": "paused"})
+            self.assertTrue(status()[0]["paused"])
+            with patch.dict(os.environ, SCOOBY_PROFILES='{"member":"jackie"}'):
+                self.gallery_request({**session, "session": str(uuid4())})
+                self.assertEqual(len(status()), 2)
+            for _ in range(2):
+                self.assertFalse(
+                    self.gallery_request({**session, "phase": "stop"})["shared"]
+                )
+            self.assertEqual(notify.call_count, 3)
+            self.assertFalse(
+                self.gallery_request({**session, "phase": "moving"})["shared"]
+            )
+            self.assertEqual(len(status()), 1)
+        with patch.object(walks.time, "time", return_value=1800000106):
+            self.assertEqual(status(), [])
+
+    def test_reconnect_preserves_original_time_without_replaying_alerts(self):
+        from helpers import walks
+
+        session = {"action": "walkState", "session": str(uuid4()), "phase": "start"}
+        with (
+            patch.object(walks, "notify") as notify,
+            patch.object(walks.time, "time", return_value=1800000000) as clock,
+        ):
+            self.gallery_request(session)
+            self.gallery_request({**session, "phase": "paused"})
+            clock.return_value += 120
+            self.assertTrue(self.gallery_request(session)["shared"])
+            active = self.gallery_request(fmt="walk-status")["active"]
+            self.assertEqual(active[0]["started"], 1800000000)
+            self.assertTrue(active[0]["paused"])
+            self.gallery_request({**session, "phase": "cancel"})
+            self.assertFalse(self.gallery_request(session)["shared"])
+            notify.assert_called_once()
+
+    @patch.dict(os.environ, WALK_DELIVERY="test-check")
+    @patch("helpers.walks.boto3.client")
+    def test_walk_notification_dispatch_is_async_and_failure_is_nonfatal(self, client):
+        from botocore.exceptions import EndpointConnectionError
+        from helpers import walks
+
+        token = str(uuid4())
+        walks.notify("scooby", "vincent", token, "start", 123)
+        client.assert_called_once_with("lambda")
+        invoke = client.return_value.invoke
+        args = invoke.call_args.kwargs
+        self.assertEqual(args["FunctionName"], "test-check")
+        self.assertEqual(args["InvocationType"], "Event")
+        self.assertEqual(
+            json.loads(args["Payload"]),
+            {
+                "action": "walk",
+                "profile": "scooby",
+                "walker": "vincent",
+                "token": token,
+                "phase": "start",
+                "issued": 123,
+            },
+        )
+        invoke.side_effect = EndpointConnectionError(endpoint_url="https://example.org")
+        with patch.object(walks, "log_issue") as log:
+            walks.notify("scooby", "vincent", token, "stop", 456)
+            log.assert_called_once()
+
+    def test_route_visibility_pause_validation_and_removal(self):
+        trail = [[[100, 200], [107, 230]], [[4, 6], [7, 9]]]
+        base = dict(
+            action="addCare",
+            requestId=str(uuid4()),
+            kind="exercise",
+            day="2026-12-18",
+            startTime="09:04",
+            seconds=90,
+            movingSeconds=70,
+            meters=110,
+            distanceSource="gps",
+            title="Walk",
+            saveRoute=True,
+            route=trail,
+            splits=dict(
+                second=0, meters=[50, None, 60], active=[60, 0, 30], elapsed=390
+            ),
+        )
+        for bad in [
+            dict(movingSeconds=-1),
+            dict(movingSeconds=100),
+            dict(movingSeconds=True),
+            dict(route=[[[0, 0], [10, 18000001]]]),
+            dict(route=[[[0, 0]]]),
+            dict(route=[[[0, 0], [0, 1]]] * 501),
+            dict(route=[[["a", 1], [2, 0]]]),
+            dict(splits={**base["splits"], "active": [61, 0, 29]}),
+            dict(splits={**base["splits"], "active": [60, 0, 31]}),
+            dict(splits={**base["splits"], "elapsed": 89}),
+        ]:
+            self.gallery_request({**base, **bad}, status=400)
+        row = self.gallery_request(base)["care"]
+        self.assertTrue(row["hasRoute"])
+        self.assertEqual(row["splits"], base["splits"])
+        self.assertEqual(row["movingSeconds"], 70)
+        self.assertNotIn("route", row)
+        history = self.gallery_request(fmt="history", pets="1", details="1")
+        self.assertNotIn("route", history["care"][0])
+        read = dict(action="exerciseRoute", id=row["id"], version=1)
+        self.gallery_request(read, profile="vincent", status=400)
+        self.gallery_request({**read, "id": "bad"}, status=400)
+        with patch.dict(os.environ, SCOOBY_PROFILES='{"member":"fiona"}'):
+            self.assertEqual(self.gallery_request(read)["route"], trail)
+        edited = self.gallery_request(
+            dict(row, action="editCare", note="retained", requestId=str(uuid4()))
+        )["care"]
+        self.gallery_request(read, status=404)
+        self.assertTrue(edited["hasRoute"])
+        cleared = self.gallery_request(
+            dict(edited, action="editCare", removeRoute=True, requestId=str(uuid4()))
+        )["care"]
+        self.assertNotIn("hasRoute", cleared)
+        self.gallery_request({**read, "version": 3}, status=404)
+
+    def test_distinct_daily_walk_goal_with_old_client_update(self):
+        action = dict(
+            action="setActivityGoals",
+            version=0,
+            hundredths=0,
+            minutes=0,
+            requestId=str(uuid4()),
+        )
+        for n in [True, 100, -1, 1.1]:
+            self.gallery_request({**action, "walks": n}, status=400)
+        self.assertEqual(
+            self.gallery_request({**action, "walks": 3})["activityGoals"]["walks"], 3
+        )
+        updated = self.gallery_request(
+            dict(action, version=1, minutes=10, requestId=str(uuid4()))
+        )
+        self.assertEqual(updated["activityGoals"]["walks"], 3)
+        clear = self.gallery_request(
+            dict(action, version=2, walks=0, requestId=str(uuid4()))
+        )
+        self.assertNotIn("walks", clear["activityGoals"])
+
+    def test_walk_push_is_independent_and_scoped(self):
+        from base64 import urlsafe_b64encode
+
+        target = dict(
+            endpoint="https://web.push.apple.com/abc",
+            keys={
+                "p256dh": urlsafe_b64encode(b"\x04" + b"a" * 64).decode().rstrip("="),
+                "auth": urlsafe_b64encode(b"b" * 16).decode().rstrip("="),
+            },
+        )
+
+        def call(action):
+            return self.gallery_request({**target, "action": action})["enabled"]
+
+        self.assertTrue(call("enableWalkPush"))
+        self.assertTrue(call("walkPushStatus"))
+        self.assertFalse(call("pushStatus"))
+        self.assertTrue(call("enablePush"))
+        with patch.dict(os.environ, SCOOBY_PROFILES='{"member":"fiona"}'):
+            self.assertFalse(call("walkPushStatus"))
+        self.assertFalse(call("disableWalkPush"))
+        self.assertTrue(call("pushStatus"))
+        self.assertFalse(call("walkPushStatus"))
+
     def test_clock_splits(self):
         base = {
             "action": "addCare",

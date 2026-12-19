@@ -75,7 +75,7 @@ describe("Scooby API boundary", () => {
           "/*/*",
         ),
       });
-      template.resourceCountIs("AWS::Lambda::Permission", 2);
+      template.resourceCountIs("AWS::Lambda::Permission", 3);
       template.resourceCountIs("AWS::Lambda::Url", 0);
     },
   );
@@ -201,6 +201,7 @@ describe("Local synthesis and adoption", () => {
       "helpers/originals.py",
       "helpers/profiles.py",
       "helpers/records.py",
+      "helpers/walks.py",
       "post.py",
     ]);
     for (const file of paths) {
@@ -306,7 +307,7 @@ describe("Local synthesis and adoption", () => {
       "AWS::S3::Bucket": 1,
       "AWS::S3::BucketPolicy": 1,
       "AWS::Lambda::Function": 2,
-      "AWS::Lambda::Permission": 2,
+      "AWS::Lambda::Permission": 3,
       "AWS::ApiGatewayV2::Api": 1,
       "AWS::ApiGatewayV2::Integration": 2,
       "AWS::ApiGatewayV2::Authorizer": 1,
@@ -316,4 +317,19 @@ describe("Local synthesis and adoption", () => {
       "AWS::ApiGatewayV2::ApiMapping": 1,
     });
   });
+});
+
+it("allows the API role to invoke only the imported walk delivery function", () => {
+  const delivery = { "Fn::ImportValue": "ScoobyReminders-Delivery" };
+  expect(resources.WalkDeliveryInvoke.Properties).toEqual({
+    FunctionName: delivery,
+    Action: "lambda:InvokeFunction",
+    Principal: ref("ExecutionRoleArn"),
+  });
+  expect(
+    resources.PostFunction.Properties.Environment.Variables.WALK_DELIVERY,
+  ).toEqual(delivery);
+  expect(
+    resources.GetFunction.Properties.Environment.Variables.WALK_DELIVERY,
+  ).toBeUndefined();
 });

@@ -1,17 +1,20 @@
 import { createMemo, onSettled } from "solid-js";
 import { createMachineActor } from "./reactive";
-import { pushMachine } from "./flows/push";
-export default function Push() {
+import { pushMachine, walkPushMachine } from "./flows/push";
+export default function Push(props: { walk?: boolean } = {}) {
   const supported =
     "serviceWorker" in navigator &&
     "PushManager" in window &&
     "Notification" in window;
-  const [state, send] = createMachineActor(pushMachine, {
-    input: {
-      supported: supported,
-      granted: supported && Notification.permission === "granted",
+  const [state, send] = createMachineActor(
+    props.walk ? walkPushMachine : pushMachine,
+    {
+      input: {
+        supported: supported,
+        granted: supported && Notification.permission === "granted",
+      },
     },
-  });
+  );
 
   const busy = createMemo(() => !state().matches("ready"));
   onSettled(() => {
@@ -40,17 +43,18 @@ export default function Push() {
             }
             disabled={busy()}
           >
-            Daily notifications
+            {props.walk ? "Family walk alerts" : "Daily notifications"}
             <strong>
               {busy() ? "…" : state().context.enabled ? "On" : "Off"}
             </strong>
           </button>
           <small>
-            For all pets on this device. Checked daily at 9 AM Pacific. Alerts
-            hide names and details.
+            {props.walk
+              ? "When someone else starts or finishes a walk. Alerts hide names and locations."
+              : "For all pets on this device. Checked daily at 9 AM Pacific. Alerts hide names and details."}
           </small>
         </>
-      ) : (
+      ) : props.walk ? null : (
         <small>
           For daily alerts on iPhone, add Scooby to your Home Screen and open it
           there. This browser doesn’t offer push notifications.

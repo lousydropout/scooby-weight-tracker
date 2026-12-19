@@ -1222,6 +1222,7 @@ function Tracker(props: {
               birthday={pet()?.birthday}
               edit={editPhoto}
               walk={walk()}
+              refresh={reload}
               timeline={() => openPetView("timeline")}
               analytics={() => openPetView("insights")}
             />

@@ -1,0 +1,123 @@
+.live-person,
+.walk-compare,
+.family-log {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--field);
+  margin-block: 8px;
+  font-size: 14px;
+}
+.live-person {
+  background: var(--selected);
+  color: var(--mint);
+  font-weight: 700;
+}
+.family-log progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--mint);
+}
+.family-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  font-size: 14px;
+  border-top: 1px solid var(--line);
+  padding: 8px 0 2px;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.family-row span:first-child {
+  color: var(--muted);
+}
+.session .walk-compare {
+  grid-column: 1/-1;
+}
+.walk-compare small {
+  display: block;
+  margin-top: 6px;
+}
+.saved-trail {
+  grid-column: 1/-1;
+  min-width: 0;
+}
+.walk-trail {
+  margin: 6px 0;
+  background: var(--field);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.walk-trail svg {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+}
+.walk-trail figcaption {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  text-align: center;
+  padding: 5px 0 10px;
+}
+.walk-prep .care-toggle {
+  margin-top: 8px;
+}
+.walk-live.walk-active {
+  gap: 8px;
+  margin-top: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.walk-active .walk-numbers {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+  background: var(--field);
+  border-radius: 14px;
+  padding: 8px;
+}
+.walk-active .walk-numbers b {
+  font-size: 18px;
+  display: block;
+}
+.walk-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+  padding: 6px 0;
+  z-index: 1;
+}
+.walk-actions button {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.walk-note {
+  font-weight: 650;
+  color: var(--mint);
+}
+.walk-active small {
+  line-height: 1.35;
+}
+@media (max-height: 460px) and (orientation: landscape) {
+  .walk-live.walk-active {
+    gap: 4px;
+  }
+  .walk-active .walk-numbers {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .walk-live.walk-active > strong {
+    font-size: 34px;
+  }
+}
+.walk-prep > small {
+  display: block;
+  margin-top: 6px;
+  line-height: 1.3;
+}
+.walk-prep > .primary {
+  position: sticky;
+  bottom: 0;
+}

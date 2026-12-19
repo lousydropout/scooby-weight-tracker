@@ -34,6 +34,7 @@ export async function check(io, now, dry = false) {
     failures = 0;
   if (dry || !due || !devices.length) return { sent };
   for (const d of devices) {
+    if (d.walker || d.datetime?.S.startsWith("walk-")) continue;
     if (
       !/^https:\/\/(?:web\.push\.apple\.com|fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com)\/[A-Za-z0-9._~%:?=&/+-]{1,1900}$/.test(
         d.endpoint.S,
@@ -59,5 +60,54 @@ export async function check(io, now, dry = false) {
     }
   }
   if (failures) throw Error("Notification delivery incomplete");
+  return { sent };
+}
+
+// Independent from daily reminders. An opaque alert carries no identity,
+// timestamps, measurements or location. Reject delayed asynchronous deliveries.
+export async function notifyWalk(io, event, now) {
+  const { profile, phase, token, issued, walker } = event;
+  const age = now.getTime() / 1000 - issued;
+  if (
+    !/^(scooby|pet-[a-f0-9-]{36})$/.test(profile) ||
+    !["start", "stop"].includes(phase) ||
+    !["vincent", "jackie", "fiona"].includes(walker) ||
+    !/^[a-f0-9-]{36}$/.test(token) ||
+    !Number.isInteger(issued) ||
+    age < -5 ||
+    age > 90
+  )
+    return { sent: 0 };
+  let sent = 0;
+  for (const d of await io.list("push#devices")) {
+    if (
+      !d.walker?.S ||
+      d.walker.S === walker ||
+      !d.datetime.S.startsWith("walk-") ||
+      !/^https:\/\/(?:web\.push\.apple\.com|fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com)\/[A-Za-z0-9._~%:?=&/+-]{1,1900}$/.test(
+        d.endpoint.S,
+      )
+    )
+      continue;
+    const marker = walker + "-" + phase + "-" + token;
+    if (!(await io.claimWalk(d, marker, issued))) continue;
+    try {
+      await io.send(
+        {
+          endpoint: d.endpoint.S,
+          keys: { p256dh: d.keys.M.p256dh.S, auth: d.keys.M.auth.S },
+        },
+        phase + "|" + profile,
+        60,
+      );
+      sent++;
+    } catch (e) {
+      if ([404, 410].includes(e.statusCode)) await io.removeWalk(d, marker);
+      else {
+        await io.releaseWalk(d, marker);
+        throw Error("Walk alert delivery incomplete");
+      }
+    }
+  }
   return { sent };
 }

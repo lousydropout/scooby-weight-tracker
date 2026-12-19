@@ -1,5 +1,5 @@
 // Only static, same-origin shell files can be cached. All API traffic bypasses this worker.
-const cacheName = "scooby-shell-v12";
+const cacheName = "scooby-shell-v13";
 self.addEventListener("install", (event) =>
   event.waitUntil(
     (async () => {
@@ -66,12 +66,18 @@ self.addEventListener("fetch", (event) => {
 });
 
 self.addEventListener("push", (event) => {
-  const id = event.data?.text() || "";
+  const message = event.data?.text() || "";
+  const walk = message.match(/^(start|stop)\|(scooby|pet-[a-f0-9-]{36})$/);
+  const id = walk?.[2] ?? message;
   const profile = /^(scooby|pet-[a-f0-9-]{36})$/.test(id) ? id : "scooby";
   event.waitUntil(
     self.registration.showNotification("Scooby", {
-      body: "You have a reminder. Open Scooby for details.",
-      tag: "scooby-care",
+      body: walk
+        ? walk[1] === "start"
+          ? "A family walk has started."
+          : "A family walk has finished."
+        : "You have a reminder. Open Scooby for details.",
+      tag: walk ? "scooby-walk" : "scooby-care",
       icon: "/icons/icon-192x192.png",
       data: { profile },
     }),

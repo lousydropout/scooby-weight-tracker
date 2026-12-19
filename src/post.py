@@ -6,7 +6,7 @@ import boto3
 from boto3.dynamodb.types import DYNAMODB_CONTEXT
 from botocore.exceptions import BotoCoreError, ClientError
 
-from helpers import album, care, milestones, originals, profiles, records
+from helpers import album, care, milestones, originals, profiles, records, walks
 from helpers.access import parse_body, permitted, reply, session
 from helpers.diagnostics import log_issue
 
@@ -84,10 +84,12 @@ def handler(event: dict, context) -> dict:
             if name in profiles.PEOPLE:
                 return reply(400, {"message": "Choose a pet."})
             return care.set_goals(SCOOBY_TABLE, name, body)
+        if body.get("action") in walks.ACTIONS:
+            return walks.handle(SCOOBY_TABLE, name, viewer, body)
         if body.get("action") in care.PUSH:
             if not profiles.viewer(event):
                 return reply(403, {"message": "Profile unavailable."})
-            return care.subscription(SCOOBY_TABLE, body)
+            return care.subscription(SCOOBY_TABLE, body, viewer)
         if body.get("action") in care.ACTIONS and name in profiles.PEOPLE:
             return reply(400, {"message": "Choose a pet."})
         if body.get("action") in milestones.ACTIONS + care.ACTIONS:

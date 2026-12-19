@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 
-from helpers import album, dynamodb, originals, profiles, records
+from helpers import album, dynamodb, originals, profiles, records, walks
 from helpers.access import permitted, reply
 from helpers.diagnostics import log_issue
 
@@ -72,6 +72,7 @@ def handler(event: dict, context) -> dict:
     query = event.get("queryStringParameters") or {}
     if query.get("format") in (
         "history",
+        "walk-status",
         "photo",
         "gallery-photo",
         "gallery",
@@ -90,6 +91,8 @@ def handler(event: dict, context) -> dict:
             return records.history(table, name, viewer, roster, details)
         if not profiles.known(table, name):
             return reply(404, {"message": "Unknown tracker."})
+        if query["format"] == "walk-status":
+            return walks.handle(table, name, viewer, {"action": "walkStatus"})
         if query["format"] == "gallery":
             return reply(200, {"images": album.listing(table, name)})
         if query["format"] == "original":

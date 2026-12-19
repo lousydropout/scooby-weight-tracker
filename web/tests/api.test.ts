@@ -354,3 +354,53 @@ it("suppresses a second 401 returned after another session takes over", async ()
   await expect(api.history()).rejects.toMatchObject({ status: 409 });
   expect(fetch).toHaveBeenCalledTimes(4);
 });
+
+it("separates the read-only family feed, status writes and on-demand trail", async () => {
+  tokens();
+  reply({ active: [] });
+  expect(await api.liveWalkers("scooby")).toEqual([]);
+  expect(request(1).url).toMatch(/scooby\?format=walk-status$/);
+  expect(request(1).method).toBe("GET");
+  reply({ shared: true });
+  expect(await api.shareWalk("scooby", "session", "paused")).toBe(true);
+  expect(request(2).body).toEqual({
+    action: "walkState",
+    session: "session",
+    phase: "paused",
+  });
+  const route = [
+    [
+      [10, 20],
+      [20, 40],
+    ],
+  ];
+  reply({ route });
+  expect(await api.exerciseRoute("scooby", "abc", 3)).toEqual(route);
+  expect(request(3).body).toEqual({
+    action: "exerciseRoute",
+    id: "abc",
+    version: 3,
+  });
+  reply({});
+  await expect(api.liveWalkers("scooby")).rejects.toThrow("Status unavailable");
+  reply({ route: [] });
+  await expect(api.exerciseRoute("scooby", "abc", 3)).rejects.toThrow(
+    "Route unavailable",
+  );
+});
+it("only sends subscription keys to register walk alerts", async () => {
+  tokens();
+  const sub = {
+    endpoint: "https://push.example/abc",
+    toJSON: () => ({ keys: { auth: "key" } }),
+  } as unknown as PushSubscription;
+  reply({ enabled: true });
+  expect(await api.device("enableWalkPush", sub)).toBe(true);
+  expect(request(1).body.keys).toEqual({ auth: "key" });
+  reply({ enabled: false });
+  expect(await api.device("disableWalkPush", sub)).toBe(false);
+  expect(request(2).body).toEqual({
+    endpoint: sub.endpoint,
+    action: "disableWalkPush",
+  });
+});
