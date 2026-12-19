@@ -1,11 +1,12 @@
 import { assign, fromCallback, fromPromise, sendTo, setup } from "xstate";
-import { meter, type CareFields, type Entry } from "../care";
+import { meter, type CareFields, type Entry, type GpsReport } from "../care";
 import { localInput } from "../data";
 import { dayOf } from "../gallery";
 import * as api from "../api";
 
 type Start = {
   previous?: CareFields["splits"];
+  priorReport?: GpsReport;
   options?: Parameters<typeof meter>[2];
   start: number;
   gps: boolean;
@@ -16,6 +17,7 @@ type Stats = ReturnType<ReturnType<typeof meter>["summary"]> & {
   now: number;
   route?: CareFields["route"];
   paused?: boolean;
+  gpsReport?: GpsReport;
 };
 type DeviceEvent =
   | { type: "SAMPLE"; stats: Stats }
@@ -27,14 +29,23 @@ type DeviceEvent =
     }
   | { type: "AWAKE"; value: boolean }
   | { type: "FINISHED"; draft: CareFields };
-type Control = { type: "STOP" | "PAUSE" | "RESUME"; now: number };
+type Control =
+  { type: "STOP" | "PAUSE" | "RESUME"; now: number } | { type: "RETRY_GPS" };
 type Event = DeviceEvent | ({ type: "START" } & Start) | Control;
 
 // The device actor never emits a trail unless recording was explicitly enabled.
 export function walkDraft(
   start: number,
   activity: string,
-  { seconds, meters, distanceSource, splits, movingSeconds, route }: Stats,
+  {
+    seconds,
+    meters,
+    distanceSource,
+    splits,
+    movingSeconds,
+    route,
+    gpsReport,
+  }: Stats,
 ): CareFields {
   return {
     kind: "exercise",
@@ -45,6 +56,7 @@ export function walkDraft(
     meters,
     distanceSource,
     movingSeconds,
+    gpsReport,
     route,
     saveRoute: route?.length ? true : undefined,
     splits,
@@ -56,6 +68,15 @@ export function walkDraft(
 const device = fromCallback<Control, Start>(({ input, sendBack, receive }) => {
   const { start, gps, activity } = input;
   const tracker = meter(start, input.previous, input.options);
+  const report: GpsReport = {
+    fixes: 0,
+    rejected: 0,
+    interruptions: 0,
+    retries: 0,
+    hidden: 0,
+    denied: false,
+    ...input.priorReport,
+  };
   let paused = false;
   tracker.resume(Date.now());
   const emit = (event: DeviceEvent) => sendBack(event);
@@ -66,6 +87,7 @@ const device = fromCallback<Control, Start>(({ input, sendBack, receive }) => {
       now,
       paused,
       route: tracker.route(),
+      gpsReport: gps ? { ...report } : undefined,
       splits: tracker.splits(
         totals.seconds,
         Math.max(1, Math.floor((now - start) / 1000)),
@@ -73,14 +95,28 @@ const device = fromCallback<Control, Start>(({ input, sendBack, receive }) => {
     };
   };
   const sample = () => emit({ type: "SAMPLE", stats: stats(Date.now()) });
-  const clock = setInterval(sample, 1000);
+  // A silent watch may never call its error handler. Use the existing
+  // foreground timer to replace it without disturbing the wake lock.
+  let retryAt = Infinity,
+    blocked = false;
+  const deniedMessage = "Location denied · allow precise location, then retry";
+  const clock = setInterval(() => {
+    if (Date.now() >= retryAt && !paused && !document.hidden) retry();
+    sample();
+  }, 1000);
   let watch: number | undefined,
     lock: WakeLockSentinel | undefined,
-    cycle = 0;
-  function clear() {
-    cycle++;
+    cycle = 0,
+    generation = 0;
+  function stopGps() {
+    generation++;
+    retryAt = Infinity;
     if (watch !== undefined) navigator.geolocation.clearWatch(watch);
     watch = undefined;
+  }
+  function clear() {
+    cycle++;
+    stopGps();
     void lock?.release().catch(() => {});
     lock = undefined;
   }
@@ -108,6 +144,7 @@ const device = fromCallback<Control, Start>(({ input, sendBack, receive }) => {
       return;
     }
     if (document.hidden) {
+      report.hidden++;
       tracker.interrupt();
       emit({
         type: "STATUS",
@@ -124,37 +161,78 @@ const device = fromCallback<Control, Start>(({ input, sendBack, receive }) => {
       emit({ type: "STATUS", status: "timer", message: "" });
       return;
     }
-    emit({ type: "STATUS", status: "finding", message: "Finding GPS…" });
+    if (blocked) {
+      emit({ type: "STATUS", status: "denied", message: deniedMessage });
+      return;
+    }
+    listen(false);
+  }
+  function retry() {
+    if (!gps || paused || document.hidden) return;
+    blocked = false;
+    report.retries++;
+    stopGps();
+    tracker.interrupt();
+    listen(true);
+  }
+  function listen(retrying: boolean) {
+    const token = generation;
+    const listeningSince = Date.now();
+    retryAt = listeningSince + 30000;
+    emit({
+      type: "STATUS",
+      status: "finding",
+      message: retrying ? "Reconnecting GPS…" : "Finding GPS…",
+    });
     try {
       watch = navigator.geolocation.watchPosition(
         (p) => {
-          if (token !== cycle) return;
-          const accepted = tracker.add(p, Date.now());
+          if (token !== generation) return;
+          const now = Date.now();
+          const accepted = tracker.add(p, now, listeningSince);
+          if (accepted) {
+            report.fixes++;
+            retryAt = now + 30000;
+          } else report.rejected++;
+          const accuracy = Math.round(p.coords.accuracy);
           emit({
             type: "STATUS",
             status: accepted ? "tracking" : "finding",
             message: accepted
-              ? "GPS · ±" + Math.round(p.coords.accuracy) + " m"
-              : "Weak GPS · waiting for a better fix",
+              ? "GPS · ±" + accuracy + " m"
+              : accuracy > 35
+                ? "Weak GPS · ±" + accuracy + " m · move into the open"
+                : "Waiting for a fresh GPS reading",
           });
           sample();
         },
         (e) => {
-          if (token !== cycle) return;
-          tracker.interrupt();
+          if (token !== generation) return;
+          const denied = e.code === 1;
+          if (denied) {
+            blocked = true;
+            report.denied = true;
+            tracker.interrupt();
+            retryAt = Infinity;
+            generation++;
+          } else {
+            report.interruptions++;
+            tracker.unavailable();
+            retryAt = Math.min(retryAt, Date.now() + 5000);
+          }
           emit({
             type: "STATUS",
-            status: e.code === 1 ? "denied" : "interrupted",
-            message:
-              e.code === 1
-                ? "Location denied · timer still running"
-                : "GPS interrupted · timer still running",
+            status: denied ? "denied" : "interrupted",
+            message: denied
+              ? deniedMessage
+              : "GPS interrupted · retrying automatically",
           });
           sample();
         },
         { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 },
       );
     } catch {
+      retryAt = Infinity;
       emit({
         type: "STATUS",
         status: "denied",
@@ -162,7 +240,12 @@ const device = fromCallback<Control, Start>(({ input, sendBack, receive }) => {
       });
     }
   }
-  receive(({ type, now }) => {
+  receive((event) => {
+    if (event.type === "RETRY_GPS") {
+      retry();
+      return;
+    }
+    const { type, now } = event;
     if (type === "PAUSE") {
       paused = true;
       tracker.pause(now);
@@ -222,6 +305,7 @@ export const exerciseMachine = setup({
               gps: event.gps,
               activity: event.activity,
               previous: event.previous,
+              priorReport: event.priorReport,
               options: event.options,
             }),
           }),
@@ -276,6 +360,7 @@ export const exerciseMachine = setup({
             actions: assign({ signal: ({ event }) => event.message }),
           },
         ],
+        RETRY_GPS: { actions: sendTo("device", { type: "RETRY_GPS" }) },
         PAUSE: {
           target: ".paused",
           actions: [

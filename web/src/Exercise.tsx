@@ -171,6 +171,7 @@ export function Exercise(props: {
       type: "START",
       start: prior?.start ?? Date.now(),
       previous: prior?.value.splits,
+      priorReport: prior?.value.gpsReport,
       options: {
         route: recordRoute() && gps(),
         prior: prior?.value.route,
@@ -278,9 +279,60 @@ export function Exercise(props: {
             <small>
               {activity()} · {paused() ? "Paused" : "Active time"}
             </small>
-            <strong role="timer">
-              {duration(stats().now - start() < 1000 ? 0 : stats().seconds)}
-            </strong>
+            <div class="walk-totals">
+              <strong role="timer">
+                {duration(stats().now - start() < 1000 ? 0 : stats().seconds)}
+              </strong>
+              {gps() && (
+                <b>
+                  {stats().meters === null
+                    ? "— mi"
+                    : stats().meters! < 9
+                      ? stats().meters + " m"
+                      : miles(stats().meters!) + " mi"}
+                </b>
+              )}
+            </div>
+            {gps() && (
+              <>
+                <div
+                  class={
+                    state().matches({ recording: "tracking" })
+                      ? "gps-signal"
+                      : "gps-signal gps-issue"
+                  }
+                >
+                  <span role="status">{state().context.signal}</span>
+                  {!paused() &&
+                    (state().matches({ recording: "timerOnly" }) ||
+                      state().matches({ recording: "interrupted" }) ||
+                      (stats().seconds >= 60 && stats().meters === null)) && (
+                      <button
+                        type="button"
+                        class="link"
+                        onClick={() => send({ type: "RETRY_GPS" })}
+                      >
+                        Retry GPS
+                      </button>
+                    )}
+                </div>
+                {stats().meters === null &&
+                stats().seconds >= 60 &&
+                !paused() ? (
+                  <div role="alert" class="gps-warning">
+                    No distance measured yet. Keep Scooby open and walk in a
+                    clear area.
+                  </div>
+                ) : (
+                  stats().partial &&
+                  stats().meters !== null && (
+                    <small>
+                      Distance may be incomplete. You can edit it when you stop.
+                    </small>
+                  )
+                )}
+              </>
+            )}
             <div class="walk-numbers">
               <div>
                 <small>Elapsed</small>
@@ -326,19 +378,6 @@ export function Exercise(props: {
               <div aria-live="polite" class="walk-note">
                 {announcement()}
               </div>
-            )}
-            {gps() && (
-              <>
-                <b>
-                  {stats().meters === null ? "—" : miles(stats().meters!)} mi
-                </b>
-                <div role="status">{state().context.signal}</div>
-                {stats().partial && (
-                  <p>
-                    Distance may be incomplete. You can edit it when you stop.
-                  </p>
-                )}
-              </>
             )}
             {activity() === "Walk" && props.profile && (
               <small>

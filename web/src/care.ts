@@ -13,7 +13,17 @@ export const categories = {
 export type Source = "gps" | "manual" | "partial" | "none";
 // Integer degrees × 100,000. Each segment is independent across GPS gaps.
 export type Trail = [number, number][][];
+// Local checkpoint and review only. No positions, timestamps or device identifiers.
+export type GpsReport = {
+  fixes: number;
+  rejected: number;
+  interruptions: number;
+  hidden: number;
+  retries: number;
+  denied: boolean;
+};
 export type CareFields = {
+  gpsReport?: GpsReport;
   kind: keyof typeof categories;
   title: string;
   day: string;
@@ -216,23 +226,32 @@ export function meter(
     path = undefined;
     currentSpeed = 0;
   }
-  function add(p: GeolocationPosition, now: number) {
+  // A transient "position unavailable" can arrive immediately before a
+  // valid fix. Keep the last reference only for a short, continuous stream.
+  let transient = false;
+  function unavailable() {
+    transient = true;
+  }
+  function add(p: GeolocationPosition, now: number, listeningSince = start) {
     if (pausedAt !== undefined) return false;
     const { latitude, longitude, accuracy } = p.coords;
-    const time = p.timestamp;
+    // Geolocation normally uses epoch milliseconds. Some providers return
+    // microseconds. Apply the same freshness checks after conversion.
+    const time = p.timestamp >= 1e15 ? p.timestamp / 1000 : p.timestamp;
     if (
       ![latitude, longitude, accuracy, time].every(Number.isFinite) ||
       Math.abs(latitude) > 90 ||
       Math.abs(longitude) > 180 ||
       accuracy <= 0 ||
       accuracy > 35 ||
-      time < start ||
+      time < listeningSince ||
       time > now + 2000 ||
       time < now - 15000 ||
       (time <= lastSignal && anchor)
     )
       return false;
-    if (time - lastSignal > 30000) interrupt();
+    if (time - lastSignal > (transient ? 10000 : 30000)) interrupt();
+    transient = false;
     const last = lastSignal;
     lastSignal = time;
     const next = { latitude, longitude, accuracy, time };
@@ -306,5 +325,5 @@ export function meter(
       }),
     };
   }
-  return { add, interrupt, summary, splits, pause, resume, route };
+  return { add, interrupt, unavailable, summary, splits, pause, resume, route };
 }

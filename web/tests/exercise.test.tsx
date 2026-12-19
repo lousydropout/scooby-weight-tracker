@@ -145,3 +145,162 @@ it("explains denied push without recording an opt-in", async () => {
   expect(screen.getByRole("alert")).toHaveTextContent("device settings");
   expect(device).not.toHaveBeenCalled();
 });
+
+function fakeGps() {
+  vi.useFakeTimers();
+  const watches: { ok: PositionCallback; fail: PositionErrorCallback }[] = [];
+  const clearWatch = vi.fn();
+  mock("geolocation", {
+    watchPosition(ok: PositionCallback, fail: PositionErrorCallback) {
+      return watches.push({ ok, fail }) - 1;
+    },
+    clearWatch,
+  });
+  const tick = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+  const fix = (i: number, lat: number, accuracy = 5) =>
+    act(() =>
+      watches[i].ok({
+        timestamp: Date.now(),
+        coords: { latitude: lat, longitude: 0, accuracy },
+      } as GeolocationPosition),
+    );
+  const fail = (i: number, code: number) =>
+    act(() => watches[i].fail({ code } as GeolocationPositionError));
+  const test = open();
+  click("Start exercise");
+  return { watches, clearWatch, tick, fix, fail, ...test };
+}
+it("survives transient errors without discarding valid walking segments or restarting the watch", () => {
+  const { fix, fail, tick, finish, watches } = fakeGps();
+  for (let i = 0; i <= 12; i++) {
+    tick(1000);
+    fail(0, 2);
+    fix(0, 47 + i * 0.000012);
+  }
+  expect(watches).toHaveLength(1);
+  expect(screen.getByText("0.01 mi")).toBeVisible();
+  click("Stop exercise");
+  expect(finish.mock.calls[0][0]).toMatchObject({
+    meters: 16,
+    distanceSource: "gps",
+    gpsReport: { fixes: 13, interruptions: 13, retries: 0 },
+  });
+});
+it("restarts a stalled provider and ignores old callbacks without crossing a gap", () => {
+  const { fix, fail, tick, finish, clearWatch, watches } = fakeGps();
+  fix(0, 0);
+  tick(10000);
+  fix(0, 0.0001);
+  fail(0, 3);
+  tick(5000);
+  expect(clearWatch).toHaveBeenCalledWith(0);
+  expect(watches).toHaveLength(2);
+  fix(0, 47);
+  fail(0, 1);
+  expect(screen.getByRole("status")).toHaveTextContent("Reconnecting");
+  fix(1, 5);
+  tick(10000);
+  fix(1, 5.0001);
+  click("Stop exercise");
+  tick(60000);
+  expect(watches).toHaveLength(2);
+  expect(finish.mock.calls[0][0]).toMatchObject({
+    meters: 22,
+    seconds: 25,
+    distanceSource: "partial",
+    gpsReport: { fixes: 4, interruptions: 1, retries: 1, denied: false },
+  });
+});
+it("warns after one active minute without distance and removes the warning after movement", () => {
+  const { tick, fix, watches, finish } = fakeGps();
+  tick(29000);
+  fix(0, 47, 100);
+  tick(1000);
+  expect(watches).toHaveLength(2);
+  tick(29000);
+  expect(screen.queryByRole("alert")).toBeNull();
+  tick(1000);
+  expect(screen.getByRole("alert")).toHaveTextContent("No distance measured");
+  click("Retry GPS");
+  expect(watches).toHaveLength(4);
+  fix(3, 0);
+  tick(5000);
+  fix(3, 0.00005);
+  expect(screen.getByText("6 m")).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+  click("Stop exercise");
+  expect(finish.mock.calls[0][0].gpsReport).toMatchObject({
+    rejected: 1,
+    retries: 3,
+  });
+});
+it("does not retry denied access until a tap and suspends recovery while paused", () => {
+  const { tick, fix, fail, watches, finish } = fakeGps();
+  fail(0, 1);
+  tick(61000);
+  expect(watches).toHaveLength(1);
+  click("Retry GPS");
+  fix(1, 10);
+  fail(1, 2);
+  click("Pause exercise");
+  tick(61000);
+  expect(watches).toHaveLength(2);
+  click("Resume exercise");
+  fix(2, 20);
+  tick(10000);
+  fix(2, 20.0001);
+  click("Stop exercise");
+  expect(finish.mock.calls[0][0]).toMatchObject({
+    seconds: 71,
+    meters: 11,
+    gpsReport: { denied: true, retries: 1 },
+  });
+});
+
+it("prevents cached GPS points from spanning a pause, even on a new watch", () => {
+  const { tick, fix, watches, finish } = fakeGps();
+  fix(0, 47);
+  tick(1000);
+  click("Pause exercise");
+  tick(10000);
+  click("Resume exercise");
+  act(() =>
+    watches[1].ok({
+      timestamp: Date.now() - 5000,
+      coords: { latitude: 47, longitude: 0, accuracy: 5 },
+    } as GeolocationPosition),
+  );
+  expect(screen.getByRole("status")).toHaveTextContent("Waiting for a fresh");
+  fix(1, 47.0001);
+  click("Stop exercise");
+  expect(finish.mock.calls[0][0]).toMatchObject({
+    seconds: 1,
+    meters: null,
+    gpsReport: { fixes: 2, rejected: 1 },
+  });
+});
+it("does not prompt for denied permission again on return from the background", () => {
+  const { tick, fail, watches, finish } = fakeGps();
+  fail(0, 1);
+  for (const hidden of [true, false]) {
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      value: hidden,
+    });
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    tick(40000);
+  }
+  expect(watches).toHaveLength(1);
+  expect(screen.getByRole("status")).toHaveTextContent("Location denied");
+  click("Stop exercise");
+  expect(finish.mock.calls[0][0].gpsReport).toEqual({
+    fixes: 0,
+    rejected: 0,
+    denied: true,
+    hidden: 1,
+    interruptions: 0,
+    retries: 0,
+  });
+});

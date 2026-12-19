@@ -191,3 +191,35 @@ it("resumes measured splits without connecting positions across a gap", () => {
   expect(resumed.splits(1510).meters).toEqual([100, null, 120, null, null, 11]);
   expect(saved.meters).toEqual([100, null, 120]);
 });
+
+it.each([1, 1000])(
+  "accepts fresh epoch fixes at %ix millisecond scale without relaxing age checks",
+  (scale) => {
+    const t = Date.UTC(2026, 11, 18, 20);
+    const m = meter(t);
+    expect(m.add(fix(t * scale, 47), t)).toBe(true);
+    expect(m.add(fix((t + 2000) * scale, 47.0001), t + 2000)).toBe(true);
+    expect(m.add(fix((t + 3000) * scale, 47.0002), t + 20000)).toBe(false);
+    expect(m.add(fix((t + 27000) * scale, 47.0002), t + 21000)).toBe(false);
+    expect(m.add(fix((t + 1000) * scale, 47.0002), t + 2500)).toBe(false);
+    expect(m.summary(t + 20000).meters).toBe(11);
+  },
+);
+it("preserves walking distance through brief errors but starts a new path after a real gap", () => {
+  const t = Date.UTC(2026, 11, 18, 20);
+  const m = meter(t, undefined, { route: true });
+  for (let i = 0; i <= 8; i++) {
+    m.unavailable();
+    m.add(fix(t + i * 1000, 47 + i * 0.000012), t + i * 1000);
+  }
+  expect(m.summary(t + 8000).meters).toBe(11);
+  m.unavailable();
+  m.add(fix(t + 20000, 47.001), t + 20000);
+  m.add(fix(t + 30000, 47.0011), t + 30000);
+  expect(m.summary(t + 30000)).toMatchObject({
+    meters: 22,
+    distanceSource: "partial",
+  });
+  expect(m.route()?.length).toBe(2);
+  expect(m.splits(30).meters).toEqual([22]);
+});

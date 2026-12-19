@@ -66,6 +66,7 @@ it("precaches just the shell and distinct local assets, then retires only older 
     "scooby-shell-v10",
     "scooby-shell-v11",
     "scooby-shell-v12",
+    "scooby-shell-v13",
     "startPage",
   ]);
   await lifecycle("activate");
@@ -76,6 +77,7 @@ it("precaches just the shell and distinct local assets, then retires only older 
     "scooby-shell-v10",
     "scooby-shell-v11",
     "scooby-shell-v12",
+    "scooby-shell-v13",
     "startPage",
   ]);
   expect(worker.clients.claim).toHaveBeenCalledOnce();

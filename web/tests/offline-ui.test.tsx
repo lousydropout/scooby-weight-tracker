@@ -391,3 +391,42 @@ it("explains a paused sync, unknown legacy sizes and the next successful sync", 
   await screen.findByText(/Last upload this session/);
   expect(screen.getByText(/Pending data · 0 B/)).toBeVisible();
 });
+
+it("keeps GPS diagnostics in recovered review and excludes them from the sync queue", async () => {
+  vi.mocked(disk.configured).mockResolvedValue(device);
+  vi.mocked(disk.checkpoints).mockResolvedValue([
+    {
+      ...draft,
+      gps: true,
+      value: {
+        ...draft.value,
+        gpsReport: {
+          fixes: 1,
+          rejected: 4,
+          interruptions: 2,
+          hidden: 1,
+          denied: false,
+          retries: 3,
+        },
+      },
+    },
+  ]);
+  await mount();
+  network(false);
+  click(/Review unfinished/);
+  await find("Review saved progress");
+  click("Review saved progress");
+  expect(screen.getByText(/No GPS distance recorded/)).toBeVisible();
+  fireEvent.click(screen.getByText(/GPS details/));
+  expect(screen.getByText(/GPS paused while Scooby was hidden/)).toBeVisible();
+  click("Save exercise offline");
+  await waitFor(() => expect(disk.enqueue).toHaveBeenCalledOnce());
+  const saved = vi.mocked(disk.enqueue).mock.calls[0][2];
+  expect(saved).toMatchObject({
+    requestId: "walk",
+    meters: null,
+    seconds: 120,
+  });
+  expect(saved).not.toHaveProperty("gpsReport");
+  expect(api.syncRecording).not.toHaveBeenCalled();
+});

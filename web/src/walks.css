@@ -108,7 +108,7 @@
   .walk-active .walk-numbers {
     grid-template-columns: repeat(4, 1fr);
   }
-  .walk-live.walk-active > strong {
+  .walk-live.walk-active .walk-totals strong {
     font-size: 34px;
   }
 }
@@ -120,4 +120,61 @@
 .walk-prep > .primary {
   position: sticky;
   bottom: 0;
+}
+
+.walk-totals {
+  display: grid;
+  gap: 4px;
+  align-items: center;
+}
+.walk-active .gps-signal {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  background: var(--field);
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-weight: 650;
+  font-size: 15px;
+}
+.walk-active .gps-signal [role="status"] {
+  color: var(--mint);
+}
+.walk-active .gps-issue [role="status"] {
+  color: inherit;
+}
+.gps-warning {
+  font-size: 15px;
+  color: var(--error);
+  padding: 10px 12px;
+  border: 1px solid currentColor;
+  line-height: 1.35;
+  border-radius: 12px;
+}
+.gps-report summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 650;
+  color: var(--mint);
+}
+.gps-report small {
+  display: block;
+  line-height: 1.45;
+}
+@media (max-height: 460px) and (orientation: landscape) {
+  .walk-totals {
+    display: flex;
+    justify-content: space-evenly;
+  }
+  .walk-active .walk-numbers small {
+    font-size: 12px;
+  }
+  .walk-active .gps-signal {
+    padding-block: 4px;
+  }
+  .walk-active .gps-warning {
+    padding-block: 4px;
+  }
 }

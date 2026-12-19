@@ -985,6 +985,8 @@ test("browses the compact gallery, compares two dates, moves and soft-deletes a 
   await expect(viewer).toContainText("≈125.0 lb · Estimated");
   const frame = viewer.locator(".zoom-frame");
   await expect(frame.locator("img")).toBeVisible();
+  // A preview can appear before the full photo accepts pinch gestures.
+  await expect(button(page, "Zoom in")).toBeEnabled();
   if (page.context().browser()?.browserType().name() === "chromium") {
     const box = (await frame.boundingBox())!;
     const cx = box.x + box.width / 2;
@@ -1785,7 +1787,7 @@ test("upgrades an installed React shell to Solid without losing the session or c
     await registration.update();
     await activated;
   });
-  await expect.poll(shellCaches).toEqual(["scooby-shell-v13"]);
+  await expect.poll(shellCaches).toEqual(["scooby-shell-v14"]);
   await page.reload();
   await expect(page.locator(".readingLine")).toContainText("34.5 lb");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -2295,4 +2297,81 @@ test("family walk goal, live status, paused timer and opt-in private route survi
   await button(page, /Keep family route/).click();
   await button(page, "Save exercise").click();
   await expect(button(page, "View route")).toHaveCount(0);
+});
+
+test("measures through the browser location API and saves distance without a route", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["geolocation"], {
+    origin: "http://127.0.0.1:4281",
+  });
+  await context.setGeolocation({ latitude: 47, longitude: -122, accuracy: 5 });
+  await login(page, "Scooby");
+  await button(page, "Exercise").click();
+  await expect(button(page, /GPS distance/)).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(button(page, /Save GPS route/)).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await button(page, "Start exercise").click();
+  await expect(page.getByRole("timer")).toBeVisible();
+  await context.setGeolocation({ latitude: 47, longitude: -122, accuracy: 5 });
+  await expect(page.getByText("GPS · ±5 m")).toBeVisible();
+  // Real browser callbacks, including transient provider errors and WebKit timestamps.
+  await expect(page.getByRole("timer")).not.toHaveText("00:00:00");
+  await page.waitForTimeout(1000);
+  await context.setGeolocation({
+    latitude: 47.0001,
+    longitude: -122,
+    accuracy: 5,
+  });
+  await expect(page.getByText("0.01 mi", { exact: true })).toBeVisible();
+  await button(page, "Stop exercise").click();
+  await expect(sheet(page).getByLabel("Distance (mi)")).toHaveValue("0.01");
+  const save = page.waitForRequest(
+    (r) => r.method() === "POST" && r.postDataJSON()?.action === "addCare",
+  );
+  await button(page, "Save exercise").click();
+  const body = (await save).postDataJSON();
+  expect(body.meters).toBe(11);
+  expect(body).not.toHaveProperty("route");
+  expect(body).not.toHaveProperty("gpsReport");
+  await expect(page.getByText(/0.01 mi · GPS estimate/)).toBeVisible();
+});
+test("explains missing GPS in review and allows a manual correction", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "geolocation", {
+      value: {
+        watchPosition(_ok: PositionCallback, error: PositionErrorCallback) {
+          error({ code: 1 } as GeolocationPositionError);
+          return 0;
+        },
+        clearWatch() {},
+      },
+    }),
+  );
+  await login(page, "Scooby");
+  await button(page, "Exercise").click();
+  await button(page, "Start exercise").click();
+  await expect(button(page, "Retry GPS")).toBeVisible();
+  await button(page, "Stop exercise").click();
+  await expect(sheet(page).getByText(/No GPS distance recorded/)).toBeVisible();
+  await sheet(page)
+    .getByText(/GPS details/)
+    .click();
+  await expect(
+    sheet(page).getByText(/Location permission denied/),
+  ).toBeVisible();
+  await sheet(page).getByLabel("Distance (mi)").fill("0.75");
+  await expect(sheet(page).getByText(/No GPS distance recorded/)).toHaveCount(
+    0,
+  );
+  await button(page, "Save exercise").click();
+  await expect(page.getByText(/0.75 mi · Manual/)).toBeVisible();
 });

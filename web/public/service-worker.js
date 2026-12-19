@@ -1,5 +1,5 @@
 // Only static, same-origin shell files can be cached. All API traffic bypasses this worker.
-const cacheName = "scooby-shell-v13";
+const cacheName = "scooby-shell-v14";
 self.addEventListener("install", (event) =>
   event.waitUntil(
     (async () => {

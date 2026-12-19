@@ -136,7 +136,8 @@ export function Editor(
           : props.draft.entry
             ? "editCare"
             : "addCare";
-    const data =
+    // Device diagnostics stay in the local review, including when queued offline.
+    const { gpsReport: _local, ...data } =
       mode() === "complete"
         ? complete(props.draft.entry!, props.today)
         : mode()
@@ -255,6 +256,33 @@ export function Editor(
             void submit();
           }}
         >
+          {props.draft.recorded && props.draft.value.gpsReport && (
+            <>
+              {distance() === "" && (
+                <div role="alert" class="gps-warning">
+                  <b>
+                    {props.draft.value.meters == null
+                      ? "No GPS distance recorded."
+                      : "Distance cleared."}
+                  </b>{" "}
+                  Saving now will record time only. You can enter miles below.
+                </div>
+              )}
+              <details class="gps-report">
+                <summary>GPS details · this device only</summary>
+                <small>
+                  {props.draft.value.gpsReport.denied &&
+                    "Location permission denied. "}
+                  {props.draft.value.gpsReport.hidden > 0 &&
+                    "GPS paused while Scooby was hidden. "}
+                  {props.draft.value.gpsReport.fixes} accepted readings ·{" "}
+                  {props.draft.value.gpsReport.rejected} rejected ·{" "}
+                  {props.draft.value.gpsReport.interruptions} interruptions ·{" "}
+                  {props.draft.value.gpsReport.retries} retries
+                </small>
+              </details>
+            </>
+          )}
           {!props.draft.recorded && (
             <label>
               Type
