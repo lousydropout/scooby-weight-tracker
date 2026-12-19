@@ -1,5 +1,7 @@
 # Scooby
 
+[![Scooby tests](https://github.com/lousydropout/scooby-weight-tracker/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/lousydropout/scooby-weight-tracker/actions/workflows/tests.yml?query=branch%3Amain)
+
 Scooby tracks family and pet weights, milestones, notes and photos. Use the [web app](https://scooby.doingcloudstuff.com/) or try the [React Native and Expo prototype](mobile/README.md).
 
 [Run locally](#run-locally) · [Run tests](#local-verification) · [Roadmap](ROADMAP.md) · [PWA usability audit](docs/pwa-ux-audit-2026-12-18.md) · [Prepare for TestFlight](mobile/README.md#release-configuration) · [Deploy to AWS](#deployment-and-recovery)
@@ -278,7 +280,7 @@ Scooby keeps the original DynamoDB partition. New pets use the `pet#` prefix wit
 
 ## Local verification
 
-GitHub Actions runs five jobs on pushes and pull requests. Complete [local setup](#set-up-once) first. The checks need no AWS credentials, live user accounts or Terraform workspace access.
+GitHub Actions runs five test jobs and a report job on pushes and pull requests. Complete [local setup](#set-up-once) first. The checks need no AWS credentials, live user accounts or Terraform workspace access.
 
 - [Restore tests](tests/test_restore_drill.py) run a simulated backup and restore with synthetic photos and paired weights, then exercise failure and cleanup paths. See [recovery checks](infra/README.md#recovery-checks).
 - Lambda tests use Moto and a simulated Cognito client. Both line and branch coverage must reach 90% across `src/`.
@@ -287,7 +289,15 @@ GitHub Actions runs five jobs on pushes and pull requests. Complete [local setup
 - Playwright exercises the production build configuration with a local API in desktop Chromium and mobile WebKit. The server on `127.0.0.1:4281` uses the Python handlers with a fresh in-memory DynamoDB table per test. Login uses a fake code. Tests never send email or write to the live tracker.
 - The [mobile checks](mobile/README.md#local-development) run Bun unit tests and a Lambda integration test. CI also exports the iOS bundle with a placeholder client ID and checks that local test settings are absent.
 
-The [Scooby tests workflow](https://github.com/lousydropout/scooby-weight-tracker/actions/workflows/tests.yml) has read-only access to repository contents. Scooby's Actions settings allow external actions only at the pinned commits for `actions/checkout`, `actions/setup-node` and `actions/setup-python`. When upgrading one, add the reviewed commit SHA to **Settings → Actions → General** before updating `.github/workflows/tests.yml`. Remove the old entry after the new run passes.
+### GitHub test reports
+
+Open a [Scooby tests run](https://github.com/lousydropout/scooby-weight-tracker/actions/workflows/tests.yml) and scroll to **Test report**. It lists each suite, failure details, skipped tests and reasons, files with the lowest coverage, and slow tests. Feature groups are estimates based on file and test names. Each browser execution counts separately. Coverage changes are percentage points against the preceding successful push to main. If the baseline is unavailable the report still shows current coverage.
+
+Download the web, Lambda or browser artifact, unzip it and open `html/index.html`. Playwright includes screenshots and traces on failure. To inspect a trace locally from `web/`, run `bunx --no-install playwright show-trace /path/to/trace.zip`. Test artifacts expire after 14 days. The `scooby-summary` artifact retains the Markdown report and coverage totals for 30 days.
+
+The report job has read-only access to Actions and repository contents. Only the pinned commits of `actions/checkout`, `actions/setup-node`, `actions/setup-python` and `actions/upload-artifact` are allowed in repository settings. When upgrading one, add the reviewed commit SHA to **Settings → Actions → General** before updating `.github/workflows/tests.yml`. Remove the old entry after the new run passes. Run `python3 -m unittest discover -s ops/ci -v` to test the report generator locally.
+
+### Running checks locally
 
 Bun manages the root project, `web/` and `mobile/` separately. Commit each `bun.lock` with its corresponding package changes. Use `bun run test` in each directory to invoke its configured runner. The root and web projects use Vitest. Mobile uses Bun’s test runner. When upgrading Bun, update all three `packageManager` fields, `mobile/eas.json` and the version and SHA-256 in `.github/actions/setup-js/action.yml`.
 

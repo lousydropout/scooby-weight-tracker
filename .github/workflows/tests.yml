@@ -7,6 +7,8 @@ permissions:
 
 jobs:
   lambdas:
+    outputs:
+      report: ${{ steps.artifact.outputs.artifact-url }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -23,10 +25,28 @@ jobs:
           cache: pip
           cache-dependency-path: tests/requirements.txt
       - run: python -m pip install -r tests/requirements.txt
-      - run: python -B -m coverage run -m unittest discover -s tests -v
+      - run: python -B -m coverage run -m ops.ci.lambda_tests
       - run: python tests/check_coverage.py
+        if: ${{ !cancelled() }}
+      - name: Prepare backend coverage
+        if: ${{ !cancelled() }}
+        run: |
+          cp coverage/python.json ci-results/
+          python -m coverage html -d ci-results/html
+      - name: Publish test results
+        if: ${{ !cancelled() }}
+        id: artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lambdas
+          path: ci-results/
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
 
   infrastructure:
+    outputs:
+      report: ${{ steps.artifact.outputs.artifact-url }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -38,10 +58,22 @@ jobs:
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bun audit --audit-level=high
       - run: bun run build
-      - run: bun run test
+      - run: env -u GITHUB_STEP_SUMMARY bun run test --reporter=default --reporter=github-actions --reporter=junit --outputFile.junit=ci-results/infrastructure.xml
       - run: bun run synth
+      - name: Publish test results
+        if: ${{ !cancelled() }}
+        id: artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: infrastructure
+          path: ci-results/
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
 
   web:
+    outputs:
+      report: ${{ steps.artifact.outputs.artifact-url }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -53,10 +85,27 @@ jobs:
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bun audit --audit-level=high
       - run: bun run typecheck
-      - run: bun run test
+      - run: env -u GITHUB_STEP_SUMMARY bun run test --reporter=default --reporter=github-actions --reporter=junit --outputFile.junit=../ci-results/web.xml --coverage.reportOnFailure
+      - name: Prepare web coverage
+        if: ${{ !cancelled() }}
+        run: |
+          cp coverage/coverage-summary.json ../ci-results/
+          mv coverage ../ci-results/html
       - run: bun run build
+      - name: Publish test results
+        if: ${{ !cancelled() }}
+        id: artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web
+          path: ci-results/
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
 
   browsers:
+    outputs:
+      report: ${{ steps.artifact.outputs.artifact-url }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -76,9 +125,25 @@ jobs:
       - run: python -m pip install -r ../tests/requirements.txt
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bunx --no-install playwright install --with-deps chromium webkit
-      - run: bun run test:e2e
+      - run: bun run test:e2e --reporter=list,json,html
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/ci-results/playwright.json
+          PLAYWRIGHT_HTML_OUTPUT_DIR: ${{ github.workspace }}/ci-results/html
+          PLAYWRIGHT_HTML_OPEN: never
+      - name: Publish test results
+        if: ${{ !cancelled() }}
+        id: artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browsers
+          path: ci-results/
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
 
   mobile:
+    outputs:
+      report: ${{ steps.artifact.outputs.artifact-url }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -99,9 +164,56 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun audit --audit-level=high
       - run: bun run typecheck
-      - run: bun run test
-      - run: bun run test:api
+      - run: mkdir -p ../ci-results
+      - run: bun run test --reporter=junit --reporter-outfile=../ci-results/mobile.xml
+      - run: bun run test:api --reporter=junit --reporter-outfile=../ci-results/api.xml
+        if: ${{ !cancelled() }}
       - run: bun run prepare:ios
       - run: bun run eas-build-pre-install
       - run: bun run export:ios --max-workers 2
       - run: bun run check:ios
+      - name: Publish test results
+        if: ${{ !cancelled() }}
+        id: artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile
+          path: ci-results/
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+  report:
+    name: Test report
+    needs: [web, lambdas, infrastructure, mobile, browsers]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check report generation
+        run: python3 -m unittest discover -s ops/ci -v
+      - name: Collect results and previous main coverage
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash ops/ci/collect.sh
+      - name: Summarize tests
+        if: ${{ !cancelled() }}
+        env:
+          TEST_JOBS: ${{ toJSON(needs) }}
+        run: python3 ops/ci/report.py
+      - name: Save summary and coverage baseline
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scooby-summary
+          path: ci-summary/
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true

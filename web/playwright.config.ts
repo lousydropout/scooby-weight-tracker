@@ -14,6 +14,7 @@ export default defineConfig({
     timezoneId: "America/Los_Angeles",
     locale: "en-US",
     trace: "retain-on-failure",
+    screenshot: "only-on-failure",
   },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
